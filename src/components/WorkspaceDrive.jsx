@@ -14,12 +14,6 @@ import {
 import FileTypeBadge from './FileTypeBadge';
 import { logger } from '../utils/logger';
 
-const FILE_TYPE_COLORS = { document: '#4285f4', spreadsheet: '#217346', presentation: '#d24726' };
-const FILE_TYPES = [
-  { type: 'document', label: 'Document' },
-  { type: 'spreadsheet', label: 'Spreadsheet' },
-  { type: 'presentation', label: 'Presentation' },
-];
 
 // Convert a stored deadline into the value a datetime-local input expects.
 const toLocalInput = (d) => {
@@ -108,7 +102,7 @@ export default function WorkspaceDrive({
     const file = {
       id: `file-${Date.now()}`,
       name,
-      type: createFile?.type || 'document',
+      type: 'document', // new files are always documents; old sheets and slides still open
       folderId: currentFolderId || null, // null → lives at root (desktop)
       ownerId: currentUser?.uid || null,
       ownerName: currentUser?.name || null,
@@ -122,7 +116,7 @@ export default function WorkspaceDrive({
       setCreateFile(null); setNewFileName('');
       onOpenFile?.(file);
     } catch (err) { pushToast?.(err.message || 'Could not create file'); }
-  }, [newFileName, createFile, currentFolderId, workspaceId, currentUser, pushToast, pushActivity, onOpenFile]);
+  }, [newFileName, currentFolderId, workspaceId, currentUser, pushToast, pushActivity, onOpenFile]);
 
   const doCreateFolder = useCallback(async () => {
     const name = newFolderName.trim();
@@ -394,20 +388,6 @@ export default function WorkspaceDrive({
       {createFile && (
         <Modal onClose={() => setCreateFile(null)} onConfirm={doCreateFile} darkMode={darkMode} title={`New file${currentFolder ? ` in “${currentFolder.name}”` : ''}`}>
           <input type="text" placeholder="File name" value={newFileName} onChange={(e) => setNewFileName(e.target.value)} autoFocus style={inputStyle(darkMode)} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginTop: 12 }}>
-            {FILE_TYPES.map((t) => (
-              <button key={t.type} type="button" onClick={() => setCreateFile({ type: t.type })}
-                style={{
-                  padding: 10, borderRadius: 8, cursor: 'pointer',
-                  border: `2px solid ${createFile.type === t.type ? FILE_TYPE_COLORS[t.type] : (darkMode ? '#2e2e2e' : '#e0e0e0')}`,
-                  background: 'transparent', color: darkMode ? '#ededed' : '#1a1a1a',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
-                }}>
-                <FileTypeBadge type={t.type} size={32} />
-                <span style={{ fontSize: 11, fontWeight: 600 }}>{t.label}</span>
-              </button>
-            ))}
-          </div>
           <ModalActions onCancel={() => setCreateFile(null)} onConfirm={doCreateFile} confirmLabel="Create" />
         </Modal>
       )}
