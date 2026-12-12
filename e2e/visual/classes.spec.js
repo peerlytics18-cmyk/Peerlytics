@@ -135,8 +135,23 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
   await lecturer.getByLabel('Assignment title').fill('Solo essay');
   await lecturer.getByLabel('Instructions').fill('Write your own essay.');
-  await lecturer.getByLabel('Deadline date').fill(`01/12/${new Date().getFullYear() + 1}`);
-  await lecturer.getByLabel('Time (24-hour').fill('17:00');
+  // This time the deadline is picked: a calendar for the day, a chooser for the time.
+  await lecturer.getByRole('button', { name: 'Choose a date' }).click();
+  const calendar = lecturer.getByRole('dialog', { name: 'Choose a date' });
+  await expect(calendar.getByRole('button', { name: 'Previous month' })).toBeDisabled();
+  await calendar.getByRole('button', { name: 'Next month' }).click();
+  const next = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 15);
+  const day = `15/${String(next.getMonth() + 1).padStart(2, '0')}/${next.getFullYear()}`;
+  await shot(lecturer, 'date-picker');
+  await calendar.locator(`[data-day="${day}"]`).click();
+  await expect(calendar).toHaveCount(0);
+  await expect(lecturer.getByLabel('Deadline date')).toHaveValue(day);
+  await lecturer.getByRole('button', { name: 'Choose a time' }).click();
+  const clock = lecturer.getByRole('dialog', { name: 'Choose a time' });
+  await clock.getByRole('button', { name: '16', exact: true }).click();
+  await shot(lecturer, 'time-picker');
+  await clock.getByRole('button', { name: '30', exact: true }).click();
+  await expect(lecturer.getByLabel('Time (24-hour')).toHaveValue('16:30');
   await lecturer.getByLabel('Individual', { exact: true }).check();
   await expect(lecturer.getByLabel('Number of groups')).toHaveCount(0);
   await expect(lecturer.getByText('Each student works alone in their own workspace')).toBeVisible();
