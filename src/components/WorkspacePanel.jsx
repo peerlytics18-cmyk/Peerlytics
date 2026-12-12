@@ -285,6 +285,8 @@ export default function WorkspacePanel({
   // BlockNote (docs/blocknote.md): only for a live document this student can edit. Read-only
   // and submitted views, and every document without live editing, stay on WorkspaceEditor.
   const blockNoteEnabled = useFlag('blocknote_enabled');
+  const docxExportEnabled = useFlag('docx_export_enabled');
+  const [downloadingDocx, setDownloadingDocx] = useState(false);
   const DocEditor = blockNoteEnabled && collab && !(editingLocked || openFile?.submitted) ? BlockNoteWorkspaceEditor : WorkspaceEditor;
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
   const [inlineFeedback, setInlineFeedback] = useState([]);
@@ -998,12 +1000,6 @@ export default function WorkspacePanel({
           <button type="button" style={btn} onClick={() => createFile('document')}>
             + Document
           </button>
-          <button type="button" style={btn} onClick={() => createFile('presentation')}>
-            + PPT
-          </button>
-          <button type="button" style={btn} onClick={() => createFile('spreadsheet')}>
-            + Excel
-          </button>
           <button
             type="button"
             style={{
@@ -1332,6 +1328,38 @@ export default function WorkspacePanel({
                 <span style={{ fontSize: 12, color: chrome.accent, fontWeight: 600, padding: '4px 10px', background: '#e8f0fe', borderRadius: 4 }}>
                   Lecturer view (read-only)
                 </span>
+              )}
+              {isDoc && docxExportEnabled && (
+                <button
+                  type="button"
+                  disabled={downloadingDocx}
+                  title="Download this document as a Word file (.docx)"
+                  onClick={async () => {
+                    setDownloadingDocx(true);
+                    try {
+                      const html = editorRef.current?.getHTML?.() ?? editorHtml;
+                      const { downloadDocx } = await import('../utils/docxExport');
+                      await downloadDocx({ html, name: openFile?.name });
+                    } catch (err) {
+                      logger.error?.('Word download failed', err);
+                      pushToast?.('Could not make the Word file. Try again.');
+                    } finally {
+                      setDownloadingDocx(false);
+                    }
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: 12,
+                    border: '1px solid #2b579a',
+                    borderRadius: 3,
+                    background: '#fff',
+                    color: '#2b579a',
+                    fontWeight: 600,
+                    cursor: downloadingDocx ? 'wait' : 'pointer',
+                  }}
+                >
+                  {downloadingDocx ? 'Preparing…' : 'Download Word'}
+                </button>
               )}
               {isDoc && (
                 <button
