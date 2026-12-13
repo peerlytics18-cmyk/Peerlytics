@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, createApiClient, parseRetryAfter } from './client.js';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { createApi } from './endpoints.js';
 
 // A stub fetch that records calls and answers with the given status, body and headers.
@@ -257,4 +259,27 @@ test('section calls go to the document\'s sections with the token (PEER-32)', as
   assert.deepEqual(JSON.parse(calls[1].init.body), { title: 'Method', parentId: null });
   assert.deepEqual(JSON.parse(calls[2].init.body), { ownerId: null });
   assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});
+
+// Every file under a folder, for the check below.
+const filesIn = (dir) => readdirSync(dir).flatMap((name) => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? filesIn(path) : [path];
+});
+
+test('every billingApi and collegeApi call in the admin screens is exposed by src/api/index.js', () => {
+  // index.js needs the browser's Firebase setup, so its two lists are read as text.
+  const index = readFileSync(join(import.meta.dirname, 'index.js'), 'utf8');
+  const namesIn = (list) => new Set([...index.match(new RegExp(`export const ${list} = \\{([\\s\\S]*?)\\};`))[1].matchAll(/(\w+): api\.\1\b/g)].map((m) => m[1]));
+  const lists = { billingApi: namesIn('billingApi'), collegeApi: namesIn('collegeApi') };
+  const api = createApi(createApiClient({ fetchImpl: async () => ({}), getUser: () => null }));
+  for (const name of [...lists.billingApi, ...lists.collegeApi]) assert.equal(typeof api[name], 'function', name);
+  const used = [];
+  for (const file of filesIn(join(import.meta.dirname, '..', 'admin')).filter((f) => /\.jsx?$/.test(f))) {
+    for (const [, list, method] of readFileSync(file, 'utf8').matchAll(/\b(billingApi|collegeApi)\.(\w+)/g)) {
+      used.push(method);
+      assert.ok(lists[list].has(method), `${file} calls ${list}.${method}, which index.js does not expose`);
+    }
+  }
+  for (const m of ['editUser', 'deleteUser', 'editLecturer', 'deleteLecturer']) assert.ok(used.includes(m), m);
 });

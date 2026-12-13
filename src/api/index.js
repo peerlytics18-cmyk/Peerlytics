@@ -37,6 +37,8 @@ export const billingApi = {
   appointCollegeAdmin: api.appointCollegeAdmin,
   setUserSuspended: api.setUserSuspended,
   setUserRole: api.setUserRole,
+  editUser: api.editUser,
+  deleteUser: api.deleteUser,
 };
 export const collegeApi = {
   getCollegeOverview: api.getCollegeOverview,
@@ -49,6 +51,8 @@ export const collegeApi = {
   getCollegeCourses: api.getCollegeCourses,
   getCollegeUsage: api.getCollegeUsage,
   submitPayment: api.submitPayment,
+  editLecturer: api.editLecturer,
+  deleteLecturer: api.deleteLecturer,
 };
 
 // Sections of a document (src/collab/useSections.js).
