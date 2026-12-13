@@ -20,8 +20,8 @@ Firestore is the only database of Peerlytics. PostgreSQL was removed on purpose,
 
 | Collection | Status | Holds | Who writes |
 |---|---|---|---|
-| `groups/{id}` | Used | name, `memberIds`, `lecturerIds`, `submittedToLecturers`, deadline fields; `ownerId` and `maxPeople`; for an assignment's group also `groupNumber`, `memberNames`, `assignmentId`, `assignmentTitle`, `courseId`, `courseCode`, `className`, `individual` (one student's own workspace, id `own-{assignmentId}-{uid}`) | the backend makes every workspace and decides who is in an assignment's group; members change the rest |
-| `groups/{id}/files`, `folders`, `versions`, `pasteEvents`, `activity`, `notifications`, `presence`, `feedback` | Used | workspace content and tracking | members, see `firestore.rules` |
+| `groups/{id}` | Used | name, `memberIds`, `lecturerIds`, `submittedToLecturers`, deadline fields; `ownerId` and `maxPeople`; for an assignment's group also `groupNumber`, `memberNames`, `assignmentId`, `assignmentTitle`, `courseId`, `courseCode`, `className`, `individual` (one student's own workspace, id `own-{assignmentId}-{uid}`) | the backend makes every workspace and decides who is in an assignment's group; members change the rest. Only the owner (or anyone, when there is no `ownerId`) renames or deletes a workspace, and an assignment's group can't be renamed (PEER-35) |
+| `groups/{id}/files`, `folders`, `versions`, `pasteEvents`, `activity`, `notifications`, `presence`, `feedback` | Used | workspace content and tracking. A new file or folder has `ownerId`, the person who made it; nobody can change it afterwards | members, see `firestore.rules`. Only a file's or folder's owner renames or deletes it (anyone, for older ones without `ownerId`) (PEER-35) |
 | `groups/{id}/grades/{uid}` | Used | the current grade per student | lecturer, after submission |
 | `groups/{id}/overrides` | Used | who changed a grade, when and why. **Write-once** | lecturer, after submission |
 | `remindersSent/{group_student_deadline}` | Used | which reminder emails were sent, so nobody gets one twice | backend |
@@ -98,7 +98,7 @@ No client reads these directly. Everything goes through `/api`.
 
 | Table | Firestore | Status |
 |---|---|---|
-| `users` | `users/{uid}` | Used |
+| `users` | `users/{uid}` (also `theme`: `light`, `dark` or `system`, and `language`: `en` or `dz`, saved from Profile settings, PEER-35) | Used |
 | `colleges`, `college_domains`, `licences` | `colleges`, `collegeDomains`, `colleges/{id}/licences` | Used |
 | `classes`, `class_members` | `classes`, `classes/{id}/members` | Used |
 | `courses`, `announcements`, `assignments` | the same names; announcements under their course | Used |

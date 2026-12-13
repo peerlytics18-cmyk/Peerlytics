@@ -1,30 +1,21 @@
 // The dashboard for college admins and super admins. It shares the dark mode setting with the
 // student and lecturer screens (localStorage 'peerlytics-theme').
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { logOut } from '../firebase/authService';
+import { useThemePreference } from '../hooks/useThemePreference';
 
 const AdminShell = lazy(() => import('./AdminShell'));
-const THEME_KEY = 'peerlytics-theme';
 
 export default function AdminApp() {
   const navigate = useNavigate();
   const { user, isSuperAdmin } = useAuth();
-  const [darkMode, setDarkMode] = useState(() => {
-    try {
-      return localStorage.getItem(THEME_KEY) === 'dark';
-    } catch {
-      return false;
-    }
-  });
+  const { theme, setTheme, darkMode, toggleTheme } = useThemePreference();
+  // The theme saved in the profile follows the person to every device (AdminProfile.jsx).
   useEffect(() => {
-    try {
-      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
-    } catch {
-      /* private mode */
-    }
-  }, [darkMode]);
+    if (user?.theme) setTheme(user.theme);
+  }, [user?.uid, user?.theme, setTheme]);
 
   const onLogout = async () => {
     try {
@@ -42,7 +33,9 @@ export default function AdminApp() {
         role={isSuperAdmin ? 'superAdmin' : 'collegeAdmin'}
         user={user}
         darkMode={darkMode}
-        onToggleDark={() => setDarkMode((v) => !v)}
+        theme={theme}
+        setTheme={setTheme}
+        onToggleDark={toggleTheme}
         onLogout={onLogout}
       />
     </Suspense>

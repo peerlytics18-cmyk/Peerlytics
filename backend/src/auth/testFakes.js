@@ -42,6 +42,10 @@ export function fakeDb(initial = {}) {
   const docRef = (col, id) => ({
     key: `${col}/${id}`,
     id,
+    collection: (sub) => ({ doc: (subId) => docRef(`${col}/${id}/${sub}`, subId) }),
+    async delete() {
+      store.delete(this.key);
+    },
     async set(data, opts) {
       store.set(this.key, opts?.merge ? { ...store.get(this.key), ...data } : { ...data });
     },

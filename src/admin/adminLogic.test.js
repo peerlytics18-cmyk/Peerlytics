@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  accountNameError,
+  deleteAccountErrors,
+  roleChangeErrors,
   collegeFormErrors,
   needsAttention,
   paymentCounts,
@@ -127,4 +130,34 @@ test('nav: each role has its own home; unknown screens fall back to it', () => {
   assert.equal(activeNavId('ca-renew'), 'ca-plan');
   const ids = Object.values(ADMIN_NAV).flat().filter((i) => i.id).map((i) => i.id);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test('a role change needs a real change, a college for lecturers and college admins, and a reason (PEER-35)', () => {
+  const student = { role: 'student', collegeId: null };
+  assert.deepEqual(roleChangeErrors({ row: student, role: 'lecturer', collegeId: '', reason: 'Hired' }), { collegeId: 'Choose the college.' });
+  assert.deepEqual(roleChangeErrors({ row: student, role: 'lecturer', collegeId: 'cst', reason: 'Hired' }), {});
+  assert.deepEqual(roleChangeErrors({ row: student, role: 'student', collegeId: '', reason: 'x' }), {
+    role: 'Choose a different role or college.',
+    reason: 'Give a reason (at least 3 characters).',
+  });
+  const lecturer = { role: 'lecturer', collegeId: 'cst' };
+  assert.ok(roleChangeErrors({ row: lecturer, role: 'lecturer', collegeId: 'cst', reason: 'Moved' }).role);
+  assert.deepEqual(roleChangeErrors({ row: lecturer, role: 'lecturer', collegeId: 'gcit', reason: 'Moved' }), {});
+  assert.deepEqual(roleChangeErrors({ row: lecturer, role: 'student', collegeId: 'cst', reason: 'Left' }), {});
+});
+
+test('an account name must be new, not empty and at most 100 characters (PEER-35)', () => {
+  assert.equal(accountNameError('  ', 'A'), 'Enter a name.');
+  assert.equal(accountNameError('x'.repeat(101), 'A'), 'Use 100 characters or fewer.');
+  assert.equal(accountNameError(' Pema ', 'Pema'), 'Enter a different name.');
+  assert.equal(accountNameError('Pema Dorji', 'Pema'), '');
+});
+
+test('deleting an account needs a reason and the email typed back (PEER-35)', () => {
+  assert.deepEqual(deleteAccountErrors({ reason: 'Left', confirm: ' Pema@CST.edu.bt ', email: 'pema@cst.edu.bt' }), {});
+  assert.deepEqual(deleteAccountErrors({ reason: '', confirm: 'other@cst.edu.bt', email: 'pema@cst.edu.bt' }), {
+    reason: 'Give a reason (at least 3 characters).',
+    confirm: 'Type their email address exactly.',
+  });
+  assert.ok(deleteAccountErrors({ reason: 'Left', confirm: '', email: '' }).confirm);
 });

@@ -214,8 +214,14 @@ for (const [who, email] of [['student', 'student@visual.test'], ['admin', 'sadmi
     await page.getByPlaceholder('your@email.com').fill(email);
     await page.getByPlaceholder('Enter password').fill(PASSWORD);
     await page.locator('button[type="submit"]').click();
-    if (who === 'student') await page.getByRole('button', { name: /SO Student/ }).click(); // the avatar opens the profile
-    await page.getByRole('button', { name: 'Change password' }).first().click();
+    if (who === 'student') {
+      // The avatar opens Profile settings, where Change password folds out (PEER-35).
+      await page.getByRole('button', { name: /^Profile settings for / }).first().click();
+      await page.getByRole('button', { name: 'Change password' }).first().click();
+    } else {
+      // Admins open Profile settings, which shows the password form straight away (PEER-35).
+      await page.getByRole('button', { name: 'Profile settings' }).click();
+    }
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password', { exact: true }).fill('wrong-one');
     await form.getByLabel('New password', { exact: true }).fill('Another-one-22');

@@ -31,7 +31,7 @@ Roles live in Firebase Auth **custom claims**. Only the backend sets them, throu
 | Claim | Type | Meaning |
 |---|---|---|
 | `role` | `"superAdmin" \| "collegeAdmin" \| "lecturer" \| "student"`, or absent | Absent means the account is not set up yet |
-| `collegeId` | string or `null` | The user's college. A `colleges/{id}` id (`docs/firestore-model.md`). Required for `collegeAdmin`. Always `null` for `superAdmin`. |
+| `collegeId` | string or `null` | The user's college. A `colleges/{id}` id (`docs/firestore-model.md`). Required for `collegeAdmin` and `lecturer`. Always `null` for `superAdmin`. |
 
 No other custom claims. Don't put names, emails or group IDs in claims: they would go stale, and they make every token larger.
 
@@ -122,12 +122,28 @@ Only a free account (`student`). Body: `{ type, name, emailDomain, position, lec
 
 Requires `requireAuth` and `requireRole('superAdmin')`.
 
-Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "collegeId": string | null }`. `collegeId` is optional and defaults to `null`.
+Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "collegeId": string | null }`. `collegeId` is optional and defaults to `null`, but a `collegeAdmin` or `lecturer` needs one (`400` otherwise).
 
 - `200` `{ "uid": "…", "role": "…", "collegeId": … }`. It sets the claim and the mirror, then revokes the target's refresh tokens so their old role stops working straight away.
 - `403 CANNOT_CHANGE_OWN_ROLE` if `:uid` is the caller.
 - `404 USER_NOT_FOUND` if `:uid` doesn't exist.
-- Every change is recorded in the Firestore `auditLog`: who, whom, the old role, the new role and when.
+- `404 COLLEGE_NOT_FOUND` if `collegeId` names no college.
+- When a lecturer stops being a lecturer, or moves to another college, their seat at the old college (`colleges/{id}/seats/{uid}`) is deleted, so it is free again (PEER-35).
+- Every change is recorded in the Firestore `auditLog`: who, whom, the old role and college, the new role and college, and when.
+
+### Editing and deleting accounts (PEER-35)
+
+| Route | Who | Body |
+|---|---|---|
+| `PATCH /api/billing/users/:uid` | superAdmin | `{ "name": "…" }` (1 to 100 characters) |
+| `POST /api/billing/users/:uid/delete` | superAdmin | `{ "reason": "…" }` |
+| `PATCH /api/college/lecturers/:uid` | collegeAdmin | `{ "name": "…" }` |
+| `POST /api/college/lecturers/:uid/delete` | collegeAdmin | `{ "reason": "…" }` |
+
+- A super admin can edit or delete anyone except a super admin (`403 SUPERADMIN_LOCKED`). A college admin only a lecturer of their own college, taken from the token (`404 LECTURER_NOT_FOUND` otherwise). Nobody can do it to themselves here (`403 CANNOT_CHANGE_SELF`); they use Profile settings.
+- Editing changes the name in Firebase Auth, `users/{uid}` and the person's seat.
+- Deleting takes the person out of every workspace's `lecturerIds` and `submittedToLecturers`, and out of `memberIds` except in an assignment's groups, so work handed in stays with its group. It deletes their seat, any open `lecturerInvites/{email}` and `users/{uid}`, then the Firebase Auth account.
+- Both write an `auditLog` entry in the same batch.
 
 ## 6. Setup and migration
 

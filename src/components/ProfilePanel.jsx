@@ -2,8 +2,15 @@ import React, { useState } from 'react';
 import { getInitials, getAvatarColor } from '../utils/avatarHelpers';
 import { Link } from 'react-router-dom';
 import ChangePasswordForm from './ChangePasswordForm';
+import { THEMES, THEME_LABELS } from '../utils/theme';
 
-export default function ProfilePanel({ user, onSave, onClose, saving = false, darkMode = true }) {
+const LANGUAGE_LABELS = { en: 'English', dz: 'རྫོང་ཁ (Dzongkha)' };
+
+/**
+ * Profile settings: name (email and role are fixed), theme and language (PEER-35), password.
+ * Theme and language apply at once and are saved to the profile by onPreferences.
+ */
+export default function ProfilePanel({ user, onSave, onClose, saving = false, darkMode = true, theme = 'light', language = 'en', onPreferences }) {
   const [name, setName] = useState(user?.name || '');
   const [showPassword, setShowPassword] = useState(false);
   // Email and role are not editable.
@@ -42,7 +49,7 @@ export default function ProfilePanel({ user, onSave, onClose, saving = false, da
       >
       <form onSubmit={handleSave}>
         <div className="flex items-center justify-between mb-5">
-          <h2 className="m-0 text-lg font-bold">Profile</h2>
+          <h2 className="m-0 text-lg font-bold">Profile settings</h2>
           <button
             type="button"
             onClick={onClose}
@@ -118,6 +125,34 @@ export default function ProfilePanel({ user, onSave, onClose, saving = false, da
           </button>
         </div>
       </form>
+
+      {onPreferences && (
+        <section className={`mt-6 pt-5 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`} aria-labelledby="prefs-title">
+          <h3 id="prefs-title" className="m-0 mb-3 text-sm font-bold">Preferences</h3>
+          <fieldset className="mb-4 border-0 p-0 m-0">
+            <legend className={labelCls}>Theme</legend>
+            <div className="flex flex-wrap gap-2" role="radiogroup">
+              {THEMES.map((value) => (
+                <label key={value} className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer ${theme === value ? 'border-brand-500 ring-2 ring-brand-500/20' : darkMode ? 'border-ink-700' : 'border-slate-200'}`}>
+                  <input type="radio" name="theme" value={value} checked={theme === value} onChange={() => onPreferences({ theme: value })} />
+                  {THEME_LABELS[value]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="block">
+            <span className={labelCls}>Language</span>
+            <select
+              value={language}
+              onChange={(e) => onPreferences({ language: e.target.value })}
+              className={`w-full px-3 py-2.5 rounded-lg border outline-none transition focus:ring-4 focus:ring-brand-500/15 ${inputCls}`}
+            >
+              {Object.entries(LANGUAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <p className={`mt-2 mb-0 text-xs ${sub}`}>Saved to your profile, so they follow you to other devices.</p>
+        </section>
+      )}
 
       <section className={`mt-6 pt-5 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`}>
         <button

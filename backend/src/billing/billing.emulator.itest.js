@@ -478,3 +478,65 @@ describe('one AI check of one document without a plan', () => {
     assert.equal((await store.rejectPayment(id, 'Workspace deleted, money returned.', actor)).status, 'rejected');
   });
 });
+
+describe('accounts (PEER-35)', () => {
+  beforeEach(setUp);
+  const collegeAdmin = { uid: 'ca-1', email: 'ca@cst.edu.bt', name: 'College Admin', role: 'collegeAdmin', collegeId: 'cst' };
+  const superAdmin = { ...actor, role: 'superAdmin', collegeId: null };
+
+  async function account(uid, role, collegeId = null, email = `${uid}@cst.edu.bt`) {
+    await auth.createUser({ uid, email, displayName: uid });
+    await auth.setCustomUserClaims(uid, { role, collegeId });
+    await db.doc(`users/${uid}`).set({ name: uid, email, role, collegeId });
+  }
+
+  test('a college admin edits and deletes their own lecturers, and nobody else', async () => {
+    await account('lec-1', 'lecturer', 'cst');
+    await account('lec-other', 'lecturer', 'gcit');
+    await account('stu-1', 'student');
+    await db.doc('colleges/cst/seats/lec-1').set({ uid: 'lec-1', name: 'lec-1' });
+
+    await store.editAccount('lec-1', { name: 'Karma Wangdi' }, collegeAdmin);
+    assert.equal((await db.doc('users/lec-1').get()).get('name'), 'Karma Wangdi');
+    assert.equal((await db.doc('colleges/cst/seats/lec-1').get()).get('name'), 'Karma Wangdi');
+    assert.equal((await auth.getUser('lec-1')).displayName, 'Karma Wangdi');
+
+    for (const uid of ['lec-other', 'stu-1', 'nobody']) {
+      await assert.rejects(store.deleteAccount(uid, { reason: 'Not mine' }, collegeAdmin), { code: uid === 'nobody' ? 'USER_NOT_FOUND' : 'LECTURER_NOT_FOUND' });
+    }
+    await assert.rejects(store.editAccount('ca-1', { name: 'Me' }, collegeAdmin), { code: 'CANNOT_CHANGE_SELF' });
+  });
+
+  test('deleting a lecturer frees the seat and the invite, and leaves workspaces without them', async () => {
+    await account('lec-1', 'lecturer', 'cst');
+    await db.doc('colleges/cst/seats/lec-1').set({ uid: 'lec-1' });
+    await db.doc('lecturerInvites/lec-1@cst.edu.bt').set({ collegeId: 'cst' });
+    await db.doc('groups/g1').set({ name: 'Team', memberIds: ['stu-1'], lecturerIds: ['lec-1', 'lec-2'], submittedToLecturers: ['lec-1'] });
+    await db.doc('reports/r1').set({ groupId: 'g1', userId: 'stu-1' });
+
+    assert.deepEqual(await store.deleteAccount('lec-1', { reason: 'Left the college' }, collegeAdmin), { uid: 'lec-1', deleted: true });
+    await assert.rejects(auth.getUser('lec-1'), { code: 'auth/user-not-found' });
+    assert.equal((await db.doc('users/lec-1').get()).exists, false);
+    assert.equal((await db.doc('colleges/cst/seats/lec-1').get()).exists, false);
+    assert.equal((await db.doc('lecturerInvites/lec-1@cst.edu.bt').get()).exists, false);
+    const g = (await db.doc('groups/g1').get()).data();
+    assert.deepEqual([g.lecturerIds, g.submittedToLecturers], [['lec-2'], []]);
+    assert.equal((await db.doc('reports/r1').get()).exists, true, 'handed-in work stays');
+    const [entry] = (await db.collection('auditLog').get()).docs.map((d) => d.data());
+    assert.deepEqual([entry.action, entry.reason, entry.actorUid, entry.details.role], ['Account deleted', 'Left the college', 'ca-1', 'lecturer']);
+  });
+
+  test('a super admin deletes any account but a super admin; assignment groups keep their students', async () => {
+    await account('stu-1', 'student');
+    await account('sa-2', 'superAdmin');
+    await db.doc('groups/own').set({ name: 'Own', memberIds: ['stu-1', 'stu-2'], lecturerIds: [] });
+    await db.doc('groups/course').set({ name: 'Group 1', assignmentId: 'as1', memberIds: ['stu-1'], lecturerIds: [] });
+
+    await assert.rejects(store.deleteAccount('sa-2', { reason: 'No' }, superAdmin), { code: 'SUPERADMIN_LOCKED' });
+    await assert.rejects(store.deleteAccount('super-1', { reason: 'No' }, superAdmin), { code: 'CANNOT_CHANGE_SELF' });
+    await store.deleteAccount('stu-1', { reason: 'Duplicate account' }, superAdmin);
+    assert.deepEqual((await db.doc('groups/own').get()).get('memberIds'), ['stu-2']);
+    assert.deepEqual((await db.doc('groups/course').get()).get('memberIds'), ['stu-1']);
+    assert.deepEqual(await auditActions(), ['Account deleted']);
+  });
+});

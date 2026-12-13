@@ -27,9 +27,21 @@ test('buildSessionUser never invents a role for an account without one', () => {
     collegeId: null,
     groupId: null,
     classSection: '',
+    theme: null,
+    language: null,
     emailVerified: false,
     hasPassword: false,
   });
+});
+
+test('the saved theme and language come with the user; anything else is ignored', () => {
+  const fbUser = { uid: 'u3', email: 'e@f.com' };
+  assert.deepEqual(
+    (({ theme, language }) => ({ theme, language }))(buildSessionUser({ fbUser, claims: {}, profile: { theme: 'system', language: 'dz' } })),
+    { theme: 'system', language: 'dz' }
+  );
+  const odd = buildSessionUser({ fbUser, claims: {}, profile: { theme: 'neon', language: 'fr' } });
+  assert.deepEqual([odd.theme, odd.language], [null, null]);
 });
 
 test('buildSessionUser takes role and college from the claims', () => {

@@ -81,6 +81,8 @@ export const grantBody = z
   .strict();
 
 export const suspendBody = z.object({ suspended: z.boolean(), reason }).strict();
+// PEER-35: an admin edits an account's name (email and role change elsewhere).
+export const accountEditBody = z.object({ name }).strict();
 
 export const paymentBody = z
   .object({

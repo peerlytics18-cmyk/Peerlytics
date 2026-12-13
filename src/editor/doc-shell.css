@@ -25,7 +25,8 @@
   border-bottom: 1px solid var(--pl-border, #dce5e0);
 }
 .pe-head-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.pe-head-icon { flex: none; width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+.pe-head-logo { flex: none; max-width: 150px; }
+.pe-theme-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; padding: 0; }
 .pe-head-titles { display: flex; flex-direction: column; min-width: 0; }
 .pe-head-title { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.25; letter-spacing: -0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pe-head-sub { font-size: 12px; color: var(--pl-text-muted, #5f6f66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -258,3 +259,9 @@
   .pe-preview-side { width: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--pl-border, #dce5e0); }
   .pe-preview-page .ProseMirror { padding: 32px 24px; }
 }
+
+/* Renaming the document from its title (PEER-35, owner only) */
+.pe-head-title-btn { all: unset; cursor: text; border-radius: 4px; padding: 1px 4px; margin-left: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; display: block; }
+.pe-head-title-btn:hover { box-shadow: inset 0 0 0 1px var(--pl-border, #dce5e0); }
+.pe-head-title-btn:focus-visible { outline: 2px solid var(--pl-primary, #1d9e75); }
+.pe-head-rename input { font: inherit; font-size: 18px; font-weight: 650; padding: 1px 4px; margin-left: -5px; border: 1px solid var(--pl-primary, #1d9e75); border-radius: 4px; background: var(--pl-surface, #fff); color: var(--pl-text, #1a2e24); width: min(420px, 50vw); }

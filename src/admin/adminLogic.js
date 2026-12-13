@@ -151,6 +151,39 @@ export function collegeFormErrors(f) {
 
 export const reasonError = (reason) => (String(reason || '').trim().length < 3 ? 'Give a reason (at least 3 characters).' : '');
 
+/** Roles that belong to a college: the backend refuses them without one (PEER-35). */
+export const ROLES_WITH_COLLEGE = new Set(['lecturer', 'collegeAdmin']);
+
+/** Errors for the super admin's role change: a real change, a college where the role needs one, a reason. */
+export function roleChangeErrors({ row, role, collegeId, reason }) {
+  const e = {};
+  const needsCollege = ROLES_WITH_COLLEGE.has(role);
+  if (role === row.role && (!needsCollege || collegeId === (row.collegeId || ''))) e.role = 'Choose a different role or college.';
+  if (needsCollege && !collegeId) e.collegeId = 'Choose the college.';
+  const r = reasonError(reason);
+  if (r) e.reason = r;
+  return e;
+}
+
+/** Error for a new account name, or '' when it can be saved. */
+export function accountNameError(name, current) {
+  const value = String(name || '').trim();
+  if (!value) return 'Enter a name.';
+  if (value.length > 100) return 'Use 100 characters or fewer.';
+  if (value === current) return 'Enter a different name.';
+  return '';
+}
+
+/** Errors for deleting an account: a reason, and the person's email typed back exactly (any case). */
+export function deleteAccountErrors({ reason, confirm, email }) {
+  const e = {};
+  const r = reasonError(reason);
+  if (r) e.reason = r;
+  const typed = String(confirm || '').trim().toLowerCase();
+  if (!email || typed !== String(email).toLowerCase()) e.confirm = 'Type their email address exactly.';
+  return e;
+}
+
 /** Errors for the payment details step. `today` is "YYYY-MM-DD". */
 export function paymentFormErrors(f, plan, today) {
   const e = {};

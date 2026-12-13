@@ -98,6 +98,26 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     });
   }
 
+  /** The account behind uid, if this actor may edit or delete it (PEER-35). */
+  async function manageable(uid, actor) {
+    if (uid === actor.uid) fail(403, 'CANNOT_CHANGE_SELF');
+    let record;
+    try {
+      record = await auth.getUser(uid);
+    } catch (err) {
+      if (err?.code === 'auth/user-not-found') fail(404, 'USER_NOT_FOUND');
+      throw err;
+    }
+    const claims = claimsToRole(record.customClaims);
+    const stored = await profile(uid);
+    const role = claims.role ?? stored?.role ?? null;
+    const collegeId = claims.collegeId ?? stored?.collegeId ?? null;
+    if (role === 'superAdmin') fail(403, 'SUPERADMIN_LOCKED');
+    // A college admin reaches only their own college's lecturers; anyone else looks absent.
+    if (actor.role !== 'superAdmin' && (role !== 'lecturer' || !actor.collegeId || collegeId !== actor.collegeId)) fail(404, 'LECTURER_NOT_FOUND');
+    return { uid, role, collegeId, email: record.email || stored?.email || null, name: stored?.name || record.displayName || null };
+  }
+
   async function requireCollege(collegeId) {
     const snap = await col('colleges').doc(collegeId).get();
     if (!snap.exists) fail(404, 'COLLEGE_NOT_FOUND');
@@ -384,6 +404,65 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       batch.set(auditRef(), auditEntry(actor, suspended ? 'Account suspended' : 'Account reactivated', { target: record.email || uid, reason, details: { uid } }));
       await batch.commit();
       return { uid, suspended };
+    },
+
+    // ── accounts (PEER-35) ─────────────────────────────────────────────────────────────────
+    // A super admin edits or deletes anyone but super admins and themselves; a college admin
+    // only lecturers of their own college. Both are audited with who, what and why.
+
+    async editAccount(uid, { name }, actor) {
+      const who = await manageable(uid, actor);
+      await auth.updateUser(uid, { displayName: name });
+      const batch = db.batch();
+      batch.set(col('users').doc(uid), { name }, { merge: true });
+      if (who.collegeId && who.role === 'lecturer') {
+        const seat = col('colleges').doc(who.collegeId).collection('seats').doc(uid);
+        if ((await seat.get()).exists) batch.set(seat, { name }, { merge: true });
+      }
+      batch.set(auditRef(), auditEntry(actor, 'Account edited', { target: who.email || uid, details: { uid, from: who.name || null, to: name } }));
+      await batch.commit();
+      return { uid, name };
+    },
+
+    /**
+     * Delete an account for good: the person leaves every workspace's member and lecturer
+     * lists, gives back their seat and any open invitation, and their profile and sign-in go.
+     * Their handed-in work, reports and grades stay: they belong to the group and the lecturer.
+     * Groups made for an assignment keep their students, so the course's places stay right.
+     */
+    async deleteAccount(uid, { reason }, actor) {
+      const who = await manageable(uid, actor);
+      const groups = col('groups');
+      const [asLecturer, asMember] = await Promise.all([
+        groups.where('lecturerIds', 'array-contains', uid).get(),
+        groups.where('memberIds', 'array-contains', uid).get(),
+      ]);
+      const writes = [];
+      for (const g of asLecturer.docs) {
+        writes.push((b) => b.update(g.ref, { lecturerIds: FieldValue.arrayRemove(uid), submittedToLecturers: FieldValue.arrayRemove(uid) }));
+      }
+      for (const g of asMember.docs) {
+        if (g.get('assignmentId')) continue;
+        writes.push((b) => b.update(g.ref, { memberIds: FieldValue.arrayRemove(uid) }));
+      }
+      if (who.collegeId) writes.push((b) => b.delete(col('colleges').doc(who.collegeId).collection('seats').doc(uid)));
+      if (who.email) writes.push((b) => b.delete(col('lecturerInvites').doc(who.email.toLowerCase())));
+      writes.push((b) => b.delete(col('users').doc(uid)));
+      writes.push((b) =>
+        b.set(auditRef(), auditEntry(actor, 'Account deleted', {
+          target: `${who.name || who.email || uid}${who.role ? ` · ${who.role}` : ''}`,
+          reason,
+          details: { uid, role: who.role, collegeId: who.collegeId, workspaces: asLecturer.size + asMember.size },
+        }))
+      );
+      for (const part of chunks(writes, 450)) {
+        const batch = db.batch();
+        for (const write of part) write(batch);
+        await batch.commit();
+      }
+      // Last: if anything above failed, the account is still there and the delete can be tried again.
+      await auth.deleteUser(uid);
+      return { uid, deleted: true };
     },
 
     // ── college admin ──────────────────────────────────────────────────────────────────────

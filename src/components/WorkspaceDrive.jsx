@@ -6,6 +6,8 @@ import {
   deleteWorkspaceFile,
   deleteWorkspaceFolder,
   deleteWorkspace,
+  renameWorkspaceFile,
+  renameWorkspaceFolder,
   updateWorkspace,
   subscribeGroupMembers,
   inviteLecturerByEmail,
@@ -13,6 +15,7 @@ import {
 } from '../firebase/firestoreService';
 import FileTypeBadge from './FileTypeBadge';
 import { logger } from '../utils/logger';
+import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
 
 
 // Convert a stored deadline into the value a datetime-local input expects.
@@ -53,6 +56,11 @@ export default function WorkspaceDrive({
   const [savingDeadline, setSavingDeadline] = useState(false);
 
   const isReadOnly = currentUser?.role === 'lecturer';
+  // Renaming and deleting are the owner's (utils/ownership.js; firestore.rules enforces it).
+  const uid = currentUser?.uid;
+  const canChange = (item) => canChangeItem(uid, item, { canWrite: !isReadOnly });
+  const canRenameWs = canRenameWorkspace(uid, workspace);
+  const canDeleteWs = canDeleteWorkspace(uid, workspace);
 
   useEffect(() => {
     if (!workspaceId) return undefined;
@@ -122,29 +130,27 @@ export default function WorkspaceDrive({
     const name = newFolderName.trim();
     if (!name) { pushToast?.('Folder needs a name'); return; }
     try {
-      await saveWorkspaceFolder(workspaceId, { id: `folder-${Date.now()}`, name, order: folders.length });
+      await saveWorkspaceFolder(workspaceId, { id: `folder-${Date.now()}`, name, order: folders.length, ownerId: currentUser?.uid });
       pushToast?.('Folder created');
       setShowCreateFolder(false); setNewFolderName('');
     } catch (err) { pushToast?.(err.message || 'Could not create folder'); }
-  }, [newFolderName, folders.length, workspaceId, pushToast]);
+  }, [newFolderName, folders.length, workspaceId, pushToast, currentUser?.uid]);
 
   const doRename = useCallback(async () => {
     if (!renameTarget) return;
-    const name = renameValue.trim();
-    if (!name) return;
+    const name = cleanName(renameValue);
+    if (!name) { pushToast?.(`A name needs 1 to ${MAX_NAME} characters`); return; }
     try {
-      if (renameTarget.type === 'file') {
-        const file = items.find((i) => i.kind === 'file' && i.id === renameTarget.id)
-          || folders.flatMap((f) => f.files || []).find((f) => f.id === renameTarget.id)
-          || rootFiles.find((f) => f.id === renameTarget.id);
-        if (file) { const { kind, ...data } = file; await saveWorkspaceFile(workspaceId, { ...data, name }); }
-      } else {
-        const folder = folders.find((f) => f.id === renameTarget.id);
-        if (folder) await saveWorkspaceFolder(workspaceId, { ...folder, name });
-      }
+      // Only the name is written, so nothing else about the item changes.
+      if (renameTarget.type === 'file') await renameWorkspaceFile(workspaceId, renameTarget.id, name);
+      else if (renameTarget.type === 'folder') await renameWorkspaceFolder(workspaceId, renameTarget.id, name);
+      else if (renameTarget.type === 'workspace') await updateWorkspace(workspaceId, { name });
       setRenameTarget(null); setRenameValue('');
-    } catch (err) { pushToast?.(err.message || 'Rename failed'); }
-  }, [renameTarget, renameValue, items, folders, rootFiles, workspaceId, pushToast]);
+      pushToast?.('Renamed');
+    } catch (err) {
+      pushToast?.(err?.code === 'permission-denied' ? 'Only its owner can rename it' : err.message || 'Rename failed');
+    }
+  }, [renameTarget, renameValue, workspaceId, pushToast]);
 
   const doDelete = useCallback(async () => {
     if (!confirmDelete) return;
@@ -167,10 +173,11 @@ export default function WorkspaceDrive({
     if (!file?.id || isReadOnly) return;
     const { kind, files: _f, ...data } = file;
     try {
-      await saveWorkspaceFile(workspaceId, { ...data, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false, lastEditedAt: Date.now() });
+      // The copy is the copier's own file.
+      await saveWorkspaceFile(workspaceId, { ...data, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false, lastEditedAt: Date.now(), ownerId: currentUser?.uid || null, ownerName: currentUser?.name || null });
       pushToast?.('File duplicated');
     } catch (err) { pushToast?.(err.message || 'Duplicate failed'); }
-  }, [isReadOnly, workspaceId, pushToast]);
+  }, [isReadOnly, workspaceId, pushToast, currentUser?.uid, currentUser?.name]);
 
   const doSaveDeadline = useCallback(async () => {
     setSavingDeadline(true);
@@ -337,7 +344,15 @@ export default function WorkspaceDrive({
         <div style={{ flex: 1, overflowY: 'auto', padding: 22 }}>
           <div style={{ padding: 16, border: `1px solid ${border}`, borderRadius: 10, background: panel, marginBottom: 16 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: txt, marginBottom: 12 }}>Workspace</div>
-            <div style={{ fontSize: 13, color: sub, marginBottom: 14 }}>Name: <span style={{ color: txt, fontWeight: 600 }}>{workspace?.name || '—'}</span></div>
+            <div style={{ fontSize: 13, color: sub, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span>Name: <span style={{ color: txt, fontWeight: 600 }}>{workspace?.name || '—'}</span></span>
+              {canRenameWs && (
+                <button type="button" onClick={() => { setRenameTarget({ type: 'workspace', id: workspaceId }); setRenameValue(workspace?.name || ''); }}
+                  style={{ background: 'transparent', color: '#1D9E75', border: '1px solid #1D9E75', borderRadius: 6, fontSize: 12, fontWeight: 600, padding: '4px 10px', cursor: 'pointer' }}>
+                  Rename
+                </button>
+              )}
+            </div>
             <label style={{ display: 'block', fontSize: 12, color: sub, marginBottom: 6 }}>Submission deadline</label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
@@ -369,7 +384,7 @@ export default function WorkspaceDrive({
                 : 'After this deadline the workspace is read-only. Leave it empty for no deadline.'}</div>
           </div>
 
-          {!isReadOnly && (
+          {canDeleteWs && (
             <div style={{ padding: 14, border: `1px solid rgba(231,76,60,0.3)`, borderRadius: 10, background: 'rgba(231,76,60,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#e74c3c' }}>Danger zone</div>
@@ -402,8 +417,8 @@ export default function WorkspaceDrive({
 
       {/* RENAME MODAL */}
       {renameTarget && (
-        <Modal onClose={() => setRenameTarget(null)} onConfirm={doRename} darkMode={darkMode} title="Rename">
-          <input type="text" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus style={inputStyle(darkMode)} />
+        <Modal onClose={() => setRenameTarget(null)} onConfirm={doRename} darkMode={darkMode} title={renameTarget.type === 'workspace' ? 'Rename workspace' : 'Rename'}>
+          <input type="text" maxLength={MAX_NAME} value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus style={inputStyle(darkMode)} />
           <ModalActions onCancel={() => setRenameTarget(null)} onConfirm={doRename} confirmLabel="Rename" />
         </Modal>
       )}
@@ -437,16 +452,16 @@ export default function WorkspaceDrive({
           {contextMenu.kind === 'file' && (
             <>
               <CtxItem label="Open" onClick={() => { onOpenFile?.(contextMenu.item); setContextMenu(null); }} />
-              {!isReadOnly && <CtxItem label="Rename" onClick={() => { setRenameTarget({ type: 'file', id: contextMenu.item.id }); setRenameValue(contextMenu.item.name); setContextMenu(null); }} />}
+              {canChange(contextMenu.item) && <CtxItem label="Rename" onClick={() => { setRenameTarget({ type: 'file', id: contextMenu.item.id }); setRenameValue(contextMenu.item.name); setContextMenu(null); }} />}
               {!isReadOnly && <CtxItem label="Duplicate" onClick={() => { doDuplicate(contextMenu.item); setContextMenu(null); }} />}
-              {!isReadOnly && <CtxItem label="Delete" danger onClick={() => { setConfirmDelete({ type: 'file', id: contextMenu.item.id, name: contextMenu.item.name }); setContextMenu(null); }} />}
+              {canChange(contextMenu.item) && <CtxItem label="Delete" danger onClick={() => { setConfirmDelete({ type: 'file', id: contextMenu.item.id, name: contextMenu.item.name }); setContextMenu(null); }} />}
             </>
           )}
           {contextMenu.kind === 'folder' && (
             <>
               <CtxItem label="Open" onClick={() => { setCurrentFolderId(contextMenu.item.id); setContextMenu(null); }} />
-              {!isReadOnly && <CtxItem label="Rename" onClick={() => { setRenameTarget({ type: 'folder', id: contextMenu.item.id }); setRenameValue(contextMenu.item.name); setContextMenu(null); }} />}
-              {!isReadOnly && <CtxItem label="Delete" danger onClick={() => { setConfirmDelete({ type: 'folder', id: contextMenu.item.id, name: contextMenu.item.name }); setContextMenu(null); }} />}
+              {canChange(contextMenu.item) && <CtxItem label="Rename" onClick={() => { setRenameTarget({ type: 'folder', id: contextMenu.item.id }); setRenameValue(contextMenu.item.name); setContextMenu(null); }} />}
+              {canChange(contextMenu.item) && <CtxItem label="Delete" danger onClick={() => { setConfirmDelete({ type: 'folder', id: contextMenu.item.id, name: contextMenu.item.name }); setContextMenu(null); }} />}
             </>
           )}
         </div>

@@ -22,6 +22,7 @@ import {
   persistOpenFile,
   ensureWorkspaceFolders,
   deleteWorkspaceFile,
+  renameWorkspaceFile,
   saveWorkspaceFolder,
   deleteWorkspaceFolder,
   saveDocumentContent,
@@ -57,8 +58,10 @@ import { docStatus, wordCount } from '../editor/docStatus';
 import SectionTabBar from '../editor/SectionTabBar';
 import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
-import { APP_ICON_SRC } from '../constants/theme';
+import Logo from './Logo';
+import { canChangeItem, cleanName, MAX_NAME } from '../utils/ownership';
 import '../editor/doc-shell.css';
+import '../editor/doc-dark.css';
 
 
 const PASTE_MSG = 'Large content pasted in short time';
@@ -182,6 +185,8 @@ function VersionHistoryPanel({ versions, darkMode, selectedId, onSelect }) {
 
 export default function WorkspacePanel({
   darkMode,
+  onToggleDarkMode,
+  onFileRenamed,
   currentUser,
   groupId,
   groupMembers,
@@ -273,6 +278,34 @@ export default function WorkspacePanel({
     return () => clearInterval(id);
   }, [deadline]);
   const editingLocked = readOnly || locked || deadlinePassed;
+  // Renaming and deleting a file are its owner's (utils/ownership.js, firestore.rules).
+  const canChangeFile = (file) => canChangeItem(currentUser?.uid, file, { canWrite: !editingLocked });
+  const [renaming, setRenaming] = useState(null); // { id, value, original, where: 'head' | 'list' }
+  const renamingBusy = useRef(false);
+  const renameFile = async () => {
+    if (!renaming || renamingBusy.current) return;
+    const name = cleanName(renaming.value);
+    if (!name) {
+      pushToast?.(`A name needs 1 to ${MAX_NAME} characters`);
+      return;
+    }
+    if (name === renaming.original) {
+      setRenaming(null);
+      return;
+    }
+    renamingBusy.current = true;
+    try {
+      if (groupId) await renameWorkspaceFile(groupId, renaming.id, name);
+      setOpenFile((f) => (f?.id === renaming.id ? { ...f, name } : f));
+      onFileRenamed?.(renaming.id, name);
+      setRenaming(null);
+      pushToast?.('Renamed');
+    } catch (err) {
+      pushToast?.(err?.code === 'permission-denied' ? 'Only the person who made this file can rename it' : err.message || 'Rename failed');
+    } finally {
+      renamingBusy.current = false;
+    }
+  };
 
   // Live editing (step 2.2): student members on an open document, when yjs_enabled is on.
   // Anything else, or a collab server that can't be reached, keeps the old Firestore sync.
@@ -568,12 +601,13 @@ export default function WorkspacePanel({
   }, [deadline, openFile, readOnly, canSubmit, submission?.status, pushToast]);
 
   const persistFile = useCallback(
-    async (file, contentOverride) => {
+    async (file, contentOverride, { create = false } = {}) => {
       if (!groupId || !file) return;
       try {
         await persistOpenFile(groupId, currentUser?.uid, file, {
           html: contentOverride?.html ?? file.contentHtml ?? '',
           text: contentOverride?.text ?? file.content ?? '',
+          create,
         });
       } catch (err) {
         logger.error('[persistFile]', err);
@@ -856,7 +890,7 @@ export default function WorkspacePanel({
     file.lastEditedBy = userName;
     file.lastEditedAt = Date.now();
     try {
-      await persistFile(file, { html: file.contentHtml || '', text: file.content || '' });
+      await persistFile({ ...file, ownerName: userName }, { html: file.contentHtml || '', text: file.content || '' }, { create: true });
       pushToast?.('File saved to workspace');
       pushActivity?.(userName, `created ${file.name}`);
     } catch {
@@ -870,7 +904,7 @@ export default function WorkspacePanel({
       return;
     }
     const id = `folder-${Date.now()}`;
-    const folder = { id, name: `Folder ${folders.length + 1}`, files: [], order: folders.length };
+    const folder = { id, name: `Folder ${folders.length + 1}`, files: [], order: folders.length, ownerId: currentUser?.uid };
     try {
       if (groupId) await saveWorkspaceFolder(groupId, folder);
       setSelectedFolderId(id);
@@ -1272,19 +1306,24 @@ export default function WorkspacePanel({
                             border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`,
                             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.15)', minWidth: 120,
                           }}>
-                            <MenuItem label="Rename" onClick={() => { pushToast?.('Rename from Drive view'); setFileMenuId(null); }} darkMode={darkMode} />
+                            {canChangeFile(file) && (
+                              <MenuItem label="Rename" onClick={() => { setRenaming({ id: file.id, value: file.name, original: file.name, where: 'list' }); setFileMenuId(null); }} darkMode={darkMode} />
+                            )}
                             <MenuItem label="Duplicate" onClick={async () => {
-                              const copy = { ...file, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false };
+                              // The copy is the copier's own file.
+                              const copy = { ...file, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false, ownerId: currentUser?.uid || null, ownerName: userName };
                               try {
                                 await saveWorkspaceFile(groupId, copy);
                                 pushToast?.('File duplicated');
                               } catch { pushToast?.('Duplicate failed'); }
                               setFileMenuId(null);
                             }} darkMode={darkMode} />
-                            <MenuItem label="Delete" danger onClick={() => {
-                              setConfirmDelete({ type: 'file', id: file.id, folderId: selectedFolder?.id, name: file.name });
-                              setFileMenuId(null);
-                            }} darkMode={darkMode} />
+                            {canChangeFile(file) && (
+                              <MenuItem label="Delete" danger onClick={() => {
+                                setConfirmDelete({ type: 'file', id: file.id, folderId: selectedFolder?.id, name: file.name });
+                                setFileMenuId(null);
+                              }} darkMode={darkMode} />
+                            )}
                           </div>
                         )}
                       </div>
@@ -1362,7 +1401,7 @@ export default function WorkspacePanel({
       {/* Editor window — inline when inlineEditor=true, fixed modal otherwise */}
       {openFile && !isMinimized && (
         <div
-          className={isDoc ? 'pe-shell' : undefined}
+          className={isDoc ? `pe-shell${darkMode ? ' pe-dark' : ''}` : undefined}
           role={isDoc ? 'dialog' : undefined}
           aria-label={isDoc ? openFile.name : undefined}
           style={isDoc ? undefined : inlineEditor ? {
@@ -1411,9 +1450,30 @@ export default function WorkspacePanel({
             {isDoc && (
               <header className="pe-head">
                 <div className="pe-head-left">
-                  <img className="pe-head-icon" src={APP_ICON_SRC} alt="Peerlytics" width={34} height={34} />
+                  <Logo variant="banner" darkMode={darkMode} height={34} width="auto" className="pe-head-logo" />
                   <div className="pe-head-titles">
-                    <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
+                    {renaming?.where === 'head' ? (
+                      <form className="pe-head-rename" onSubmit={(e) => { e.preventDefault(); renameFile(); }}>
+                        <input
+                          aria-label="Document name"
+                          autoFocus
+                          maxLength={MAX_NAME}
+                          value={renaming.value}
+                          onChange={(e) => setRenaming((r) => ({ ...r, value: e.target.value }))}
+                          onBlur={renameFile}
+                          onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }}
+                        />
+                      </form>
+                    ) : canChangeFile(openFile) ? (
+                      <h1 className="pe-head-title">
+                        <button type="button" className="pe-head-title-btn" title="Rename"
+                          onClick={() => setRenaming({ id: openFile.id, value: openFile.name, original: openFile.name, where: 'head' })}>
+                          {openFile.name}
+                        </button>
+                      </h1>
+                    ) : (
+                      <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
+                    )}
                     <span className="pe-head-sub">
                       {[workspaceLabel, 'Document', readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
                     </span>
@@ -1435,6 +1495,21 @@ export default function WorkspacePanel({
                       }}
                     >
                       Version history
+                    </button>
+                  )}
+                  {onToggleDarkMode && (
+                    <button
+                      type="button"
+                      className="pe-head-btn pe-theme-btn"
+                      onClick={onToggleDarkMode}
+                      aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                      title={darkMode ? 'Light mode' : 'Dark mode'}
+                    >
+                      {darkMode ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+                      )}
                     </button>
                   )}
                   <button type="button" className="pe-head-btn" onClick={closeEditor}>
@@ -1497,7 +1572,7 @@ export default function WorkspacePanel({
               }}
             >
               {readOnly && (
-                <span style={{ fontSize: 12, color: chrome.accent, fontWeight: 600, padding: '4px 10px', background: '#e8f0fe', borderRadius: 4 }}>
+                <span style={{ fontSize: 12, color: darkMode ? '#9cc8f3' : chrome.accent, fontWeight: 600, padding: '4px 10px', background: darkMode ? '#1a2c40' : '#e8f0fe', borderRadius: 4 }}>
                   Lecturer view (read-only)
                 </span>
               )}
@@ -1520,10 +1595,10 @@ export default function WorkspacePanel({
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
-                    border: '1px solid #2b579a',
+                    border: `1px solid ${darkMode ? '#7ea6e0' : '#2b579a'}`,
                     borderRadius: 3,
-                    background: '#fff',
-                    color: '#2b579a',
+                    background: darkMode ? 'transparent' : '#fff',
+                    color: darkMode ? '#a9c6f0' : '#2b579a',
                     fontWeight: 600,
                     cursor: downloadingDocx ? 'wait' : 'pointer',
                   }}
@@ -1538,10 +1613,10 @@ export default function WorkspacePanel({
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
-                    border: '1px solid #ccc',
+                    border: `1px solid ${darkMode ? '#3c4a43' : '#ccc'}`,
                     borderRadius: 3,
-                    background: apaEnabled ? '#2b579a' : '#fff',
-                    color: apaEnabled ? '#fff' : '#333',
+                    background: apaEnabled ? '#2b579a' : darkMode ? 'transparent' : '#fff',
+                    color: apaEnabled ? '#fff' : darkMode ? '#cfd9d4' : '#333',
                     cursor: 'pointer',
                   }}
                 >
@@ -1598,7 +1673,7 @@ export default function WorkspacePanel({
               )}
               {submissionReport && (
                 <button type="button" onClick={() => setShowReportModal(true)}
-                  style={{ padding: '4px 10px', fontSize: 12, border: '1px solid #1D9E75', borderRadius: 3, background: '#e8f5f0', color: '#0F6E56', cursor: 'pointer' }}>
+                  style={{ padding: '4px 10px', fontSize: 12, border: '1px solid #1D9E75', borderRadius: 3, background: darkMode ? '#1f3a2f' : '#e8f5f0', color: darkMode ? '#8fe0bf' : '#0F6E56', cursor: 'pointer' }}>
                   View Report
                 </button>
               )}
@@ -2016,6 +2091,26 @@ export default function WorkspacePanel({
         </div>
       )}
 
+      {renaming?.where === 'list' && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <form onSubmit={(e) => { e.preventDefault(); renameFile(); }} style={{ ...panel, maxWidth: 360, width: '90%' }}
+            onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }}>
+            <label htmlFor="file-rename" style={{ display: 'block', margin: '0 0 10px', fontWeight: 700, color: darkMode ? '#ededed' : '#222' }}>Rename file</label>
+            <input id="file-rename" autoFocus maxLength={MAX_NAME} value={renaming.value}
+              onChange={(e) => setRenaming((r) => ({ ...r, value: e.target.value }))}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 6, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fff', color: darkMode ? '#ededed' : '#222', marginBottom: 16 }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setRenaming(null)}
+                style={{ padding: '8px 16px', borderRadius: 6, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: 'transparent', cursor: 'pointer', color: darkMode ? '#ededed' : '#333' }}>
+                Cancel
+              </button>
+              <button type="submit" style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#1D9E75', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+                Rename
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {confirmDelete && (
         <div
           style={{

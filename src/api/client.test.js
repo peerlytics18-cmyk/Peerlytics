@@ -219,6 +219,28 @@ test('the billing and college calls use the right paths, methods and bodies', as
   for (const call of calls) assert.equal(call.init.headers.Authorization, 'Bearer tok');
 });
 
+test('account edit and delete calls use the right paths, methods and bodies (PEER-35)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.editUser('u/1', { name: 'Dorji' });
+  await api.deleteUser('u1', { reason: 'Left the college' });
+  await api.editLecturer('le1', { name: 'Pema' });
+  await api.deleteLecturer('le 1', { reason: 'Duplicate account' });
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['PATCH', '/api/billing/users/u%2F1'],
+    ['POST', '/api/billing/users/u1/delete'],
+    ['PATCH', '/api/college/lecturers/le1'],
+    ['POST', '/api/college/lecturers/le%201/delete'],
+  ]);
+  assert.deepEqual(calls.map((c) => JSON.parse(c.init.body)), [
+    { name: 'Dorji' },
+    { reason: 'Left the college' },
+    { name: 'Pema' },
+    { reason: 'Duplicate account' },
+  ]);
+  assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});
+
 test('section calls go to the document\'s sections with the token (PEER-32)', async () => {
   const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
   const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));

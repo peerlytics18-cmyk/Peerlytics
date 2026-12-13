@@ -103,6 +103,10 @@ export function createApi(client) {
       client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/admins`, { method: 'POST', body: { email, reason } }),
     setUserSuspended: (uid, { suspended, reason }) =>
       client.request(`/api/billing/users/${encodeURIComponent(uid)}/suspension`, { method: 'POST', body: { suspended, reason } }),
+    /** Change someone's name (PEER-35). */
+    editUser: (uid, { name }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
+    /** Delete an account for good, with the reason for the audit log (PEER-35). */
+    deleteUser: (uid, { reason }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
 
     // ── collegeAdmin: their own college (the server takes the college from the token) ──
     getCollegeOverview: () => client.request('/api/college/overview'),
@@ -110,6 +114,9 @@ export function createApi(client) {
     inviteLecturer: (email) => client.request('/api/college/invites', { method: 'POST', body: { email } }),
     withdrawInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
     removeLecturer: (uid) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+    editLecturer: (uid, { name }) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
+    deleteLecturer: (uid, { reason }) =>
+      client.request(`/api/college/lecturers/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
     assignSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'PUT' }),
     removeSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     getCollegeCourses: () => client.request('/api/college/courses'),

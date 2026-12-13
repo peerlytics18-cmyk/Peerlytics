@@ -71,6 +71,8 @@ const SUPER_ROUTES = [
   ['POST', '/api/billing/college-requests/u1/reject', { reason: 'Not an institution.' }],
   ['POST', '/api/billing/colleges/c1/admins', { email: 'head@cst.edu.bt', reason: 'Head of IT' }],
   ['POST', '/api/billing/users/u1/suspension', { suspended: true, reason: 'Left the college' }],
+  ['PATCH', '/api/billing/users/u1', { name: 'Pema Choden' }],
+  ['POST', '/api/billing/users/u1/delete', { reason: 'Duplicate account' }],
 ];
 
 const COLLEGE_ROUTES = [
@@ -79,6 +81,8 @@ const COLLEGE_ROUTES = [
   ['POST', '/api/college/invites', { email: 'new@cst.edu.bt' }],
   ['DELETE', '/api/college/invites/new@cst.edu.bt'],
   ['DELETE', '/api/college/lecturers/le-1'],
+  ['PATCH', '/api/college/lecturers/le-1', { name: 'Karma Wangdi' }],
+  ['POST', '/api/college/lecturers/le-1/delete', { reason: 'Left the college' }],
   ['PUT', '/api/college/seats/le'],
   ['DELETE', '/api/college/seats/le'],
   ['GET', '/api/college/courses'],
@@ -161,7 +165,31 @@ describe('access', () => {
       const r = await call(method, path, { token: 'college', body });
       assert.ok([200, 201].includes(r.status), `${path}: ${JSON.stringify(r.body)}`);
     }
-    for (const c of calls) assert.equal(c.args[0], 'cst', c.method);
+    // Account actions take the college from the acting admin (their token), checked by the store.
+    for (const c of calls) assert.equal(['editAccount', 'deleteAccount'].includes(c.method) ? c.args[2].collegeId : c.args[0], 'cst', c.method);
+  });
+});
+
+describe('accounts (PEER-35)', () => {
+  test('edit and delete reach the store with the account, the body and the acting admin', async () => {
+    await call('PATCH', '/api/billing/users/u1', { token: 'super', body: { name: '  Pema Choden ' } });
+    await call('POST', '/api/college/lecturers/le-1/delete', { token: 'college', body: { reason: 'Left the college' } });
+    assert.deepEqual(
+      calls.map(({ method, args }) => [method, args[0], args[1], args[2].uid, args[2].role, args[2].collegeId]),
+      [
+        ['editAccount', 'u1', { name: 'Pema Choden' }, 'sa', 'superAdmin', null],
+        ['deleteAccount', 'le-1', { reason: 'Left the college' }, 'ca', 'collegeAdmin', 'cst'],
+      ]
+    );
+  });
+
+  test('a name must be real and a delete needs a reason', async () => {
+    for (const body of [{}, { name: 'x' }, { name: 'Pema', role: 'superAdmin' }]) {
+      const r = await call('PATCH', '/api/billing/users/u1', { token: 'super', body });
+      assert.equal(r.body.code, 'INVALID_BODY', JSON.stringify(body));
+    }
+    assert.equal((await call('POST', '/api/college/lecturers/le-1/delete', { token: 'college', body: {} })).body.code, 'INVALID_BODY');
+    assert.equal(calls.length, 0);
   });
 });
 

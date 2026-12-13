@@ -1,5 +1,9 @@
 // Role helpers for the browser (docs/auth-contract.md section 3). No Firebase imports, so they
 // run under `node --test`.
+import { THEMES } from './theme.js';
+
+/** The app's languages (peerlytics-app.jsx translations). */
+export const LANGUAGES = ['en', 'dz'];
 
 export const ROLES = ['superAdmin', 'collegeAdmin', 'lecturer', 'student'];
 
@@ -28,6 +32,9 @@ export function buildSessionUser({ fbUser, claims, profile }) {
     collegeId: resolveCollegeId(claims),
     groupId: profile?.groupId ?? null,
     classSection: profile?.classSection || '',
+    // Profile settings (PEER-35); null when never chosen, so this device's choice stays.
+    theme: THEMES.includes(profile?.theme) ? profile.theme : null,
+    language: LANGUAGES.includes(profile?.language) ? profile.language : null,
     // Email/password accounts verify their address before using the app (signupLogic.js).
     emailVerified: Boolean(fbUser.emailVerified),
     hasPassword: (fbUser.providerData || []).some((p) => p?.providerId === 'password'),

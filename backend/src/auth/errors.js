@@ -16,6 +16,7 @@ const MESSAGES = {
   FEATURE_DISABLED: 'This feature is not turned on.',
   DATABASE_UNAVAILABLE: 'The database is not available.',
   SLUG_TAKEN: 'Another institution already uses that short name.',
+  CANNOT_CHANGE_SELF: 'You cannot edit or delete your own account here. Use Profile settings.',
   SUPERADMIN_LOCKED: 'A superAdmin can only be changed by the server administrator, not from the app.',
   CANNOT_SUSPEND_SELF: 'You cannot suspend your own account.',
   NO_COLLEGE: 'Your account is not linked to an institution yet. Ask a Peerlytics super admin.',

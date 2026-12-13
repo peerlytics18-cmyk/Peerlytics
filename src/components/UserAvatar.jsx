@@ -12,7 +12,10 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
 
   return (
     <button
+      type="button"
       onClick={onProfileClick}
+      title="Profile settings"
+      aria-label={`Profile settings for ${displayName}`}
       style={{
         display: 'flex',
         alignItems: 'center',

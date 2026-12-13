@@ -80,6 +80,16 @@ export async function updateUserProfile(uid, { name, email, classSection } = {})
   return getUserProfile(uid);
 }
 
+/** Theme and language from the profile settings (PEER-35). Only the given ones change. */
+export async function updateUserPreferences(uid, { theme, language } = {}) {
+  if (!uid) throw new Error('User ID required');
+  await updateDoc(doc(db(), 'users', uid), {
+    ...(theme ? { theme } : {}),
+    ...(language ? { language } : {}),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteUserProfile(uid) {
   if (!uid) throw new Error('User ID required');
   await deleteDoc(doc(db(), 'users', uid));
@@ -444,6 +454,12 @@ export async function ensureWorkspaceFolders() {
   /* intentionally does nothing */
 }
 
+/** One file of a workspace, or null (missing, or not readable for this user). */
+export async function getWorkspaceFile(groupId, fileId) {
+  const snap = await getDoc(doc(db(), 'groups', groupId, 'files', fileId));
+  return snap.exists() ? { ...snap.data(), id: snap.id } : null;
+}
+
 export async function saveWorkspaceFile(groupId, file) {
   if (!groupId || !file?.id) throw new Error('Missing workspace or file id');
   const { id, files: _nested, ...data } = file;
@@ -459,11 +475,21 @@ export async function saveWorkspaceFile(groupId, file) {
   );
 }
 
-/** Persist file metadata + document body (for TipTap / text editors). */
-export async function persistOpenFile(groupId, userId, file, { html = '', text = '' } = {}) {
+// Who owns a file decides who may rename or delete it (firestore.rules), so saving never
+// writes those fields: a member's autosave can't undo the owner's rename or a move.
+const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId'];
+
+/**
+ * Persist file metadata + document body. `create: true` makes a new file owned by `userId`;
+ * otherwise only the content and edit times are written.
+ */
+export async function persistOpenFile(groupId, userId, file, { html = '', text = '', create = false } = {}) {
   if (!groupId || !file?.id) throw new Error('Missing workspace or file id');
+  const base = create
+    ? { ...file, ownerId: userId || null }
+    : Object.fromEntries(Object.entries(file).filter(([key]) => !OWNER_FIELDS.includes(key)));
   const payload = {
-    ...file,
+    ...base,
     content: text ?? file.content ?? '',
     contentHtml: html ?? file.contentHtml ?? '',
     lastEditedAt: Date.now(),
@@ -487,6 +513,7 @@ export async function deleteWorkspaceFile(groupId, fileId) {
   await deleteDoc(doc(db(), 'documents', fileId)).catch(() => {});
 }
 
+/** Create (with `ownerId`) or rename a folder. The owner is written only when given. */
 export async function saveWorkspaceFolder(groupId, folder) {
   await setDoc(
     doc(db(), 'groups', groupId, 'folders', folder.id),
@@ -494,6 +521,7 @@ export async function saveWorkspaceFolder(groupId, folder) {
       id: folder.id,
       name: folder.name,
       order: folder.order ?? 99,
+      ...(folder.ownerId ? { ownerId: folder.ownerId } : {}),
       updatedAt: serverTimestamp(),
     },
     { merge: true }

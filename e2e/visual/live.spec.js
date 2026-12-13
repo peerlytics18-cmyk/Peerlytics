@@ -99,8 +99,8 @@ test('two students write together', async ({ browser }) => {
   await two.close();
   // Several times, because a page that loads from the cache starts the editor sooner.
   for (let i = 0; i < 4; i += 1) {
-    await one.reload();
-    await openFile(one);
+    await one.reload(); // the address keeps the file, so the document reopens by itself (PEER-35)
+    await expect(one.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
     await expect(docOne).toContainText('Written by student one.');
     await expect(docOne).toContainText('Answered by student two.');
     // Nothing was copied in twice.

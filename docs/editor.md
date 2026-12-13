@@ -21,7 +21,7 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 
 Opening a document covers the whole app, like Google Docs: no Peerlytics sidebar or top bar, only the document. **← Close** goes back to the files. Other files (sheets, slides) open as before. From top to bottom:
 
-- **Header:** the app icon, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, and **← Close**.
+- **Header:** the Peerlytics logo, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, a light/dark button, and **← Close**. The file's owner can click the name to rename it.
 - **Action bar:** the same buttons as before: APA, Word download, Submit, AI check, View report, who is editing, and Share.
 - **Toolbar** (below).
 - **Sections** (tabs), with `doc_tabs_enabled` and live editing on: each section shows its number (1, 2, 2.1...), title, a status dot, its owner's initials, a lock when you can only read it, and who else is writing in it. **+ Section** adds one, owned by you. See "Sections and owners" below.
@@ -69,6 +69,12 @@ With `docx_export_enabled`:
 
 - **Download Word** keeps pictures. The editor stores them as WebP data URLs, which Word can't open, so `utils/docxImages.js` draws each on a canvas and saves it as PNG (JPEG stays JPEG) before `utils/docxExport.js` builds the file. Pictures wider than the page are scaled to it. A picture that can't be read is left out; the rest still downloads.
 - **Print / Save as PDF** builds the document on its own A4 page in a hidden frame (`utils/printDocument.js`) and opens the browser's print dialog, where *Save as PDF* makes a real PDF with selectable text. No PDF library is shipped.
+
+## Dark mode, renaming and reloading (PEER-35)
+
+- **Dark mode.** The sun/moon button in the header, the header button on the dashboard and Profile settings all set the same choice (`light`, `dark` or `system`, `src/utils/theme.js`, `src/hooks/useThemePreference.js`). It is kept in the browser and in `users/{uid}.theme`, so it follows the person to another device. The editor's dark colours are in `src/editor/doc-dark.css`, all under `.pe-shell.pe-dark`; the page itself turns dark too.
+- **Owners.** A new file or folder records who made it (`ownerId`). Only the owner sees Rename and Delete, and `firestore.rules` refuses anyone else; autosave never writes the name or the owner (`src/utils/ownership.js`). A workspace's owner can rename or delete it from the dashboard or the workspace settings, except an assignment's group, which the lecturer's module decides.
+- **Reloading.** The address keeps the workspace and the open document (`/dashboard?ws=<id>&file=<id>`, `src/utils/dashboardLocation.js`), so reloading opens the same document again. Ids that don't look like ids, or a workspace you can't open, fall back to the dashboard.
 
 ## Handing in (PEER-34)
 

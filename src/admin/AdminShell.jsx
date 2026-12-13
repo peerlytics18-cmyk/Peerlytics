@@ -8,7 +8,7 @@ import { subscribePendingPayments, subscribePendingRequests } from '../firebase/
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
 import { Loading, Modal, ToastProvider } from './ui';
-import ChangePasswordForm from '../components/ChangePasswordForm';
+import AdminProfile from './AdminProfile';
 import './admin.css';
 
 const SCREENS = {
@@ -47,7 +47,7 @@ function useCount(subscribe, enabled) {
   return count;
 }
 
-export default function AdminShell({ role, user, darkMode, onToggleDark, onLogout }) {
+export default function AdminShell({ role, user, darkMode, theme, setTheme, onToggleDark, onLogout }) {
   const [view, setView] = useState(() => {
     try {
       return resolveAdminView(role, sessionStorage.getItem(VIEW_KEY)) || ADMIN_HOME[role];
@@ -57,7 +57,7 @@ export default function AdminShell({ role, user, darkMode, onToggleDark, onLogou
   });
   const isSuper = role === 'superAdmin';
   const badges = { pending: useCount(subscribePendingPayments, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
-  const [changingPassword, setChangingPassword] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const go = (next) => {
     const resolved = resolveAdminView(role, next);
@@ -91,13 +91,11 @@ export default function AdminShell({ role, user, darkMode, onToggleDark, onLogou
               <small>{ROLE_LABEL[role]}</small>
             </div>
           </div>
-          <button type="button" className="hbtn" onClick={() => setChangingPassword(true)}>Change password</button>
+          <button type="button" className="hbtn" onClick={() => setProfileOpen(true)}>Profile settings</button>
           <button type="button" className="hbtn" onClick={onLogout}>Log out</button>
         </header>
-        {changingPassword && (
-          <Modal title="Change password" onClose={() => setChangingPassword(false)}>
-            <ChangePasswordForm user={user} darkMode={darkMode} />
-          </Modal>
+        {profileOpen && (
+          <AdminProfile user={user} roleLabel={ROLE_LABEL[role]} theme={theme} setTheme={setTheme} darkMode={darkMode} onClose={() => setProfileOpen(false)} />
         )}
 
         <div className="shell">

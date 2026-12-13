@@ -1,9 +1,10 @@
-// Super admin: every account. Change a role (with a reason) and suspend or reactivate. A super
-// admin can't be demoted here, and nobody can be made a super admin here (backend/src/auth/set-role.js).
+// Super admin: every account. Change a role (with a reason), suspend or reactivate, rename, or
+// delete an account (PEER-35). A super admin can't be changed here, and nobody can be made a super
+// admin here (backend/src/auth/set-role.js). Lecturers and college admins need a college.
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
 import { subscribeAllUsers, subscribeColleges } from '../../firebase/firestoreService';
-import { reasonError, userRows } from '../adminLogic';
+import { ROLES_WITH_COLLEGE, accountNameError, deleteAccountErrors, reasonError, roleChangeErrors, userRows } from '../adminLogic';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, useAction, useLive } from '../ui';
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
@@ -16,23 +17,21 @@ export default function Users({ user }) {
   const [search, setSearch] = useState('');
   const [changing, setChanging] = useState(null); // { row, role, collegeId, reason }
   const [suspending, setSuspending] = useState(null); // { row, reason }
+  const [editing, setEditing] = useState(null); // { row, name }
+  const [deleting, setDeleting] = useState(null); // { row, reason, confirm }
   const [errors, setErrors] = useState({});
 
   if (users.loading) return <Loading />;
   const rows = userRows(users.data || [], colleges.data || [], search);
 
   const saveRole = async () => {
-    const e = {};
-    if (changing.role === changing.row.role && (changing.role !== 'collegeAdmin' || changing.collegeId === changing.row.collegeId)) e.role = 'Choose a different role.';
-    if (changing.role === 'collegeAdmin' && !changing.collegeId) e.collegeId = 'Choose the college.';
-    const rErr = reasonError(changing.reason);
-    if (rErr) e.reason = rErr;
+    const e = roleChangeErrors(changing);
     setErrors(e);
     if (Object.keys(e).length) return;
     const r = await run(
       () =>
         billingApi.setUserRole(changing.row.uid, changing.role, {
-          collegeId: changing.role === 'collegeAdmin' ? changing.collegeId : null,
+          collegeId: ROLES_WITH_COLLEGE.has(changing.role) ? changing.collegeId : null,
           reason: changing.reason.trim(),
         }),
       `${changing.row.name} is now a ${ROLE_LABEL[changing.role].toLowerCase()}. They must sign in again.`
@@ -52,8 +51,29 @@ export default function Users({ user }) {
     if (r.ok) setSuspending(null);
   };
 
+  const saveEdit = async () => {
+    const name = editing.name.trim();
+    const nameErr = accountNameError(name, editing.row.name);
+    const e = nameErr ? { name: nameErr } : {};
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    const r = await run(() => billingApi.editUser(editing.row.uid, { name }), `${name} is saved.`);
+    if (r.ok) setEditing(null);
+  };
+
+  const saveDelete = async () => {
+    const e = deleteAccountErrors({ reason: deleting.reason, confirm: deleting.confirm, email: deleting.row.email });
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    const r = await run(
+      () => billingApi.deleteUser(deleting.row.uid, { reason: deleting.reason.trim() }),
+      `${deleting.row.name}’s account is deleted.`
+    );
+    if (r.ok) setDeleting(null);
+  };
+
   return (
-    <Page title="Users" intro="Every Peerlytics account. Role changes and suspensions are written to the audit log with your reason.">
+    <Page title="Users" intro="Every Peerlytics account. Role changes, suspensions, renames and deletions are written to the audit log.">
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={users.error} />
         <Card>
@@ -97,6 +117,22 @@ export default function Users({ user }) {
                             >
                               {r.suspended ? 'Reactivate' : 'Suspend'}
                             </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={locked || busy}
+                              onClick={() => { setEditing({ row: r, name: r.name || '' }); setErrors({}); }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghostDanger"
+                              disabled={locked || busy}
+                              onClick={() => { setDeleting({ row: r, reason: '', confirm: '' }); setErrors({}); }}
+                            >
+                              Delete
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -121,7 +157,7 @@ export default function Users({ user }) {
               <option value="superAdmin" disabled>Super admin (not from this screen)</option>
             </select>
           </Field>
-          {changing.role === 'collegeAdmin' && (
+          {ROLES_WITH_COLLEGE.has(changing.role) && (
             <Field label="College" error={errors.collegeId}>
               <select value={changing.collegeId} onChange={(e) => setChanging((c) => ({ ...c, collegeId: e.target.value }))}>
                 <option value="">Choose an institution</option>
@@ -133,6 +169,37 @@ export default function Users({ user }) {
             <textarea value={changing.reason} onChange={(e) => setChanging((c) => ({ ...c, reason: e.target.value }))} />
           </Field>
           <Banner tone="info" title="They are signed out everywhere.">The new role applies the next time they sign in.</Banner>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal
+          title={`Edit ${editing.row.name}`}
+          onClose={() => setEditing(null)}
+          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button onClick={saveEdit} disabled={busy}>Save</Button></>}
+        >
+          <Field label="Name" error={errors.name}>
+            <input maxLength={100} value={editing.name} onChange={(e) => setEditing((d) => ({ ...d, name: e.target.value }))} />
+          </Field>
+          <p className="s" style={{ margin: 0 }}>Email: {editing.row.email}. To change the role or college, use Change role.</p>
+        </Modal>
+      )}
+
+      {deleting && (
+        <Modal
+          title={`Delete ${deleting.row.name}’s account?`}
+          onClose={() => setDeleting(null)}
+          footer={<><Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button variant="danger" onClick={saveDelete} disabled={busy}>Delete account</Button></>}
+        >
+          <Banner tone="warn" title="This can’t be undone.">
+            They can no longer sign in, and they are taken out of their workspaces and their college’s seat. Work already handed in for an assignment is kept.
+          </Banner>
+          <Field label="Reason (written to the audit log)" error={errors.reason}>
+            <textarea value={deleting.reason} onChange={(e) => setDeleting((d) => ({ ...d, reason: e.target.value }))} />
+          </Field>
+          <Field label={`Type ${deleting.row.email} to confirm`} error={errors.confirm}>
+            <input autoComplete="off" value={deleting.confirm} onChange={(e) => setDeleting((d) => ({ ...d, confirm: e.target.value }))} />
+          </Field>
         </Modal>
       )}
 

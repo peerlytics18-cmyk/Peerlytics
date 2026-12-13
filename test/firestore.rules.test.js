@@ -102,7 +102,7 @@ test('a member can edit workspace content before the lock', async () => {
   await seedLockedGroup(false);
   const db = lockStudentDb();
   await assertSucceeds(update(doc(db, 'groups/lock-g/files/f1'), { name: 'Report v2' }));
-  await assertSucceeds(setDoc(doc(db, 'groups/lock-g/files/f2'), { name: 'new file' }));
+  await assertSucceeds(setDoc(doc(db, 'groups/lock-g/files/f2'), { name: 'new file', ownerId: 'lock-stu' }));
   await assertSucceeds(update(doc(db, 'groups/lock-g/folders/d1'), { name: 'renamed' }));
   await assertSucceeds(update(doc(db, 'documents/lock-f1'), { text: 'draft 2' }));
   await assertSucceeds(setDoc(doc(db, 'documents/lock-new'), { fileId: 'lock-new', groupId: 'lock-g', text: 'x' }));
@@ -117,7 +117,7 @@ test('a locked workspace is read-only: files, folders, documents, versions, past
   await assertSucceeds(getDoc(doc(db, 'groups/lock-g/files/f1')));
   await assertSucceeds(getDoc(doc(db, 'documents/lock-f1')));
   await assertFails(update(doc(db, 'groups/lock-g/files/f1'), { name: 'late edit' }));
-  await assertFails(setDoc(doc(db, 'groups/lock-g/files/f2'), { name: 'new file' }));
+  await assertFails(setDoc(doc(db, 'groups/lock-g/files/f2'), { name: 'new file', ownerId: 'lock-stu' }));
   await assertFails(deleteDoc(doc(db, 'groups/lock-g/files/f1')));
   await assertFails(update(doc(db, 'groups/lock-g/folders/d1'), { name: 'renamed' }));
   await assertFails(update(doc(db, 'documents/lock-f1'), { text: 'late edit' }));
@@ -287,7 +287,7 @@ test('only members read or write a workspace', async () => {
   const member = student();
   await assertSucceeds(getDoc(doc(member, 'groups/acc-g')));
   for (const path of ACC_CONTENT) await assertSucceeds(getDoc(doc(member, path)));
-  await assertSucceeds(setDoc(doc(member, 'groups/acc-g/files/acc-new'), { name: 'x', submitted: false }));
+  await assertSucceeds(setDoc(doc(member, 'groups/acc-g/files/acc-new'), { name: 'x', submitted: false, ownerId: 'acc-stu' }));
   await assertSucceeds(setDoc(doc(member, 'groups/acc-g/presence/acc-stu'), { online: true }));
 });
 
@@ -625,7 +625,9 @@ test("a module group's assignment and deadline are the server's; its members kee
   await assertFails(update(doc(db, 'groups/mod-g'), { submittedToLecturers: arrayUnion('mod-lec') }));
   await assertFails(update(doc(db, 'groups/free-g'), { assignmentId: 'as-1' }));
   await assertFails(setDoc(doc(db, 'groups/mod-new'), { name: 'X', memberIds: ['mod-stu'], lecturerIds: [], submittedToLecturers: [], assignmentId: 'as-1' }));
-  await assertSucceeds(update(doc(db, 'groups/mod-g'), { name: 'Renamed' }));
+  // PEER-35: an assignment's groups keep the course's names; a group of their own is renamed.
+  await assertFails(update(doc(db, 'groups/mod-g'), { name: 'Renamed' }));
+  await assertSucceeds(update(doc(db, 'groups/free-g'), { name: 'Renamed' }));
   await assertSucceeds(update(doc(db, 'groups/free-g'), deadlineOf(Date.now() + HOUR)));
 });
 
@@ -650,9 +652,9 @@ const deadlineStudent = () => testEnvironment.authenticatedContext('dl-stu', { r
 
 // Every student write the deadline stops. Creates and updates first, the deletes last.
 const studentWrites = (db) => [
-  () => setDoc(doc(db, 'groups/dl-g/files/new'), { name: 'new' }),
+  () => setDoc(doc(db, 'groups/dl-g/files/new'), { name: 'new', ownerId: 'dl-stu' }),
   () => update(doc(db, 'groups/dl-g/files/f1'), { name: 'edited' }),
-  () => setDoc(doc(db, 'groups/dl-g/folders/new'), { name: 'new' }),
+  () => setDoc(doc(db, 'groups/dl-g/folders/new'), { name: 'new', ownerId: 'dl-stu' }),
   () => update(doc(db, 'groups/dl-g/folders/d1'), { name: 'edited' }),
   () => setDoc(doc(db, 'groups/dl-g/versions/new'), { fileId: 'f1', content: 'x' }),
   () => setDoc(doc(db, 'groups/dl-g/pasteEvents/new'), { fileId: 'f1', userId: 'dl-stu' }),
@@ -858,4 +860,68 @@ test('sections of a document are read by the group and written by nobody but the
   );
   await assertSucceeds(getDoc(doc(lecturer, path)));
   await assertFails(updateDoc(doc(lecturer, path), { title: 'Graded' }));
+});
+
+// ---- PEER-35: renaming and deleting belong to whoever made the workspace, folder or file.
+
+async function seedOwned() {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'groups/own-g'), { name: 'Ours', ownerId: 'own-a', memberIds: ['own-a', 'own-b'], lecturerIds: [], submittedToLecturers: [], locked: false });
+    await setDoc(doc(db, 'groups/own-old'), { name: 'Old', memberIds: ['own-a', 'own-b'], lecturerIds: [], submittedToLecturers: [], locked: false });
+    await setDoc(doc(db, 'groups/own-course'), { name: 'Group 1', ownerId: 'own-a', assignmentId: 'as1', memberIds: ['own-a', 'own-b'], lecturerIds: [], submittedToLecturers: [], locked: false });
+    for (const [user, role] of [['own-a', 'student'], ['own-b', 'student']]) await setDoc(doc(db, `users/${user}`), { role });
+    await setDoc(doc(db, 'groups/own-g/files/fa'), { name: 'A\'s file', ownerId: 'own-a', submitted: false });
+    await setDoc(doc(db, 'groups/own-g/files/fold'), { name: 'Older file', submitted: false });
+    await setDoc(doc(db, 'groups/own-g/folders/da'), { name: 'A\'s folder', ownerId: 'own-a' });
+  });
+}
+const ownDb = (uid) => testEnvironment.authenticatedContext(uid, { role: 'student' }).firestore();
+
+test('only the owner renames or deletes a workspace; older ones stay open to members', async () => {
+  await seedOwned();
+  await assertFails(update(doc(ownDb('own-b'), 'groups/own-g'), { name: 'Taken over' }));
+  await assertFails(deleteDoc(doc(ownDb('own-b'), 'groups/own-g')));
+  await assertSucceeds(update(doc(ownDb('own-a'), 'groups/own-g'), { name: 'Our report' }));
+  await assertFails(update(doc(ownDb('own-a'), 'groups/own-g'), { name: '   ' }));
+  await assertFails(update(doc(ownDb('own-a'), 'groups/own-g'), { name: 'x'.repeat(101) }));
+  await assertFails(update(doc(ownDb('own-b'), 'groups/own-old'), { ownerId: 'own-b' }), 'nobody claims an owner-less workspace');
+  await assertSucceeds(update(doc(ownDb('own-b'), 'groups/own-old'), { name: 'Old, renamed' }));
+  // A member can still do what members do, like adding people, without being the owner.
+  await assertSucceeds(update(doc(ownDb('own-b'), 'groups/own-g'), { memberIds: ['own-a', 'own-b', 'own-c'] }));
+  await assertSucceeds(deleteDoc(doc(ownDb('own-a'), 'groups/own-g')));
+});
+
+test('an assignment group keeps the course\'s name, even for its owner', async () => {
+  await seedOwned();
+  await assertFails(update(doc(ownDb('own-a'), 'groups/own-course'), { name: 'Renamed' }));
+  await assertFails(deleteDoc(doc(ownDb('own-a'), 'groups/own-course')));
+});
+
+test('every member writes in a file, but only its maker renames or deletes it', async () => {
+  await seedOwned();
+  const b = ownDb('own-b');
+  await assertSucceeds(update(doc(b, 'groups/own-g/files/fa'), { lastEditedBy: 'B', content: 'more text' }));
+  await assertFails(update(doc(b, 'groups/own-g/files/fa'), { name: 'B renamed it' }));
+  await assertFails(update(doc(b, 'groups/own-g/files/fa'), { ownerId: 'own-b' }));
+  await assertFails(deleteDoc(doc(b, 'groups/own-g/files/fa')));
+  await assertFails(update(doc(b, 'groups/own-g/folders/da'), { name: 'B renamed it' }));
+  await assertFails(deleteDoc(doc(b, 'groups/own-g/folders/da')));
+  await assertSucceeds(update(doc(b, 'groups/own-g/files/fold'), { name: 'Older file, renamed' }), 'no owner: any member');
+
+  const a = ownDb('own-a');
+  await assertSucceeds(update(doc(a, 'groups/own-g/files/fa'), { name: 'A renamed it' }));
+  await assertSucceeds(update(doc(a, 'groups/own-g/folders/da'), { name: 'A renamed the folder' }));
+  await assertSucceeds(deleteDoc(doc(a, 'groups/own-g/files/fa')));
+  await assertSucceeds(deleteDoc(doc(a, 'groups/own-g/folders/da')));
+});
+
+test('a new file or folder belongs to whoever makes it, never to someone else', async () => {
+  await seedOwned();
+  const b = ownDb('own-b');
+  await assertSucceeds(setDoc(doc(b, 'groups/own-g/files/fb'), { name: 'B\'s file', ownerId: 'own-b', submitted: false }));
+  await assertFails(setDoc(doc(b, 'groups/own-g/files/fc'), { name: 'Forged', ownerId: 'own-a', submitted: false }));
+  await assertFails(setDoc(doc(b, 'groups/own-g/files/fd'), { name: 'No owner', submitted: false }));
+  await assertSucceeds(setDoc(doc(b, 'groups/own-g/folders/db'), { name: 'B\'s folder', ownerId: 'own-b' }));
+  await assertFails(setDoc(doc(b, 'groups/own-g/folders/dc'), { name: '', ownerId: 'own-b' }));
 });

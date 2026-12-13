@@ -65,9 +65,15 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
         throw err;
       }
 
-      const previous = claimsToRole(record.customClaims).role;
+      const { role: previous, collegeId: previousCollege } = claimsToRole(record.customClaims);
       if (previous === 'superAdmin') return sendError(res, 403, 'SUPERADMIN_LOCKED');
+      if (collegeId && !(await db.collection('colleges').doc(collegeId).get()).exists) return sendError(res, 404, 'COLLEGE_NOT_FOUND');
       await applyRole({ auth, db, uid, role, collegeId, revoke: true });
+      // A lecturer who is no longer one at that college gives their seat back, so the college
+      // admin's seat count is right and the place can go to someone else.
+      if (previous === 'lecturer' && previousCollege && (role !== 'lecturer' || collegeId !== previousCollege)) {
+        await db.collection('colleges').doc(previousCollege).collection('seats').doc(uid).delete();
+      }
       // Write-once audit entry (firestore.rules: clients can read it as superAdmin, never write).
       const actor = await db.collection('users').doc(req.user.uid).get();
       await db
@@ -80,7 +86,7 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
           action: 'Role changed',
           target: record.email || uid,
           reason,
-          details: { uid, from: previous ?? null, to: role, collegeId },
+          details: { uid, from: previous ?? null, to: role, collegeId, ...(previousCollege && previousCollege !== collegeId ? { fromCollegeId: previousCollege } : {}) },
         });
       return res.json({ uid, role, collegeId });
     })
