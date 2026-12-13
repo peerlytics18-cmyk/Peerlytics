@@ -100,9 +100,22 @@ const CLASS_TEXT = Object.freeze({
   groupFor: 'For {title}',
 });
 
+// The deadline calendar and time chooser (DeadlinePicker.jsx). Not translated yet either.
+const PICKER_TEXT = Object.freeze({
+  chooseDate: 'Choose a date',
+  chooseTime: 'Choose a time',
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  today: 'Today',
+  hour: 'Hour',
+  minute: 'Minute',
+});
+
 export const COURSE_STRINGS = Object.freeze({
   en: {
     ...CLASS_TEXT,
+    ...PICKER_TEXT,
+    calendarLocale: 'en',
     title: 'Modules',
     subtitleStudent: 'The modules of your class.',
     subtitleLecturer: 'Your classes and the modules you teach.',
@@ -190,6 +203,8 @@ export const COURSE_STRINGS = Object.freeze({
   },
   dz: {
     ...CLASS_TEXT,
+    ...PICKER_TEXT,
+    calendarLocale: 'dz',
     title: 'སློབ་ཚན།',
     subtitleStudent: 'ཁྱོད་ཀྱིས་ཐོ་བཀོད་འབད་མི་ སློབ་ཚན་ཚུ།',
     subtitleLecturer: 'ཁྱོད་ཀྱིས་སློབ་སྟོན་འབད་མི་ སློབ་ཚན་ཚུ།',
