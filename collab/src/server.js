@@ -2,23 +2,34 @@
 //   verifyToken(token) -> decoded Firebase ID token ({ uid, role? }), throws when invalid
 //   loadRole(uid)      -> users/{uid}.role mirror for accounts without the claim (or null)
 //   loadGroup(groupId), loadFile(groupId, fileId) -> Firestore data or null
+//   loadSection(groupId, fileId, sectionId) -> the section's Firestore data or null (PEER-32)
+//   hasSections(groupId, fileId) -> true once the file is split into sections
+//   watchSection(groupId, fileId, sectionId, onData) -> stop(); onData(data or null) on every change
 //   storage            -> { load(name), store(name, state) } (storage.js)
 import { Hocuspocus } from '@hocuspocus/server';
 import * as Y from 'yjs';
-import { deadlineMs, decideAccess, parseDocumentName } from './access.js';
+import { canWriteSection, deadlineMs, decideAccess, documentName, parseDocumentName } from './access.js';
 import { createSeedCoordinator } from './seed.js';
 import { createCollabMetrics } from './metrics.js';
 
-// The TipTap Collaboration extension's fragment.
+// The editor's Yjs fragment (src/collab/collab.js COLLAB_FIELD; y-prosemirror).
 export const FIELD = 'default';
 const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout's limit, about 24 days
 const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+
+/** Where a section's text was kept before sections had their own documents (src/collab/tabs.js). */
+export function legacyFragmentName(sectionId) {
+  return sectionId === FIELD ? FIELD : `tab:${sectionId}`;
+}
 
 export function createCollabServer({
   verifyToken,
   loadRole = async () => null,
   loadGroup,
   loadFile,
+  loadSection = async () => null,
+  hasSections = async () => false,
+  watchSection = () => () => {},
   storage,
   port = 1234,
   address = '0.0.0.0',
@@ -31,6 +42,58 @@ export function createCollabServer({
 }) {
   const seeds = createSeedCoordinator();
   const deadlineTimers = new Map(); // connection -> timer
+  const closed = new WeakSet(); // connections the deadline made read-only for good
+  // Open section documents: name -> { stop, connections: Map(connection -> uid) }. A change of
+  // owner or editors in Firestore takes effect on open connections straight away.
+  const sectionWatchers = new Map();
+
+  function applySection(watcher, section) {
+    for (const [connection, uid] of watcher.connections) {
+      connection.readOnly = closed.has(connection) || !canWriteSection(uid, section);
+    }
+  }
+
+  function watchConnection(name, target, connection, uid) {
+    let watcher = sectionWatchers.get(name);
+    if (!watcher) {
+      watcher = { connections: new Map(), stop: () => {} };
+      sectionWatchers.set(name, watcher);
+      const w = watcher;
+      w.stop = watchSection(target.groupId, target.fileId, target.sectionId, (section) => applySection(w, section));
+    }
+    watcher.connections.set(connection, uid);
+  }
+
+  function unwatchConnection(name, matches) {
+    const watcher = sectionWatchers.get(name);
+    if (!watcher) return;
+    for (const connection of watcher.connections.keys()) if (matches(connection)) watcher.connections.delete(connection);
+    if (watcher.connections.size) return;
+    watcher.stop();
+    sectionWatchers.delete(name);
+  }
+
+  /**
+   * A section document with nothing stored yet gets its text from the whole-file document,
+   * where document tabs kept it before (one fragment per tab). Stored at once, so every client
+   * gets the same copy. Returns true when the whole-file document had any state, so the old
+   * Firestore HTML must not be seeded on top.
+   */
+  async function copyFromWholeFile(name, target, document) {
+    const old = await storage.load(documentName(target.groupId, target.fileId));
+    if (!old || !old.byteLength) return false;
+    const source = new Y.Doc();
+    Y.applyUpdate(source, old);
+    const from = source.getXmlFragment(legacyFragmentName(target.sectionId));
+    if (from.length) {
+      document.transact(() => {
+        document.getXmlFragment(FIELD).insert(0, from.toArray().map((node) => node.clone()));
+      });
+      await storage.store(name, Y.encodeStateAsUpdate(document));
+    }
+    source.destroy();
+    return true;
+  }
 
   /**
    * Make an open connection read-only when the deadline passes. The group is read again at that
@@ -38,7 +101,7 @@ export function createCollabServer({
    * firestore.rules would refuse the text anyway.
    */
   function closeAtDeadline(connection, groupId, atMs) {
-    if (atMs === Infinity || connection.readOnly) return;
+    if (atMs === Infinity) return;
     const wait = Math.min(Math.max(atMs - Date.now(), 0), MAX_TIMER_MS);
     const timer = setTimeout(async () => {
       const group = await loadGroup(groupId).catch(() => null);
@@ -46,6 +109,7 @@ export function createCollabServer({
       const latest = group ? deadlineMs(group) : atMs;
       if (Date.now() < latest) return closeAtDeadline(connection, groupId, latest);
       deadlineTimers.delete(connection);
+      closed.add(connection);
       connection.readOnly = true;
     }, wait);
     timer.unref?.();
@@ -101,38 +165,63 @@ export function createCollabServer({
       const role = decoded?.role ?? (uid ? await loadRole(uid) : null);
       const [group, file] = await Promise.all([loadGroup(target.groupId), loadFile(target.groupId, target.fileId)]);
 
-      const decision = decideAccess({ uid, role, group, file });
+      const section = target.sectionId ? await loadSection(target.groupId, target.fileId, target.sectionId) : null;
+
+      let decision = decideAccess({ uid, role, group, file });
+      if (decision.allow && target.sectionId && !section) decision = { allow: false, reason: 'NO_SECTION' };
       if (!decision.allow) {
         log.info?.(`[collab] refused uid=${uid ?? 'none'} doc=${documentName} reason=${decision.reason}`);
         metrics.refused.inc({ reason: decision.reason });
         throw new Error(decision.reason);
       }
-      connection.readOnly = decision.readOnly;
-      return { uid, role, readOnly: decision.readOnly, deadlineMs: deadlineMs(group) };
+      // The deadline, a submission or the lock close everything; a section is also closed to
+      // people who are neither its owner nor its editors. Once a file has sections, its
+      // whole-file document is only the old copy, kept read-only.
+      const closedForAll = decision.readOnly;
+      const readOnly = target.sectionId
+        ? closedForAll || !canWriteSection(uid, section)
+        : closedForAll || (await hasSections(target.groupId, target.fileId));
+      connection.readOnly = readOnly;
+      return { uid, role, readOnly, closedForAll, deadlineMs: deadlineMs(group) };
     },
 
-    async onLoadDocument({ documentName, document }) {
+    async onLoadDocument({ documentName: name, document }) {
       metrics.documents.inc();
-      const state = await storage.load(documentName);
-      if (state && state.byteLength) Y.applyUpdate(document, state);
-      else seeds.markEmpty(documentName);
+      const state = await storage.load(name);
+      if (state && state.byteLength) {
+        Y.applyUpdate(document, state);
+        return document;
+      }
+      const target = parseDocumentName(name);
+      if (!target?.sectionId) {
+        seeds.markEmpty(name);
+        return document;
+      }
+      // Only the first section can hold text from before live editing (documents/{fileId}).
+      const hadWholeFile = await copyFromWholeFile(name, target, document);
+      if (!hadWholeFile && target.sectionId === FIELD) seeds.markEmpty(name);
       return document;
     },
 
-    async connected({ documentName, connectionInstance, context }) {
+    async connected({ documentName: name, connectionInstance, context }) {
       metrics.connections.inc();
       metrics.active.inc();
-      closeAtDeadline(connectionInstance, parseDocumentName(documentName).groupId, context?.deadlineMs ?? Infinity);
-      seeds.offer(documentName, connectionInstance);
+      const target = parseDocumentName(name);
+      if (context?.closedForAll) return;
+      if (target.sectionId) watchConnection(name, target, connectionInstance, context?.uid);
+      closeAtDeadline(connectionInstance, target.groupId, context?.deadlineMs ?? Infinity);
+      seeds.offer(name, connectionInstance);
     },
 
     async onDisconnect({ documentName, document, socketId }) {
       metrics.active.dec();
+      const leaving = (connection) => connection.socketId === socketId && connection.document === document;
       for (const [connection, timer] of deadlineTimers) {
-        if (connection.socketId !== socketId || connection.document !== document) continue;
+        if (!leaving(connection)) continue;
         clearTimeout(timer);
         deadlineTimers.delete(connection);
       }
+      unwatchConnection(documentName, leaving);
       seeds.released(documentName, socketId, {
         isEmpty: document.isEmpty(FIELD),
         connections: document.getConnections().filter((c) => c.socketId !== socketId),
@@ -168,6 +257,8 @@ export function createCollabServer({
     async destroy() {
       for (const timer of deadlineTimers.values()) clearTimeout(timer);
       deadlineTimers.clear();
+      for (const watcher of sectionWatchers.values()) watcher.stop();
+      sectionWatchers.clear();
       await server.destroy();
     },
   };

@@ -93,7 +93,7 @@ The website goes to Firebase Hosting. The API needs its own host. The steps are 
 - [Data model](docs/firestore-model.md)
 - [Roles and sign-in](docs/auth-contract.md), and the API in `backend/openapi.yaml`
 - [How submissions are analysed](docs/analysis.md)
-- [Feature flags](docs/feature-flags.md) and [the BlockNote editor](docs/blocknote.md)
+- [Feature flags](docs/feature-flags.md) and [the document editor](docs/editor.md)
 - [What is recorded about students](docs/privacy-notice.md)
 - [GitHub settings](scripts/github-setup.md)
 

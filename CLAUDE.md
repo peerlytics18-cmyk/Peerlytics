@@ -30,7 +30,7 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Data access.** All Firestore reads and writes go through `src/firebase/firestoreService.js` (initialised lazily in `src/firebase/config.js`). Components should call its functions rather than the Firestore SDK directly. The workspace/group collection is `groups/{groupId}`, with subcollections `folders`, `files`, `versions`, `activity`, `pasteEvents`, `grades`, `notifications`, `presence`. Top-level: `users`, `documents` (bodies), `reports`, `submissions`, `analytics/{groupId}/members`. Access control, including "lecturers see a workspace only after a submission" (`submittedToLecturers`), is enforced in `firestore.rules`, so data-model changes usually need a rules change too.
 
-**Submission flow.** `WorkspacePanel.jsx` owns the editor session: TipTap editing, paste classification (`utils/pasteDetection.js`) and reminders before the deadline. Submitting saves the text and calls `POST /api/groups/{id}/submission` with only the file or folder id. `backend/src/submissions/store.js` decides (a member, before the deadline, once per group, only in a workspace with a `collegeId`), and `write.js` reads the saved work, analyses it (`analyze.js`, `docs/analysis.md`) and writes the report, the submissions and the lecturers' unlock. The deadline job uses the same `write.js`. Clients can't write any of these (`firestore.rules`). Without a running plan, or when its monthly AI checks or yearly student places are used up (`backend/src/billing/usage.js` takes them in a transaction before any paid call), the work still goes through with no paid call. A student can pay to check one document's writing and AI (`backend/src/billing/singleChecks.js`, `groups/{id}.paidChecks.{fileId}`); that check never hands in, and handing in never uses it. The `ai_checks_available` flag is off by default: then no AI runs or is sold, and the app says so. The suggested grade is worked out in the browser with `utils/behaviorGrade.js`.
+**Submission flow.** `WorkspacePanel.jsx` owns the editor session: the editor (`WorkspaceEditor.jsx`), paste classification (`utils/pasteDetection.js`) and reminders before the deadline. Submitting saves the text and calls `POST /api/groups/{id}/submission` with only the file or folder id. `backend/src/submissions/store.js` decides (a member, before the deadline, once per group, only in a workspace with a `collegeId`), and `write.js` reads the saved work, analyses it (`analyze.js`, `docs/analysis.md`) and writes the report, the submissions and the lecturers' unlock. The deadline job uses the same `write.js`. Clients can't write any of these (`firestore.rules`). Without a running plan, or when its monthly AI checks or yearly student places are used up (`backend/src/billing/usage.js` takes them in a transaction before any paid call), the work still goes through with no paid call. A student can pay to check one document's writing and AI (`backend/src/billing/singleChecks.js`, `groups/{id}.paidChecks.{fileId}`); that check never hands in, and handing in never uses it. The `ai_checks_available` flag is off by default: then no AI runs or is sold, and the app says so. The suggested grade is worked out in the browser with `utils/behaviorGrade.js`.
 
 **Graceful degradation is deliberate.** Every provider returns `{ available:false, reason }` instead of throwing, and `write.js` falls back to an "AI evaluation unavailable" report. A submission must never fail because analysis failed. Keep this contract when touching analysis code.
 
@@ -48,7 +48,7 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Firestore is the only database.** The model is in `docs/firestore-model.md`. PostgreSQL was removed on purpose, so there is no database server to run; don't add one back. Things that must be unique are documents keyed by the thing taken, created in a transaction. Every deadline is saved with `deadlineAt` (a timestamp) and `locked`, which `firestore.rules`, the deadline job and the live-editing server compare with.
 
-**BlockNote.** With the `blocknote_enabled` and `yjs_enabled` flags on, editable live documents use `BlockNoteWorkspaceEditor.jsx` on its own Yjs fragments (`bn:*`, `src/collab/blocknote.js`); everything else stays on `WorkspaceEditor`. See `docs/blocknote.md`; Firebase setup is in `docs/firebase-setup.md`.
+**Editor.** Documents are written in our own ProseMirror editor (PEER-31): `src/editor/` holds the schema, commands, plugins, toolbar and slash menu, and `components/WorkspaceEditor.jsx` puts them on the page. There is no TipTap or BlockNote; don't add them back. The schema keeps TipTap's node and mark names, so old HTML and Yjs fragments still load. Live editing uses y-prosemirror on the same schema. Pictures are inline `data:` URLs within a size budget (no Firebase Storage), and `utils/sanitizeHtml.js` keeps only those. With `doc_tabs_enabled` a document is split into sections (PEER-32): `groups/{g}/files/{f}/sections` (written only by `backend/src/sections`) says who owns each, each section's text is its own live document (`group:<g>:file:<f>:section:<id>`), and `collab/src/server.js` lets only the owner and editors write in it. See `docs/editor.md`.
 
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
@@ -58,7 +58,7 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 The rules below describe the target system for the team project. Parts of it (for example push notifications and the task share of the grade) do not exist in the code yet.
 
-Peerlytics is a working prototype: students co-write in a TipTap editor,
+Peerlytics is a working prototype: students co-write in the Peerlytics editor (ProseMirror),
 the app tracks each student's typing, edits and pastes, and on submission
 the backend analyses the work (OpenAI for AI likelihood, writing quality,
 difficulty and feedback, with Hugging Face + Virtual Writing Tutor as a
@@ -66,7 +66,7 @@ backup chosen by the ai_provider flag; paste events for copy-paste) and
 suggests a per-student grade the lecturer can override.
 
 Structure
-- Repo root: frontend (React + Vite + Tailwind, TipTap, Recharts)
+- Repo root: frontend (React + Vite + Tailwind, ProseMirror, Recharts)
 - backend/: Node + Express API (courses, analysis, grading, reports)
 - collab/: Hocuspocus + Yjs server for real-time co-editing
 - docs/: how things work, setup and deployment
@@ -83,8 +83,9 @@ Decisions
   course with a join code or an invite. Workspace = project = group.
 - A course opens as a small site with tabs: Overview (announcements),
   Assignments, Groups, Members, Grades.
-- Documents have Google Docs-style tabs and sub-tabs; each tab is its
-  own part (XmlFragment) of the Yjs document.
+- Documents have Google Docs-style sections and sub-sections (tabs). Each
+  section is its own Yjs document with an owner kept in Firestore; only its
+  owner and editors may write in it, and the collab server enforces that.
 - Lecturers see a workspace only after submission.
 - Analysis results, overrides and the audit log are write-once (firestore.rules
   deny update and delete); lecturer overrides are stored separately with who/when/why.

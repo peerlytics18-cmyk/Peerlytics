@@ -3,7 +3,7 @@ import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Cart
 import Toast from './Toast';
 import Logo from './Logo';
 import UserAvatar from './UserAvatar';
-// Heavy panels are code-split: TipTap (WorkspacePanel/Drive), Recharts (AnalyticsPanel),
+// Heavy panels are code-split: the editor (WorkspacePanel/Drive), Recharts (AnalyticsPanel),
 // and the secondary panels load on demand, shrinking the initial bundle.
 import { pageBackground } from './authStyles';
 const WorkspacePanel = lazy(() => import('./WorkspacePanel'));
@@ -2205,6 +2205,7 @@ const PeerlyticsDashboard = () => {
                 initialFile={openFile}
                 inlineEditor={true}
                 onEditorClose={() => { setOpenFile(null); setActiveTab('drive'); }}
+                workspaceLabel={[groupMeta?.courseCode, groupMeta?.groupNumber ? `Group ${groupMeta.groupNumber}` : groupMeta?.name].filter(Boolean).join(' · ')}
               />
             </div>
           )}

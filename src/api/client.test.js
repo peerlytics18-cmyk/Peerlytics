@@ -218,3 +218,21 @@ test('the billing and college calls use the right paths, methods and bodies', as
   assert.deepEqual(JSON.parse(calls[4].init.body), {});
   for (const call of calls) assert.equal(call.init.headers.Authorization, 'Bearer tok');
 });
+
+test('section calls go to the document\'s sections with the token (PEER-32)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.initSections('g 1', 'f1');
+  await api.createSection('g1', 'f1', { title: 'Method' });
+  await api.updateSection('g1', 'f1', 's1', { ownerId: null });
+  await api.deleteSection('g1', 'f1', 's1');
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['POST', '/api/groups/g%201/files/f1/sections/init'],
+    ['POST', '/api/groups/g1/files/f1/sections'],
+    ['PATCH', '/api/groups/g1/files/f1/sections/s1'],
+    ['DELETE', '/api/groups/g1/files/f1/sections/s1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[1].init.body), { title: 'Method', parentId: null });
+  assert.deepEqual(JSON.parse(calls[2].init.body), { ownerId: null });
+  assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});

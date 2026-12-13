@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   APA_STYLE,
   createVersionEntry,
@@ -49,11 +49,16 @@ import { gradeSubmission, writingChecked, writingFromReport } from '../utils/beh
 import { logger } from '../utils/logger';
 import { deadlineStage } from '../deadlines/effectiveDeadline';
 import { liveCollab, useCollab } from '../collab/useCollab';
-import { useDocumentTabs } from '../collab/useDocumentTabs';
+import { useSections } from '../collab/useSections';
+import { useSectionDocs } from '../collab/useSectionDocs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
+import { useLiveEditors } from '../editor/useLiveEditors';
+import { docStatus, wordCount } from '../editor/docStatus';
+import SectionTabBar from '../editor/SectionTabBar';
+import DocStatusStrip from '../editor/DocStatusStrip';
+import { APP_ICON_SRC } from '../constants/theme';
+import '../editor/doc-shell.css';
 
-// Loaded only when the blocknote_enabled flag is on (BlockNote and Mantine are large).
-const BlockNoteWorkspaceEditor = lazy(() => import('./BlockNoteWorkspaceEditor'));
 
 const PASTE_MSG = 'Large content pasted in short time';
 
@@ -203,6 +208,8 @@ export default function WorkspacePanel({
   // 'editor' tab in the main dashboard to keep the sidebar/layout visible.
   inlineEditor = false,
   onEditorClose,
+  // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
+  workspaceLabel = '',
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -271,23 +278,67 @@ export default function WorkspacePanel({
   const yjsEnabled = useFlag('yjs_enabled');
   // Offline editing (step 3.2): a copy on the device, and tracking events queued while offline.
   const offlineEnabled = useFlag('offline_enabled');
+  const liveWanted = yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted;
+  // Sections (PEER-32, behind doc_tabs_enabled): each section is its own live document, and
+  // the collab server lets only its owner and editors write in it. Without the flag the file
+  // stays one live document.
+  const docTabsFlag = useFlag('doc_tabs_enabled');
+  const sectionsOn = liveWanted && docTabsFlag;
+  const loadSeedHtml = async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '';
   const collabState = useCollab({
-    enabled: yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted,
+    enabled: liveWanted && !sectionsOn,
     offline: offlineEnabled,
     groupId,
     fileId: openFile?.id,
     user: currentUser,
-    loadSeedHtml: async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '',
+    loadSeedHtml,
   });
-  const collab = liveCollab(collabState);
-  // Document tabs (step 2.3): the data and actions for the tabs panel (N5).
-  const documentTabs = useDocumentTabs(collab, { enabled: useFlag('doc_tabs_enabled') });
-  // BlockNote (docs/blocknote.md): only for a live document this student can edit. Read-only
-  // and submitted views, and every document without live editing, stay on WorkspaceEditor.
-  const blockNoteEnabled = useFlag('blocknote_enabled');
+  const sectionList = useSections({ enabled: sectionsOn, groupId, fileId: openFile?.id, uid: currentUser?.uid });
+  const sectionDocs = useSectionDocs({
+    enabled: sectionsOn,
+    offline: offlineEnabled,
+    groupId,
+    fileId: openFile?.id,
+    user: currentUser,
+    sections: sectionList.sections,
+    loadSeedHtml,
+  });
+  const activeSection = sectionList.active;
+  const sectionCollab = useMemo(() => (sectionsOn ? sectionDocs.docFor(sectionList.activeId) : null), [sectionsOn, sectionDocs, sectionList.activeId]);
+  const liveState = sectionsOn ? sectionCollab || { status: 'off' } : collabState;
+  const collab = liveCollab(liveState);
+  // Sections still loading: show the saved copy without letting anyone type into it.
+  const sectionsFailed = !!sectionList.error || ['refused', 'unavailable'].includes(sectionCollab?.status);
+  const sectionsLoading = sectionsOn && !collab && !sectionsFailed;
+  // Who else is in which section (cursor awareness).
+  const awarenessList = useMemo(
+    () => (sectionsOn ? sectionDocs.awarenessOf : collab?.provider?.awareness ? [{ id: 'default', awareness: collab.provider.awareness }] : []),
+    [sectionsOn, sectionDocs.awarenessOf, collab?.provider?.awareness]
+  );
+  const liveEditors = useLiveEditors(awarenessList);
+  const sectionMembers = useMemo(
+    () =>
+      (groupMembers || [])
+        .filter((m) => (m.uid || m.id) && m.id !== 'self' && String(m.role || '').toLowerCase() !== 'lecturer')
+        .map((m) => ({ id: m.uid || m.id, name: m.name || 'Member' })),
+    [groupMembers]
+  );
+  // Classic autosave (without live editing): 'saved' | 'pending' | 'saving' | 'error'.
+  const [saveState, setSaveState] = useState('saved');
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const on = () => setBrowserOnline(true);
+    const off = () => setBrowserOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  useEffect(() => setSaveState('saved'), [openFile?.id]);
   const docxExportEnabled = useFlag('docx_export_enabled');
   const [downloadingDocx, setDownloadingDocx] = useState(false);
-  const DocEditor = blockNoteEnabled && collab && !(editingLocked || openFile?.submitted) ? BlockNoteWorkspaceEditor : WorkspaceEditor;
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
   const [inlineFeedback, setInlineFeedback] = useState([]);
   useEffect(() => {
@@ -699,11 +750,15 @@ export default function WorkspacePanel({
     }
     if (readOnly || !openFile || !groupId) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    setSaveState('pending');
     autosaveTimerRef.current = setTimeout(() => {
+      setSaveState('saving');
       persistFile(
         { ...openFile, lastEditedBy: userName, lastEditedAt: Date.now() },
         { html, text }
-      ).catch(() => {});
+      )
+        .then(() => setSaveState((s) => (s === 'saving' ? 'saved' : s)))
+        .catch(() => setSaveState('error'));
     }, 1200);
   }, [openFile, userName, readOnly, groupId, persistFile]);
 
@@ -973,6 +1028,35 @@ export default function WorkspacePanel({
 
   const versions = openFile ? versionHistory[openFile.id] || [] : [];
   const isDoc = openFile?.type === 'document';
+  // The full-screen document view: one state for the header pill, the tab dots and the strip.
+  const othersHere = !isDoc
+    ? []
+    : collab
+      ? (liveEditors[sectionsOn ? sectionList.activeId : 'default'] || []).map((e) => e.name)
+      : presenceUsers.map((u) => u.displayName).filter(Boolean);
+  const docState = docStatus({
+    collab: collab || (liveState.status === 'refused' ? liveState : null),
+    saveState,
+    others: othersHere,
+    readOnly: readOnly || editingLocked || !!openFile?.submitted,
+    browserOnline,
+  });
+  const lastEdited = openFile
+    ? lastEditedMeta[openFile.id]
+      ? { at: lastEditedMeta[openFile.id].timestamp, by: lastEditedMeta[openFile.id].user }
+      : openFile.lastEditedAt
+        ? { at: Number(openFile.lastEditedAt) || Date.parse(openFile.lastEditedAt) || null, by: openFile.lastEditedBy }
+        : null
+    : null;
+  const retrySync = () => {
+    if (collab) collab.provider?.connect?.();
+    else {
+      setSaveState('saving');
+      saveOpenFileNow()
+        .then(() => setSaveState('saved'))
+        .catch(() => setSaveState('error'));
+    }
+  };
   const fileTypeKey =
     openFile?.type === 'spreadsheet'
       ? 'spreadsheet'
@@ -1233,7 +1317,10 @@ export default function WorkspacePanel({
       {/* Editor window — inline when inlineEditor=true, fixed modal otherwise */}
       {openFile && !isMinimized && (
         <div
-          style={inlineEditor ? {
+          className={isDoc ? 'pe-shell' : undefined}
+          role={isDoc ? 'dialog' : undefined}
+          aria-label={isDoc ? openFile.name : undefined}
+          style={isDoc ? undefined : inlineEditor ? {
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
@@ -1255,7 +1342,8 @@ export default function WorkspacePanel({
           }}
         >
           <div
-            style={inlineEditor ? {
+            className={isDoc ? 'pe-shell-inner' : undefined}
+            style={isDoc ? undefined : inlineEditor ? {
               flex: 1,
               display: 'flex',
               flexDirection: 'column',
@@ -1274,7 +1362,44 @@ export default function WorkspacePanel({
               overflow: 'hidden',
             }}
           >
+            {/* Document header: the whole screen belongs to the document, like Google Docs */}
+            {isDoc && (
+              <header className="pe-head">
+                <div className="pe-head-left">
+                  <img className="pe-head-icon" src={APP_ICON_SRC} alt="Peerlytics" width={34} height={34} />
+                  <div className="pe-head-titles">
+                    <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
+                    <span className="pe-head-sub">
+                      {[workspaceLabel, 'Document', readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                </div>
+                <div className="pe-head-right">
+                  <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite">
+                    <span className={`pe-dot pe-dot-${docState.tone}`} aria-hidden="true" />
+                    {docState.label}
+                  </span>
+                  {readOnly && (
+                    <button
+                      type="button"
+                      className={`pe-head-btn${showVersionHistory ? ' is-active' : ''}`}
+                      aria-pressed={showVersionHistory}
+                      onClick={() => {
+                        setShowVersionHistory((v) => !v);
+                        setSelectedVersionId(null);
+                      }}
+                    >
+                      Version history
+                    </button>
+                  )}
+                  <button type="button" className="pe-head-btn" onClick={closeEditor}>
+                    ← Close
+                  </button>
+                </div>
+              </header>
+            )}
             {/* App title bar */}
+            {!isDoc && (
             <div
               style={{
                 background: chrome.titleBg,
@@ -1311,10 +1436,12 @@ export default function WorkspacePanel({
                 </button>
               </div>
             </div>
+            )}
 
             {/* Action bar */}
             <div
-              style={{
+              className={isDoc ? 'pe-docbar' : undefined}
+              style={isDoc ? undefined : {
                 background: chrome.barBg,
                 borderBottom: '1px solid #dadce0',
                 padding: '8px 16px',
@@ -1378,7 +1505,7 @@ export default function WorkspacePanel({
                   APA {apaEnabled ? 'ON' : 'OFF'}
                 </button>
               )}
-              {readOnly && (
+              {readOnly && !isDoc && (
               <button
                 type="button"
                 onClick={() => {
@@ -1490,9 +1617,11 @@ export default function WorkspacePanel({
                   )}
                 </div>
               )}
+              {!isDoc && (
               <span style={{ marginLeft: 'auto', fontSize: 11, color: '#888' }}>
                 {editorContent.length} characters
               </span>
+              )}
             </div>
 
             {readOnly && showVersionHistory && (
@@ -1534,18 +1663,54 @@ export default function WorkspacePanel({
               }}
             >
               {isDoc ? (
-                <Suspense fallback={null}>
-                <DocEditor
-                  key={collab ? `${DocEditor === WorkspaceEditor ? 'live' : 'bn'}-${openFile.id}-${documentTabs.activeField}` : 'classic'}
+                <WorkspaceEditor
+                  // A section opens again when its write access changes (useSectionDocs).
+                  key={
+                    collab
+                      ? `live-${openFile.id}-${sectionsOn ? `${sectionList.activeId}-${activeSection?.canWrite ? 'w' : 'r'}` : 'file'}`
+                      : sectionsLoading
+                        ? 'loading'
+                        : 'classic'
+                  }
                   darkMode={darkMode}
                   collab={collab}
-                  tabField={documentTabs.activeField}
-                  tabsEnabled={documentTabs.enabled}
+                  exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
+                  hideFooter
+                  belowToolbar={
+                    <>
+                      {sectionsOn && sectionList.sections.length > 0 && (
+                        <SectionTabBar
+                          sections={sectionList.sections}
+                          activeId={sectionList.activeId}
+                          activeTone={docState.tone}
+                          editors={liveEditors}
+                          members={sectionMembers}
+                          uid={currentUser?.uid}
+                          canChange={!(editingLocked || openFile.submitted)}
+                          actions={sectionList}
+                          onSelect={sectionList.select}
+                          onError={(m) => pushToast?.(m)}
+                        />
+                      )}
+                      {sectionsOn && sectionList.error && (
+                        <p className="pe-section-note" role="alert">
+                          The sections could not be loaded ({sectionList.error}). You are seeing the last saved copy.
+                        </p>
+                      )}
+                      <DocStatusStrip
+                        status={docState}
+                        others={othersHere}
+                        lastEdited={lastEdited}
+                        words={wordCount(editorContent)}
+                        onRetry={retrySync}
+                      />
+                    </>
+                  }
                   feedback={feedback}
                   ref={editorRef}
                   storageKey={`peerlytics-doc-${openFile.id}`}
                   initialHtml={editorHtml}
-                  readOnly={editingLocked || openFile.submitted}
+                  readOnly={editingLocked || openFile.submitted || sectionsLoading || (sectionsOn && !!collab && activeSection?.canWrite === false)}
                   placeholder={readOnly ? '' : ''}
                   onPageChange={(current, total) => setDocPage({ current, total })}
                   onChange={handleEditorChange}
@@ -1590,7 +1755,6 @@ export default function WorkspacePanel({
                     triggerPaste(null, text, changeType, pastedText);
                   }}
                 />
-                </Suspense>
               ) : openFile.type === 'spreadsheet' ? (
                 <SheetsEditor
                   fileId={openFile.id}

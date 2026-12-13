@@ -51,5 +51,13 @@ export const collegeApi = {
   submitPayment: api.submitPayment,
 };
 
+// Sections of a document (src/collab/useSections.js).
+export const sectionApi = {
+  initSections: api.initSections,
+  createSection: api.createSection,
+  updateSection: api.updateSection,
+  deleteSection: api.deleteSection,
+};
+
 // Classes and modules (src/courses). The methods are listed in src/courses/courseApi.js.
 export const courseApi = Object.fromEntries(COURSE_API_METHODS.map((name) => [name, api[name]]));

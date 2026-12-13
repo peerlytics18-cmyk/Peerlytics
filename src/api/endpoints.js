@@ -54,6 +54,20 @@ export function createApi(client) {
     /** Lecturer: have the AI check done again, once. Returns the new { report }. */
     recheckWork: (groupId, reportId) => client.request(`/api/groups/${seg(groupId)}/recheck`, { method: 'POST', body: { reportId } }),
 
+    // Sections of a document (PEER-32): backend/src/sections/routes.js.
+    /** Start the list once (the old tabs, or one section). Returns { sections }. */
+    initSections: (groupId, fileId) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/init`, { method: 'POST', body: {} }),
+    /** Student: a new section, owned by them. Returns { section }. */
+    createSection: (groupId, fileId, { title, parentId = null }) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections`, { method: 'POST', body: { title, parentId } }),
+    /** Student: { title?, status?, move?: { parentId, index }, ownerId?, editorIds? }. Returns { section }. */
+    updateSection: (groupId, fileId, sectionId, body) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/${seg(sectionId)}`, { method: 'PATCH', body }),
+    /** Student: delete a section with its sub-sections. Returns { deleted }. */
+    deleteSection: (groupId, fileId, sectionId) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/${seg(sectionId)}`, { method: 'DELETE' }),
+
     /** Lecturer: give one group a new deadline (step 4.6). deadline is an ISO string. */
     grantExtension: (groupId, { deadline, reason }) =>
       client.request(`/api/groups/${encodeURIComponent(groupId)}/extension`, { method: 'POST', body: { deadline, reason } }),

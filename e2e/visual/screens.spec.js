@@ -44,6 +44,8 @@ for (const dark of [false, true]) {
     await page.getByText('Project report').first().dblclick();
     await page.waitForTimeout(1500);
     await shot(page, `student-editor-${theme}`);
+    // An open document covers the whole app (docs/editor.md); close it to use the menu.
+    await page.getByRole('button', { name: '← Close' }).click();
     for (const [label, name] of [['Submitted Work', 'submitted'], ['AI Report', 'ai-report'], ['Calendar', 'calendar'], ['Modules', 'courses']]) {
       await clickNav(page, label);
       await shot(page, `student-${name}-${theme}`);

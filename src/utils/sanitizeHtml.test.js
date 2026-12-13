@@ -11,7 +11,7 @@ test('removes script tags and inline event handlers', () => {
   assert.equal(out, '<p>Hi</p><p>there</p>');
 });
 
-test('drops images, so a stored <img onerror> cannot run or track the lecturer', () => {
+test('drops remote images, so a stored <img onerror> cannot run or track the lecturer', () => {
   assert.equal(sanitize('<p>a<img src="x" onerror="alert(1)">b</p>'), '<p>ab</p>');
   assert.equal(sanitize('<img src="https://evil.example/pixel.gif">'), '');
 });
@@ -52,4 +52,11 @@ test('keeps the report card highlight marks intact', () => {
 test('treats null and undefined as empty', () => {
   assert.equal(sanitize(null), '');
   assert.equal(sanitize(undefined), '');
+});
+
+test('keeps pictures the editor stores inline as data: URLs, without handlers', () => {
+  const src = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(sanitize(`<p>a</p><img src="${src}" alt="Chart" onerror="alert(1)">`), `<p>a</p><img src="${src}" alt="Chart">`);
+  assert.equal(sanitize('<img src="data:text/html;base64,PHNjcmlwdD4=">'), '');
+  assert.equal(sanitize('<img src="data:image/svg+xml;base64,PHN2Zz4=">'), '');
 });

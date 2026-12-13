@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getSchema } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
+import { schema } from '../editor/schema.js';
 import { createAnchor, resolveAnchor, textIndex } from './anchors.js';
 
-const schema = getSchema([StarterKit]);
 const doc = (...paragraphs) =>
   schema.nodeFromJSON({
     type: 'doc',

@@ -1,5 +1,5 @@
 // Opening and closing a document without typing must leave it as it was: same saved text and
-// no edit counted. Runs with the TipTap editor, and with BlockNote when VISUAL_BLOCKNOTE=true.
+// no edit counted. Runs with the classic sync, and with live editing when VISUAL_LIVE=true.
 import { test, expect } from '@playwright/test';
 
 const FIRESTORE = 'http://127.0.0.1:8180/v1/projects/demo-peerlytics/databases/(default)/documents';

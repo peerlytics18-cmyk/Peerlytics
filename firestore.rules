@@ -243,6 +243,13 @@
             resource.data.get('submitted', false) != true &&
             // Someone paid for an AI check of this document that is not used yet.
             !(groupData(groupId).get(['paidChecks', fileId, 'status'], '') in ['pending', 'ready', 'running']);
+
+          // Sections of a document (PEER-32): who owns each one decides who may write in its
+          // live document, so only the backend (backend/src/sections) changes them.
+          match /sections/{sectionId} {
+            allow read: if canReadWorkspaceContent(groupId);
+            allow write: if false;
+          }
         }
 
         // Version history is append-only.
