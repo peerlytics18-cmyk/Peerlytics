@@ -48,6 +48,10 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // Inline feedback on a submitted document (step 4.6):
     // { items, canComment, currentUid, onAdd(quote, comment), onDelete(id) }
     feedback = null,
+    // The full-screen document view (WorkspacePanel) puts its tabs and status strip under the
+    // toolbar, and shows its own status instead of the footer.
+    belowToolbar = null,
+    hideFooter = false,
   },
   ref
 ) {
@@ -103,7 +107,11 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   useEffect(() => {
     const c = live.current.collab;
     const liveOpts = c ? { fragment: c.ydoc.getXmlFragment(tabField), awareness: c.provider?.awareness } : null;
-    if (c?.provider?.awareness && c.user) c.provider.awareness.setLocalStateField('user', c.user);
+    if (c?.provider?.awareness && c.user) {
+      c.provider.awareness.setLocalStateField('user', c.user);
+      // Which tab this browser is in, for the tab bar's "… editing" (docStatus.editorsByTab).
+      c.provider.awareness.setLocalStateField('tab', tabField);
+    }
 
     const state = createEditorState({ html: c ? '' : initialHtml, live: liveOpts, placeholder: readOnly ? '' : placeholder, slashKeys });
     const view = new EditorView(mountRef.current, {
@@ -132,6 +140,8 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       // is still being built, before the `view` constant below exists.
       dispatchTransaction(tr) {
         const self = this;
+        // y-prosemirror can still deliver a queued update after a tab switch destroyed this view.
+        if (self.isDestroyed) return;
         const next = self.state.apply(tr);
         self.updateState(next);
         setEditorState(next);
@@ -342,6 +352,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           </button>
         </div>
       )}
+      {belowToolbar}
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
       <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll}>
         <div className="workspace-editor-gdoc-column">
@@ -361,6 +372,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           onDelete={feedback.onDelete}
         />
       )}
+      {!hideFooter && (
       <div className="workspace-editor-status">
         <span>{readOnly ? 'View only' : collab ? <SyncBadge collab={collab} /> : 'Auto-save enabled'}</span>
         <span>
@@ -370,6 +382,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           {charCount} characters
         </span>
       </div>
+      )}
     </div>
   );
 });

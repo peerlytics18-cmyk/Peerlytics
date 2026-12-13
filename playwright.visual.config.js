@@ -21,6 +21,7 @@ const emulatorEnv = {
   VITE_API_URL: 'http://127.0.0.1:5055',
   VITE_COLLAB_URL: LIVE ? 'ws://127.0.0.1:1255' : '',
   VITE_FLAG_YJS_ENABLED: String(LIVE),
+  VITE_FLAG_DOC_TABS_ENABLED: String(LIVE),
   VITE_FLAG_AI_CHECKS_AVAILABLE: AI,
   BROWSER: 'none',
 };

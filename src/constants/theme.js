@@ -31,3 +31,5 @@ export const LOGO_DARK_SRC = `${BASE}logo2.png`;
 // Falls back to the wordmark logo until those files exist.
 export const LOGO_MARK_SRC = `${BASE}logo-mark.png`;
 export const LOGO_MARK_DARK_SRC = `${BASE}logo-mark-dark.png`;
+// The square app icon (also the favicon and home-screen icon).
+export const APP_ICON_SRC = `${BASE}icon-192.png`;

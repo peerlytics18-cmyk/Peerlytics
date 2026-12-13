@@ -57,6 +57,13 @@ test('two students write together', async ({ browser }) => {
   await two.keyboard.press('Enter');
   await two.keyboard.type('Answered by student two.');
   await expect(docOne).toContainText('Answered by student two.');
+  // The tab shows who else is writing in it.
+  await expect(one.locator('.pe-tab.is-active .pe-tab-sub')).toContainText('Student Two editing');
+  // A new tab made by one student appears for the other.
+  await one.getByRole('button', { name: '+ Tab' }).click();
+  await expect(two.getByRole('tab', { name: /Untitled tab/ })).toBeVisible();
+  await one.getByRole('tab', { name: /^1\./ }).click();
+  await expect(docOne).toContainText('Answered by student two.');
   await one.screenshot({ path: `${OUT}/live.png`, animations: 'disabled' });
 
   // Undo only takes back this student's own typing.

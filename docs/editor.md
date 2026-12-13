@@ -17,6 +17,28 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 | `src/editor/editor.css` | Toolbar, menu and content styles. The page layout is in `components/workspace-editor.css`. |
 | `src/components/WorkspaceEditor.jsx` | Puts it on the page. Its props and ref handle (`getHTML`, `getText`, `getTabs`, `setContent`, ...) did not change, so `WorkspacePanel` saves, tracks and submits as before. |
 
+## The document screen
+
+Opening a document covers the whole app, like Google Docs: no Peerlytics sidebar or top bar, only the document. **← Close** goes back to the files. Other files (sheets, slides) open as before. From top to bottom:
+
+- **Header:** the app icon, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, and **← Close**.
+- **Action bar:** the same buttons as before: APA, Word download, Submit, AI check, View report, who is editing, and Share.
+- **Toolbar** (below).
+- **Tabs**, with `doc_tabs_enabled` and live editing on: each tab shows its number (1, 2, 2.1...), title, a status dot and who else is writing in it. **+ Tab** adds one; the **⋯** menu renames it, adds a sub-tab or deletes it after a confirmation. Double-clicking a title also renames it. Owners per tab come with sections (PEER-32).
+- **Status strip:** the state of what is on screen, who else is editing, when it last changed and by whom, and the word count. When saving or syncing has a problem, a banner says what happens to the writer's text, with **Retry now** when that helps.
+
+One status drives the pill, the tab dots and the strip (`src/editor/docStatus.js`), so they never disagree. The most important state wins:
+
+| Colour | Meaning |
+|---|---|
+| Red | Could not save, or the live editing server refused the document |
+| Amber | Unsaved changes, saving, syncing, connecting or offline |
+| Blue | Someone else is writing in this tab now |
+| Green | Everything is saved |
+| Grey | View only (lecturer, locked or submitted) |
+
+Who is in which tab comes from the live editing cursors: each browser publishes its user and tab (`src/editor/useLiveEditors.js`). Without live editing, "currently editing" uses the workspace presence as before.
+
 ## What a writer can do
 
 - **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table.
@@ -56,7 +78,8 @@ Nothing changed: pastes are reported with the real clipboard text, typing start 
 
 ## Tests
 
+- `src/editor/docStatus.test.js`: which state wins, live and classic saving, refusals, offline, and who is in which tab.
 - `src/editor/editor.test.js`: HTML round trips (including old TipTap HTML), unsafe values dropped, every command, the slash menu, the picture budget, undo, and a Yjs fragment with the old node names.
 - `src/utils/sanitizeHtml.test.js`: inline pictures kept, other pictures dropped.
 - `e2e/visual/editor.spec.js` (emulators): formatting, the "/" menu, a table and a checklist are saved and come back after a reload.
-- `e2e/visual/live.spec.js`: two students write together, see each other's cursor, undo only their own text, and the text survives reloads. Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.
+- `e2e/visual/live.spec.js`: two students write together, see each other's cursor and who is in a tab, make a tab the other sees, undo only their own text, and the text survives reloads. Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.

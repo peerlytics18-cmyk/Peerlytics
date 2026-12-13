@@ -2205,6 +2205,7 @@ const PeerlyticsDashboard = () => {
                 initialFile={openFile}
                 inlineEditor={true}
                 onEditorClose={() => { setOpenFile(null); setActiveTab('drive'); }}
+                workspaceLabel={[groupMeta?.courseCode, groupMeta?.groupNumber ? `Group ${groupMeta.groupNumber}` : groupMeta?.name].filter(Boolean).join(' · ')}
               />
             </div>
           )}

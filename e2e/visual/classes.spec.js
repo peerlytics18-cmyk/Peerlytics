@@ -114,6 +114,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await expect(student.getByText('Submission Analysis Report')).toBeVisible({ timeout: 30_000 });
   await student.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(student.getByRole('button', { name: 'Submitted', exact: true })).toBeDisabled();
+  // The open document covers the whole app (docs/editor.md); close it to use the menu.
+  await student.getByRole('button', { name: '← Close' }).click();
   await shot(student, 'submitted');
 
   await lecturer.getByRole('button', { name: /Submitted Work/ }).click();

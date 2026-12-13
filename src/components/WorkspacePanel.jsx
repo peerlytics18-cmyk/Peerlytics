@@ -51,6 +51,12 @@ import { deadlineStage } from '../deadlines/effectiveDeadline';
 import { liveCollab, useCollab } from '../collab/useCollab';
 import { useDocumentTabs } from '../collab/useDocumentTabs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
+import { useLiveEditors } from '../editor/useLiveEditors';
+import { docStatus, wordCount } from '../editor/docStatus';
+import SectionTabBar from '../editor/SectionTabBar';
+import DocStatusStrip from '../editor/DocStatusStrip';
+import { APP_ICON_SRC } from '../constants/theme';
+import '../editor/doc-shell.css';
 
 
 const PASTE_MSG = 'Large content pasted in short time';
@@ -201,6 +207,8 @@ export default function WorkspacePanel({
   // 'editor' tab in the main dashboard to keep the sidebar/layout visible.
   inlineEditor = false,
   onEditorClose,
+  // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
+  workspaceLabel = '',
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -280,6 +288,22 @@ export default function WorkspacePanel({
   const collab = liveCollab(collabState);
   // Document tabs (step 2.3): the data and actions for the tabs panel (N5).
   const documentTabs = useDocumentTabs(collab, { enabled: useFlag('doc_tabs_enabled') });
+  // Who else is in which tab of the live document (cursor awareness).
+  const liveEditors = useLiveEditors(collab);
+  // Classic autosave (without live editing): 'saved' | 'pending' | 'saving' | 'error'.
+  const [saveState, setSaveState] = useState('saved');
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const on = () => setBrowserOnline(true);
+    const off = () => setBrowserOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  useEffect(() => setSaveState('saved'), [openFile?.id]);
   const docxExportEnabled = useFlag('docx_export_enabled');
   const [downloadingDocx, setDownloadingDocx] = useState(false);
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
@@ -693,11 +717,15 @@ export default function WorkspacePanel({
     }
     if (readOnly || !openFile || !groupId) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    setSaveState('pending');
     autosaveTimerRef.current = setTimeout(() => {
+      setSaveState('saving');
       persistFile(
         { ...openFile, lastEditedBy: userName, lastEditedAt: Date.now() },
         { html, text }
-      ).catch(() => {});
+      )
+        .then(() => setSaveState((s) => (s === 'saving' ? 'saved' : s)))
+        .catch(() => setSaveState('error'));
     }, 1200);
   }, [openFile, userName, readOnly, groupId, persistFile]);
 
@@ -967,6 +995,35 @@ export default function WorkspacePanel({
 
   const versions = openFile ? versionHistory[openFile.id] || [] : [];
   const isDoc = openFile?.type === 'document';
+  // The full-screen document view: one state for the header pill, the tab dots and the strip.
+  const othersHere = !isDoc
+    ? []
+    : collab
+      ? (liveEditors[documentTabs.activeField] || []).map((e) => e.name)
+      : presenceUsers.map((u) => u.displayName).filter(Boolean);
+  const docState = docStatus({
+    collab: collab || (collabState.status === 'refused' ? collabState : null),
+    saveState,
+    others: othersHere,
+    readOnly: readOnly || editingLocked || !!openFile?.submitted,
+    browserOnline,
+  });
+  const lastEdited = openFile
+    ? lastEditedMeta[openFile.id]
+      ? { at: lastEditedMeta[openFile.id].timestamp, by: lastEditedMeta[openFile.id].user }
+      : openFile.lastEditedAt
+        ? { at: Number(openFile.lastEditedAt) || Date.parse(openFile.lastEditedAt) || null, by: openFile.lastEditedBy }
+        : null
+    : null;
+  const retrySync = () => {
+    if (collab) collab.provider?.connect?.();
+    else {
+      setSaveState('saving');
+      saveOpenFileNow()
+        .then(() => setSaveState('saved'))
+        .catch(() => setSaveState('error'));
+    }
+  };
   const fileTypeKey =
     openFile?.type === 'spreadsheet'
       ? 'spreadsheet'
@@ -1227,7 +1284,10 @@ export default function WorkspacePanel({
       {/* Editor window — inline when inlineEditor=true, fixed modal otherwise */}
       {openFile && !isMinimized && (
         <div
-          style={inlineEditor ? {
+          className={isDoc ? 'pe-shell' : undefined}
+          role={isDoc ? 'dialog' : undefined}
+          aria-label={isDoc ? openFile.name : undefined}
+          style={isDoc ? undefined : inlineEditor ? {
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
@@ -1249,7 +1309,8 @@ export default function WorkspacePanel({
           }}
         >
           <div
-            style={inlineEditor ? {
+            className={isDoc ? 'pe-shell-inner' : undefined}
+            style={isDoc ? undefined : inlineEditor ? {
               flex: 1,
               display: 'flex',
               flexDirection: 'column',
@@ -1268,7 +1329,44 @@ export default function WorkspacePanel({
               overflow: 'hidden',
             }}
           >
+            {/* Document header: the whole screen belongs to the document, like Google Docs */}
+            {isDoc && (
+              <header className="pe-head">
+                <div className="pe-head-left">
+                  <img className="pe-head-icon" src={APP_ICON_SRC} alt="Peerlytics" width={34} height={34} />
+                  <div className="pe-head-titles">
+                    <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
+                    <span className="pe-head-sub">
+                      {[workspaceLabel, 'Document', readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                </div>
+                <div className="pe-head-right">
+                  <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite">
+                    <span className={`pe-dot pe-dot-${docState.tone}`} aria-hidden="true" />
+                    {docState.label}
+                  </span>
+                  {readOnly && (
+                    <button
+                      type="button"
+                      className={`pe-head-btn${showVersionHistory ? ' is-active' : ''}`}
+                      aria-pressed={showVersionHistory}
+                      onClick={() => {
+                        setShowVersionHistory((v) => !v);
+                        setSelectedVersionId(null);
+                      }}
+                    >
+                      Version history
+                    </button>
+                  )}
+                  <button type="button" className="pe-head-btn" onClick={closeEditor}>
+                    ← Close
+                  </button>
+                </div>
+              </header>
+            )}
             {/* App title bar */}
+            {!isDoc && (
             <div
               style={{
                 background: chrome.titleBg,
@@ -1305,10 +1403,12 @@ export default function WorkspacePanel({
                 </button>
               </div>
             </div>
+            )}
 
             {/* Action bar */}
             <div
-              style={{
+              className={isDoc ? 'pe-docbar' : undefined}
+              style={isDoc ? undefined : {
                 background: chrome.barBg,
                 borderBottom: '1px solid #dadce0',
                 padding: '8px 16px',
@@ -1372,7 +1472,7 @@ export default function WorkspacePanel({
                   APA {apaEnabled ? 'ON' : 'OFF'}
                 </button>
               )}
-              {readOnly && (
+              {readOnly && !isDoc && (
               <button
                 type="button"
                 onClick={() => {
@@ -1484,9 +1584,11 @@ export default function WorkspacePanel({
                   )}
                 </div>
               )}
+              {!isDoc && (
               <span style={{ marginLeft: 'auto', fontSize: 11, color: '#888' }}>
                 {editorContent.length} characters
               </span>
+              )}
             </div>
 
             {readOnly && showVersionHistory && (
@@ -1534,6 +1636,32 @@ export default function WorkspacePanel({
                   collab={collab}
                   tabField={documentTabs.activeField}
                   tabsEnabled={documentTabs.enabled}
+                  hideFooter
+                  belowToolbar={
+                    <>
+                      {documentTabs.enabled && documentTabs.tabs.length > 0 && (
+                        <SectionTabBar
+                          tabs={documentTabs.tabs}
+                          activeId={documentTabs.activeTabId}
+                          activeTone={docState.tone}
+                          editors={liveEditors}
+                          canEdit={!(editingLocked || openFile.submitted)}
+                          onSelect={documentTabs.select}
+                          onAdd={documentTabs.add}
+                          onRename={documentTabs.rename}
+                          onRemove={documentTabs.remove}
+                          onError={(m) => pushToast?.(m)}
+                        />
+                      )}
+                      <DocStatusStrip
+                        status={docState}
+                        others={othersHere}
+                        lastEdited={lastEdited}
+                        words={wordCount(editorContent)}
+                        onRetry={retrySync}
+                      />
+                    </>
+                  }
                   feedback={feedback}
                   ref={editorRef}
                   storageKey={`peerlytics-doc-${openFile.id}`}

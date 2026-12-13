@@ -30,6 +30,11 @@ test('formatting, slash menu, table and checklist are saved', async ({ page, req
   await page.locator('button[type="submit"]').click();
   await openFile(page);
 
+  // The document covers the whole app, like Google Docs.
+  const shell = page.getByRole('dialog', { name: 'Project report' });
+  await expect(shell).toBeVisible();
+  await expect(shell.getByRole('heading', { name: 'Project report' })).toBeVisible();
+  await expect(shell.getByRole('status').filter({ hasText: 'All changes saved' }).first()).toBeVisible();
   const doc = page.locator('.pe-doc');
   const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
   await expect(toolbar).toBeVisible();
@@ -66,6 +71,7 @@ test('formatting, slash menu, table and checklist are saved', async ({ page, req
   await expect(doc.locator('li[data-type="taskItem"]')).toHaveAttribute('data-checked', 'true');
   await page.screenshot({ path: `${OUT}/editor.png`, animations: 'disabled' });
 
+  await expect(shell.locator('.pe-pill')).toHaveText('All changes saved', { timeout: 15_000 });
   // Saved to Firestore, and still there after a reload.
   await expect.poll(() => savedHtml(request), { timeout: 15_000 }).toContain('<strong>Bold claim</strong>');
   const html = await savedHtml(request);
