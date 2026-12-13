@@ -1,8 +1,9 @@
 // Sanitise student-written HTML before it is rendered with dangerouslySetInnerHTML (audit S3).
 // A student can write any `html` into documents/{fileId} straight through the Firestore SDK,
-// so nothing stored there is trusted. The allow-list matches what our TipTap editor produces
-// (StarterKit, underline, text-align, highlight marks) plus the report card's <mark> badges.
-// Images are not allowed: an <img> pointing at another site would leak the lecturer's IP.
+// so nothing stored there is trusted. The allow-list matches what the editor produces
+// (src/editor/schema.js) plus the report card's <mark> badges.
+// Pictures are allowed only as data: URLs, which the editor makes when a picture is added.
+// An <img> pointing at another site would leak the lecturer's IP, so its src is dropped.
 import createDOMPurify from 'dompurify';
 
 const ALLOWED_TAGS = [
@@ -13,21 +14,30 @@ const ALLOWED_TAGS = [
   'ul', 'ol', 'li',
   'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td',
+  'img',
 ];
 
 // data-* attributes (inert, used by the highlight marks) stay allowed by DOMPurify's default.
-const ALLOWED_ATTR = ['href', 'title', 'style', 'class', 'colspan', 'rowspan'];
+const ALLOWED_ATTR = ['href', 'title', 'style', 'class', 'colspan', 'rowspan', 'src', 'alt'];
 
 // CSS that can fetch or run something: url(), legacy IE expression(), @import, behavior.
 const UNSAFE_CSS = /url\s*\(|expression\s*\(|@import|behavior\s*:|javascript:/i;
+// The only picture sources kept: inline PNG, JPEG, GIF or WebP data (same as the editor).
+const SAFE_IMAGE = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
 
 /** Build a sanitiser for a given window (the browser's, or jsdom's in tests). */
 export function makeSanitizer(win) {
   const purify = createDOMPurify(win);
   purify.addHook('uponSanitizeAttribute', (_node, data) => {
     if (data.attrName === 'style' && UNSAFE_CSS.test(data.attrValue)) data.keepAttr = false;
+    if (data.attrName === 'src' && !SAFE_IMAGE.test(data.attrValue)) data.keepAttr = false;
   });
   purify.addHook('afterSanitizeAttributes', (node) => {
+    // A picture without a safe inline source is removed altogether.
+    if (node.tagName === 'IMG' && !node.hasAttribute('src')) {
+      node.parentNode?.removeChild(node);
+      return;
+    }
     // Links open in a new tab without giving the new page a handle on ours.
     if (node.tagName === 'A' && node.hasAttribute('href')) {
       node.setAttribute('target', '_blank');

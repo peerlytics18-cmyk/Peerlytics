@@ -9,7 +9,7 @@ import { deadlineMs, decideAccess, parseDocumentName } from './access.js';
 import { createSeedCoordinator } from './seed.js';
 import { createCollabMetrics } from './metrics.js';
 
-// The TipTap Collaboration extension's fragment.
+// The editor's Yjs fragment (src/collab/collab.js COLLAB_FIELD; y-prosemirror).
 export const FIELD = 'default';
 const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout's limit, about 24 days
 const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;

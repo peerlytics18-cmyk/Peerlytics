@@ -1,32 +1,38 @@
-import React, { useEffect, useImperativeHandle, forwardRef, useCallback, useRef, useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import TextAlign from '@tiptap/extension-text-align';
-import Placeholder from '@tiptap/extension-placeholder';
-import { HighlightMark } from './HighlightMark';
-import { collabExtensions } from '../collab/extensions';
+// The Peerlytics document editor (PEER-31): plain ProseMirror, no TipTap. Props and the ref
+// handle are the same as before, so WorkspacePanel's saving, tracking, versions and
+// submission code are unchanged. The engine is in src/editor/ (docs/editor.md).
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { EditorView } from 'prosemirror-view';
+import { schema } from '../editor/schema';
+import { createEditorState, nodeViews } from '../editor/view';
+import { docToText, fragmentToHtml, htmlToDoc, isDocEmpty } from '../editor/html';
+import { applyFlags, insertImage, linkRange, setLink } from '../editor/commands';
+import { setFeedbackTr } from '../editor/plugins';
+import { compressImage, imageFitError } from '../editor/images';
+import EditorToolbar, { LinkForm } from '../editor/EditorToolbar';
+import SlashMenu from '../editor/SlashMenu';
 import { COLLAB_FIELD, isRemoteTransaction } from '../collab/collab';
 import { exportDocument } from '../collab/tabsExport';
 import SyncBadge from '../collab/SyncBadge';
-import { FeedbackHighlights } from '../feedback/FeedbackHighlights';
 import FeedbackPanel from '../feedback/FeedbackPanel';
 import { createAnchor, textIndex } from '../feedback/anchors';
-import Toolbar from './Toolbar';
+import '../editor/editor.css';
 import './workspace-editor.css';
 
 const SAVE_DEBOUNCE_MS = 600;
-/** Full page height in px (US Letter at ~96dpi) */
+/** Full page height in px (A4/Letter at ~96dpi) */
 const PAGE_HEIGHT = 1056;
-/** Content area inside margins (1056 - 96*2) */
 const PAGE_CONTENT_HEIGHT = 864;
+// Transactions that load or mark text without anyone typing.
+const SILENT = 'peer:silent';
+const SEED = 'peer:seed';
 
 const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   {
     storageKey,
     initialHtml = '',
     readOnly = false,
-    placeholder = 'Start typing your document…',
+    placeholder = 'Start typing your document…  Type / to insert a heading, list, table or picture.',
     flaggedContent = [],
     onChange,
     onPasteLarge,
@@ -45,263 +51,303 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   },
   ref
 ) {
+  const mountRef = useRef(null);
+  const canvasRef = useRef(null);
+  const pageRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const viewRef = useRef(null);
+  const slashKeys = useRef(null);
   const saveTimer = useRef(null);
   const lastLenRef = useRef(0);
-  const hasAppliedHighlights = useRef(false);
-  const canvasRef = useRef(null);
+  const pendingPasteRef = useRef(null);
+  const flagsAppliedRef = useRef(false);
+  const loadedKeyRef = useRef(null);
+  const [editorState, setEditorState] = useState(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [notice, setNotice] = useState('');
   const [pageCount, setPageCount] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
 
-  const updatePages = useCallback(
-    (editorInstance) => {
-      const dom = editorInstance?.view?.dom;
-      if (!dom) return;
-      const contentH = dom.scrollHeight || PAGE_CONTENT_HEIGHT;
-      const total = Math.max(1, Math.ceil(contentH / PAGE_HEIGHT));
-      setPageCount(total);
-      onPageChange?.(currentPage, total);
-    },
-    [currentPage, onPageChange]
-  );
+  // The props the long-lived view callbacks read, always current.
+  const live = useRef({});
+  live.current = { readOnly, collab, tabsEnabled, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage };
 
-  const updateCurrentPageFromScroll = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const page = Math.max(1, Math.min(pageCount, Math.floor(canvas.scrollTop / PAGE_HEIGHT) + 1));
-    setCurrentPage(page);
-    onPageChange?.(page, pageCount);
-  }, [pageCount, onPageChange]);
-
-  const persist = useCallback(
-    (html, text) => {
-      if (!storageKey) return;
-      try {
-        localStorage.setItem(
-          storageKey,
-          JSON.stringify({ html, text, savedAt: Date.now() })
-        );
-      } catch {
-        /* quota */
-      }
-    },
-    [storageKey]
-  );
-
-  // Set by the real paste handler so onUpdate can report the ACTUAL pasted text
-  // (not a length-delta guess). Cleared after it's consumed.
-  const pendingPasteRef = useRef(null);
-  // True while this client loads the old Firestore text into a new live document.
-  const seedingRef = useRef(false);
+  const canEdit = () => !live.current.readOnly && (!live.current.collab || live.current.collab.synced);
 
   // With tabs, "the document" is every tab with its title; otherwise the editor's content.
-  const contentOf = (ed) =>
-    collab && tabsEnabled ? exportDocument(collab.ydoc, ed.schema) : { html: ed.getHTML(), text: ed.getText() };
+  const contentOf = useCallback((state) => {
+    const { collab: c, tabsEnabled: tabs } = live.current;
+    if (c && tabs) return exportDocument(c.ydoc, schema);
+    return { html: fragmentToHtml(state.doc), text: docToText(state.doc) };
+  }, []);
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] }, ...(collab ? { history: false } : {}) }),
-      Underline,
-      TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      Placeholder.configure({ placeholder }),
-      HighlightMark,
-      FeedbackHighlights,
-      ...(collab ? collabExtensions(collab, tabField) : []),
-    ],
-    content: collab ? undefined : initialHtml || '<p></p>',
-    editable: !readOnly && (!collab || collab.synced),
-    editorProps: {
-      // Capture the real clipboard text on paste — this is the accurate pasted
-      // fragment, regardless of where in the document it was inserted.
-      handlePaste: (_view, event) => {
+  const measurePages = useCallback(() => {
+    const dom = viewRef.current?.dom;
+    if (!dom) return;
+    const total = Math.max(1, Math.ceil((dom.scrollHeight || PAGE_CONTENT_HEIGHT) / PAGE_HEIGHT));
+    setPageCount(total);
+    live.current.onPageChange?.(live.current.currentPage, total);
+  }, []);
+
+  const persistLocal = useCallback((html, text) => {
+    const key = live.current.storageKey;
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({ html, text, savedAt: Date.now() }));
+    } catch {
+      /* quota or private mode */
+    }
+  }, []);
+
+  // ---- Create the view once per mount (the parent remounts for another file or tab) ----
+  useEffect(() => {
+    const c = live.current.collab;
+    const liveOpts = c ? { fragment: c.ydoc.getXmlFragment(tabField), awareness: c.provider?.awareness } : null;
+    if (c?.provider?.awareness && c.user) c.provider.awareness.setLocalStateField('user', c.user);
+
+    const state = createEditorState({ html: c ? '' : initialHtml, live: liveOpts, placeholder: readOnly ? '' : placeholder, slashKeys });
+    const view = new EditorView(mountRef.current, {
+      state,
+      nodeViews,
+      editable: canEdit,
+      attributes: { class: 'ProseMirror pe-doc', spellcheck: 'true', 'aria-label': 'Document', role: 'textbox', 'aria-multiline': 'true' },
+      handlePaste: (_v, event) => {
         try {
           const pasted = event.clipboardData?.getData('text/plain') || '';
           if (pasted.trim()) pendingPasteRef.current = pasted;
         } catch {
           /* ignore */
         }
-        return false; // let TipTap perform the actual paste
+        return false; // ProseMirror does the actual paste
       },
-    },
-    onUpdate: ({ editor: ed, transaction }) => {
-      const { html, text } = contentOf(ed);
-      // Another member's change (or the one-time seed) arriving through Yjs: keep the view in
-      // step, but don't count it as this student's edit, paste or writing time.
-      if (collab && (seedingRef.current || isRemoteTransaction(transaction))) {
+      handleKeyDown: (_v, event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && canEdit()) {
+          event.preventDefault();
+          setLinkOpen(true);
+          return true;
+        }
+        return false;
+      },
+      // ProseMirror calls this with the view as `this`. Live editing dispatches while the view
+      // is still being built, before the `view` constant below exists.
+      dispatchTransaction(tr) {
+        const self = this;
+        const next = self.state.apply(tr);
+        self.updateState(next);
+        setEditorState(next);
+        if (!tr.docChanged || tr.getMeta(SILENT)) return;
+        const p = live.current;
+        const { html, text } = contentOf(next);
+        // Another member's change (or the one-time seed) arriving through Yjs: keep the view
+        // in step, but don't count it as this student's edit, paste or writing time.
+        if (p.collab && (tr.getMeta(SEED) || isRemoteTransaction(tr))) {
+          lastLenRef.current = text.length;
+          p.onChange?.({ html, text, remote: true });
+          measurePages();
+          return;
+        }
+        const delta = text.length - lastLenRef.current;
+        const pastedText = pendingPasteRef.current;
+        pendingPasteRef.current = null;
+        if (pastedText && p.onPasteLarge) p.onPasteLarge({ html, text, delta, pastedText });
+        else if (delta >= 25 && p.onPasteLarge) p.onPasteLarge({ html, text, delta });
         lastLenRef.current = text.length;
-        onChange?.({ html, text, remote: true });
-        updatePages(ed);
-        return;
-      }
-      const prevLen = lastLenRef.current;
-      const delta = text.length - prevLen;
-      // Prefer the real pasted text captured by handlePaste; fall back to delta.
-      const pastedText = pendingPasteRef.current;
-      pendingPasteRef.current = null;
-      if (pastedText && onPasteLarge) {
-        onPasteLarge({ html, text, delta, pastedText });
-      } else if (delta >= 25 && onPasteLarge) {
-        onPasteLarge({ html, text, delta });
-      }
-      lastLenRef.current = text.length;
-      onChange?.({ html, text });
-      onTypingStart?.();
-      const dom = ed.view?.dom;
-      if (dom) {
-        const total = Math.max(1, Math.ceil((dom.scrollHeight || PAGE_CONTENT_HEIGHT) / PAGE_HEIGHT));
-        setPageCount(total);
-        onPageChange?.(currentPage, total);
-      }
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => {
-        persist(html, text);
-        onTypingStop?.();
-      }, SAVE_DEBOUNCE_MS);
-    },
-  });
-
-  useEffect(() => {
-    if (!editor) return undefined;
-    const dom = editor.view?.dom;
-    if (dom) {
-      const total = Math.max(1, Math.ceil((dom.scrollHeight || PAGE_CONTENT_HEIGHT) / PAGE_HEIGHT));
-      setPageCount(total);
-      onPageChange?.(1, total);
-    }
-    const onResize = () => updatePages(editor);
+        p.onChange?.({ html, text });
+        p.onTypingStart?.();
+        measurePages();
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => {
+          persistLocal(html, text);
+          live.current.onTypingStop?.();
+        }, SAVE_DEBOUNCE_MS);
+      },
+    });
+    viewRef.current = view;
+    setEditorState(view.state);
+    lastLenRef.current = docToText(view.state.doc).length;
+    loadedKeyRef.current = c ? null : storageKey;
+    measurePages();
+    const onResize = () => measurePages();
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [editor, updatePages, onPageChange]);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      view.destroy();
+      viewRef.current = null;
+    };
+    // Created once; later prop changes are handled by the effects below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  /** Replace the whole document without it counting as typing. */
+  const replaceSilently = useCallback((html) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const doc = htmlToDoc(html);
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta(SILENT, true).setMeta('addToHistory', false);
+    view.dispatch(tr);
+    lastLenRef.current = docToText(view.state.doc).length;
+    flagsAppliedRef.current = false;
+    measurePages();
+  }, [measurePages]);
+
+  // Editable follows readOnly and, under live editing, the first sync.
   useEffect(() => {
-    if (!editor || !storageKey || collab) return;
+    viewRef.current?.setProps({ editable: canEdit });
+  }, [readOnly, collab?.synced]);
+
+  // Restore the device copy when Firestore had nothing yet (classic sync only).
+  useEffect(() => {
+    if (!viewRef.current || !storageKey || collab) return;
     try {
       const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const hasFirestoreContent = initialHtml && initialHtml.replace(/<[^>]+>/g, '').trim().length > 0;
-        if (parsed.html && !hasFirestoreContent) {
-          editor.commands.setContent(parsed.html, false);
-          lastLenRef.current = (parsed.text || '').length;
-          updatePages(editor);
-        }
-      }
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const hasSaved = initialHtml && initialHtml.replace(/<[^>]+>/g, '').trim().length > 0;
+      if (parsed.html && !hasSaved) replaceSilently(parsed.html);
     } catch {
       /* ignore */
     }
-  }, [editor, storageKey, initialHtml, updatePages, collab]);
+  }, [storageKey, initialHtml, collab, replaceSilently]);
 
+  // Load content once per document (keyed by storageKey). The parent echoes the editor's own
+  // output back as initialHtml, and applying it again could overwrite fresh typing.
   useEffect(() => {
-    // false: no 'update' event. It would count as typing and autosave the page as it is now,
-    // which is still empty while the document's text is loading.
-    if (editor) editor.setEditable(!readOnly && (!collab || collab.synced), false);
-  }, [editor, readOnly, collab]);
+    const view = viewRef.current;
+    if (!view || collab || loadedKeyRef.current === storageKey) return;
+    loadedKeyRef.current = storageKey;
+    if (initialHtml && fragmentToHtml(view.state.doc) !== initialHtml) replaceSilently(initialHtml);
+  }, [storageKey, initialHtml, collab, replaceSilently]);
 
   // First open of a file under live editing: the collab server asks one client to copy the
   // text saved by the old sync into the new Yjs document.
   useEffect(() => {
-    if (!editor || !collab) return undefined;
+    if (!collab) return undefined;
     return collab.onSeed(async () => {
       const html = await collab.loadSeedHtml?.().catch(() => '');
-      if (!html || !editor.isEmpty || editor.isDestroyed) return;
-      seedingRef.current = true;
-      try {
-        editor.commands.setContent(html);
-      } finally {
-        seedingRef.current = false;
-      }
+      const view = viewRef.current;
+      if (!html || !view || !isDocEmpty(view.state.doc)) return;
+      const doc = htmlToDoc(html);
+      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta(SEED, true));
     });
-  }, [editor, collab]);
+  }, [collab]);
+
+  // Analysis flags on a read-only view, applied once per loaded document.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !readOnly || !flaggedContent?.length || flagsAppliedRef.current) return;
+    view.dispatch(applyFlags(view.state, flaggedContent).setMeta(SILENT, true).setMeta('addToHistory', false));
+    flagsAppliedRef.current = true;
+  }, [readOnly, flaggedContent, editorState]);
 
   useEffect(() => {
-    if (!editor || !readOnly || !flaggedContent?.length) return;
-    if (hasAppliedHighlights.current) return;
+    const view = viewRef.current;
+    if (view) view.dispatch(setFeedbackTr(view.state, feedback?.items || []));
+  }, [feedback?.items]);
 
-    flaggedContent.forEach((flag) => {
-      if (flag.startIndex !== undefined && flag.endIndex !== undefined) {
-        const from = Math.max(1, flag.startIndex);
-        const to = Math.min(editor.state.doc.content.size - 1, flag.endIndex);
-        if (to <= from) return;
-        editor
-          .chain()
-          .setTextSelection({ from, to })
-          .setMark('highlight', {
-            type: flag.highlight === 'red' ? 'ai-generated' : 'plagiarism',
-            reason: flag.reason || '',
-            id: flag.id || '',
-          })
-          .run();
-      }
-    });
+  // ---- Pictures ----
+  const pickImage = useCallback(() => {
+    if (!canEdit()) return false;
+    fileInputRef.current?.click();
+    return true;
+  }, []);
 
-    hasAppliedHighlights.current = true;
-  }, [editor, readOnly, flaggedContent]);
-
-  // Load content ONCE per document (keyed by storageKey). Critically, we do NOT
-  // re-apply `initialHtml` on every change — the parent echoes the editor's own
-  // output back as `initialHtml`, and re-applying it (even while unfocused) can
-  // overwrite freshly typed text with a stale value, i.e. "writing gets deleted".
-  // A new file (new storageKey) loads its content; remote collaborator updates are
-  // pushed imperatively via the `setContent` ref handle, guarded against active typing.
-  const loadedKeyRef = useRef(null);
-  useEffect(() => {
-    if (!editor || collab) return;
-    if (loadedKeyRef.current === storageKey) return; // already loaded this document
-    loadedKeyRef.current = storageKey;
-    if (initialHtml && editor.getHTML() !== initialHtml) {
-      editor.commands.setContent(initialHtml, false);
-      lastLenRef.current = editor.getText().length;
-      hasAppliedHighlights.current = false;
-      updatePages(editor);
+  const onImageChosen = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    const view = viewRef.current;
+    if (!file || !view) return;
+    setNotice('Adding picture…');
+    try {
+      const src = await compressImage(file);
+      const problem = imageFitError(view.state.doc, src.length);
+      if (problem) throw new Error(problem);
+      const alt = file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 120);
+      insertImage(src, alt)(view.state, view.dispatch);
+      setNotice('');
+      view.focus();
+    } catch (err) {
+      setNotice(err.message || 'The picture could not be added.');
     }
-  }, [editor, storageKey, initialHtml, updatePages, collab]);
-
-  useEffect(() => {
-    if (editor && !editor.isDestroyed) editor.commands.setFeedback(feedback?.items || []);
-  }, [editor, feedback?.items]);
+  };
 
   // The lecturer's current selection as a quote anchor, or null.
   const getSelectionAnchor = useCallback(() => {
-    if (!editor) return null;
-    const { from, to } = editor.state.selection;
-    const index = textIndex(editor.state.doc);
+    const view = viewRef.current;
+    if (!view) return null;
+    const { from, to } = view.state.selection;
+    const index = textIndex(view.state.doc);
     const offsets = index.toOffsets(from, to);
     return offsets ? createAnchor(index.text, offsets.start, offsets.end) : null;
-  }, [editor]);
+  }, []);
 
   useImperativeHandle(ref, () => ({
-    getHTML: () => (editor ? contentOf(editor).html : ''),
-    getText: () => (editor ? contentOf(editor).text : ''),
+    getHTML: () => (viewRef.current ? contentOf(viewRef.current.state).html : ''),
+    getText: () => (viewRef.current ? contentOf(viewRef.current.state).text : ''),
     // Tab titles and word counts for the analysis report, or null without tabs.
-    getTabs: () => (editor && collab && tabsEnabled ? exportDocument(collab.ydoc, editor.schema).tabs : null),
-    getEditor: () => editor,
+    getTabs: () => (viewRef.current && collab && tabsEnabled ? exportDocument(collab.ydoc, schema).tabs : null),
+    getEditor: () => viewRef.current,
     getPageInfo: () => ({ current: currentPage, total: pageCount }),
     // Under live editing Yjs owns the content, so stale Firestore copies are never applied.
     setContent: (html) => {
-      if (editor && html && !collab) {
-        editor.commands.setContent(html, false);
-        lastLenRef.current = editor.getText().length;
-        updatePages(editor);
-      }
+      if (html && !collab) replaceSilently(html);
     },
   }));
 
-  useEffect(() => () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-  }, []);
+  const onScroll = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const page = Math.max(1, Math.min(pageCount, Math.floor(canvas.scrollTop / PAGE_HEIGHT) + 1));
+    setCurrentPage(page);
+    onPageChange?.(page, pageCount);
+  };
 
-  const charCount = editor ? editor.getText().length : 0;
+  const view = viewRef.current;
+  const editable = !!view && canEdit();
+  const charCount = editorState ? docToText(editorState.doc).length : 0;
+  const toolbarEditor = view && editorState ? { view, state: editorState, live: !!collab } : null;
 
   return (
-    <div className="workspace-editor-root">
-      {!readOnly && <Toolbar editor={editor} disabled={readOnly} />}
-      <div
-        className="workspace-editor-canvas"
-        ref={canvasRef}
-        onScroll={updateCurrentPageFromScroll}
-      >
+    <div className="workspace-editor-root pe-root">
+      {!readOnly && (
+        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} />
+      )}
+      {!readOnly && linkOpen && view && (
+        <LinkForm
+          initial={linkRange(view.state)?.href || ''}
+          onApply={(href) => {
+            const ok = setLink(href)(view.state, view.dispatch);
+            if (ok) {
+              setLinkOpen(false);
+              view.focus();
+            }
+            return ok;
+          }}
+          onRemove={() => {
+            setLink('')(view.state, view.dispatch);
+            setLinkOpen(false);
+            view.focus();
+          }}
+          onClose={() => {
+            setLinkOpen(false);
+            view.focus();
+          }}
+        />
+      )}
+      {notice && (
+        <div className="pe-notice" role="status" aria-live="polite">
+          <span>{notice}</span>
+          <button type="button" className="pe-text-btn" onClick={() => setNotice('')} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+      <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
+      <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll}>
         <div className="workspace-editor-gdoc-column">
-          <div className={`workspace-editor-gdoc-page${readOnly ? ' read-only' : ''}`}>
-            <EditorContent editor={editor} />
+          <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}`} ref={pageRef}>
+            <div ref={mountRef} />
+            {!readOnly && <SlashMenu view={view} state={editorState} keys={slashKeys} container={pageRef.current} ctx={{ pickImage }} />}
           </div>
         </div>
       </div>

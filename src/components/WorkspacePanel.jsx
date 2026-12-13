@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   APA_STYLE,
   createVersionEntry,
@@ -52,8 +52,6 @@ import { liveCollab, useCollab } from '../collab/useCollab';
 import { useDocumentTabs } from '../collab/useDocumentTabs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
 
-// Loaded only when the blocknote_enabled flag is on (BlockNote and Mantine are large).
-const BlockNoteWorkspaceEditor = lazy(() => import('./BlockNoteWorkspaceEditor'));
 
 const PASTE_MSG = 'Large content pasted in short time';
 
@@ -282,12 +280,8 @@ export default function WorkspacePanel({
   const collab = liveCollab(collabState);
   // Document tabs (step 2.3): the data and actions for the tabs panel (N5).
   const documentTabs = useDocumentTabs(collab, { enabled: useFlag('doc_tabs_enabled') });
-  // BlockNote (docs/blocknote.md): only for a live document this student can edit. Read-only
-  // and submitted views, and every document without live editing, stay on WorkspaceEditor.
-  const blockNoteEnabled = useFlag('blocknote_enabled');
   const docxExportEnabled = useFlag('docx_export_enabled');
   const [downloadingDocx, setDownloadingDocx] = useState(false);
-  const DocEditor = blockNoteEnabled && collab && !(editingLocked || openFile?.submitted) ? BlockNoteWorkspaceEditor : WorkspaceEditor;
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
   const [inlineFeedback, setInlineFeedback] = useState([]);
   useEffect(() => {
@@ -1534,9 +1528,8 @@ export default function WorkspacePanel({
               }}
             >
               {isDoc ? (
-                <Suspense fallback={null}>
-                <DocEditor
-                  key={collab ? `${DocEditor === WorkspaceEditor ? 'live' : 'bn'}-${openFile.id}-${documentTabs.activeField}` : 'classic'}
+                <WorkspaceEditor
+                  key={collab ? `live-${openFile.id}-${documentTabs.activeField}` : 'classic'}
                   darkMode={darkMode}
                   collab={collab}
                   tabField={documentTabs.activeField}
@@ -1590,7 +1583,6 @@ export default function WorkspacePanel({
                     triggerPaste(null, text, changeType, pastedText);
                   }}
                 />
-                </Suspense>
               ) : openFile.type === 'spreadsheet' ? (
                 <SheetsEditor
                   fileId={openFile.id}

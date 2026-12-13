@@ -14,7 +14,6 @@ Every advanced feature sits behind a flag in **Firebase Remote Config**. If a fl
 | `yjs_enabled` | boolean | `false` | Kezang (2.2) | The old Firestore document sync; no collab server connection |
 | `doc_tabs_enabled` | boolean | `false` | Kezang (2.3), Ngawang (3.9) | One document body, no tabs panel. Also off when `yjs_enabled` is off |
 | `offline_enabled` | boolean | `false` | Kezang (3.2) | No local copy on the device and no offline badge. Also off when `yjs_enabled` is off |
-| `blocknote_enabled` | boolean | `false` | Students (BlockNote) | Live documents use the TipTap editor (`WorkspaceEditor`). Also off when `yjs_enabled` is off. See [blocknote.md](blocknote.md) |
 | `push_enabled` | boolean | `false` | Sangay (3.8) | No push permission prompt; in-app and email notifications only |
 | `csv_invite_enabled` | boolean | `false` | Kezang (3.6) | No CSV upload; invites are one by one |
 | `docx_export_enabled` | boolean | `false` | Ngawang (4.4) | No "Download .docx" button |

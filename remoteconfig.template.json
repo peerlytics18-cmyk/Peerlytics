@@ -30,11 +30,6 @@
       "valueType": "BOOLEAN",
       "description": "Keep editing without internet (y-indexeddb); changes merge on reconnect. Needs yjs_enabled."
     },
-    "blocknote_enabled": {
-      "defaultValue": { "value": "false" },
-      "valueType": "BOOLEAN",
-      "description": "Students edit live documents in BlockNote instead of the TipTap editor. Needs yjs_enabled."
-    },
     "push_enabled": {
       "defaultValue": { "value": "false" },
       "valueType": "BOOLEAN",

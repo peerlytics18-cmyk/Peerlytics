@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { getSchema } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
+import { schema } from '../editor/schema.js';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import * as Y from 'yjs';
 import { addTab, DEFAULT_TAB_ID, renameTab, tabFragment } from './tabs.js';
@@ -12,7 +11,6 @@ import { exportDocument } from './tabsExport.js';
 globalThis.window = new Window();
 globalThis.document = globalThis.window.document;
 
-const schema = getSchema([StarterKit]);
 const paragraphs = (...texts) => ({
   type: 'doc',
   content: texts.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })),

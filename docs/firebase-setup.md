@@ -173,7 +173,7 @@ Only when GitHub can't deploy: put the values in `.env`, then `firebase deploy -
 
 ## 8. Remote Config
 
-**Remote Config.** Run `firebase deploy --only remoteconfig` once, for a new project. Deploying `remoteconfig.template.json` **replaces** the live template, so every flag goes back to its default (off). To change one flag, change it in the console instead (Run → Remote Config → edit the parameter → Publish changes). See [feature-flags.md](feature-flags.md) and, for the editor flag, [blocknote.md](blocknote.md).
+**Remote Config.** Run `firebase deploy --only remoteconfig` once, for a new project. Deploying `remoteconfig.template.json` **replaces** the live template, so every flag goes back to its default (off). To change one flag, change it in the console instead (Run → Remote Config → edit the parameter → Publish changes). See [feature-flags.md](feature-flags.md).
 
 ## 9. Cost
 
