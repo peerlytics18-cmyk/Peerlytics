@@ -5,6 +5,7 @@ export function courseTheme(darkMode) {
     darkMode ? 'focus-visible:ring-offset-ink-900' : 'focus-visible:ring-offset-white'
   }`;
   return {
+    dark: Boolean(darkMode),
     focus,
     txt: darkMode ? 'text-ink-100' : 'text-slate-900',
     sub: darkMode ? 'text-ink-400' : 'text-slate-600',

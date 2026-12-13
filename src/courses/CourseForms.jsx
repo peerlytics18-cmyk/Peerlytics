@@ -2,6 +2,7 @@
 // next to the field and API errors under the form.
 import React, { useId, useState } from 'react';
 import { buildDeadline } from './deadline';
+import { DateField, TimeField } from './DeadlinePicker';
 import { RUBRIC_CRITERIA, rubricFromPercents, toPercentInputs } from './rubric';
 import { Field, FormFooter, describe, useSubmit } from './formParts';
 import { MAX_GROUPS, MAX_GROUP_SIZE } from '../utils/billing';
@@ -129,10 +130,10 @@ export function AssignmentForm({ t, ui, onSubmit }) {
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field id={`${id}-date`} label={t('deadlineDate')} error={errors.date} ui={ui}>
-          <input {...describe(`${id}-date`, { error: errors.date })} className={ui.input} value={values.date} onChange={set('date')} placeholder="dd/mm/yyyy" inputMode="numeric" autoComplete="off" maxLength={10} />
+          <DateField inputProps={describe(`${id}-date`, { error: errors.date })} value={values.date} onChange={(date) => setValues((v) => ({ ...v, date }))} t={t} ui={ui} />
         </Field>
         <Field id={`${id}-time`} label={t('deadlineTime')} error={errors.time} ui={ui}>
-          <input {...describe(`${id}-time`, { error: errors.time })} className={ui.input} value={values.time} onChange={set('time')} placeholder="hh:mm" inputMode="numeric" autoComplete="off" maxLength={5} />
+          <TimeField inputProps={describe(`${id}-time`, { error: errors.time })} value={values.time} onChange={(time) => setValues((v) => ({ ...v, time }))} t={t} ui={ui} />
         </Field>
       </div>
       <fieldset className="m-0 p-0 border-0 grid gap-2">
