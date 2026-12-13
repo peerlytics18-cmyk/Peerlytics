@@ -43,6 +43,11 @@ export default function Lecturers({ user }) {
     }
   };
 
+  const resend = async (address) => {
+    const r = await run(() => collegeApi.resendInvite(address), `Invitation emailed to ${address} again.`);
+    if (r.ok) list.reload();
+  };
+
   const withdraw = async (address) => {
     const r = await run(() => collegeApi.withdrawInvite(address), `Invitation to ${address} withdrawn.`);
     if (r.ok) list.reload();
@@ -121,7 +126,7 @@ export default function Lecturers({ user }) {
                 <tbody>
                   {lecturers.map((l) => (
                     <tr key={l.uid}>
-                      <td><strong>{l.name}</strong></td>
+                      <td><strong>{l.name}</strong>{l.accountSince ? <span className="s">Account since {formatDate(l.accountSince)}</span> : null}</td>
                       <td>{l.email}</td>
                       <td className="num">{l.courses}</td>
                       <td>{l.hasSeat ? <Pill tone="ok">Has seat</Pill> : <Pill tone="mute">No seat</Pill>}</td>
@@ -159,8 +164,13 @@ export default function Lecturers({ user }) {
                     <tr key={i.email}>
                       <td>{i.email}</td>
                       <td>{formatDate(i.invitedAt)}</td>
-                      <td>{i.emailed ? <Pill tone="ok">Sent</Pill> : <Pill tone="warn">Not sent</Pill>}</td>
-                      <td><div className="acts"><Button size="sm" variant="ghostDanger" onClick={() => withdraw(i.email)} disabled={busy}>Withdraw</Button></div></td>
+                      <td>{i.emailed ? <Pill tone="ok">Sent</Pill> : <Pill tone="warn">Not sent</Pill>}{i.emailedAt ? <span className="s">Last sent {formatDate(i.emailedAt)}</span> : null}</td>
+                      <td>
+                        <div className="acts">
+                          <Button size="sm" variant="secondary" onClick={() => resend(i.email)} disabled={busy}>{i.emailed ? 'Send again' : 'Send email'}</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => withdraw(i.email)} disabled={busy}>Withdraw</Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -387,6 +387,23 @@ describe('users', () => {
     assert.equal(first.changed.length, 6); // checkPrice is added by the request schema
     const second = await store.saveSettings({ ...settings, graceDays: 3, reason: 'Shorter grace' }, actor);
     assert.deepEqual(second.changed, ['graceDays']);
+    // PEER-36: who changed them last, by name, for the settings screen.
+    const saved = (await db.doc('paymentSettings/current').get()).data();
+    assert.equal(saved.updatedBy, actor.uid);
+    assert.equal(saved.updatedByName, actor.name || actor.email || '');
+    // A changed list of apps counts as a change even though arrays never compare equal.
+    const third = await store.saveSettings({ ...settings, graceDays: 3, paymentApps: ['mBoB (Bank of Bhutan)'] }, actor);
+    assert.deepEqual(third.changed, ['paymentApps']);
+    const fourth = await store.saveSettings({ ...settings, graceDays: 3, paymentApps: ['mBoB (Bank of Bhutan)'] }, actor);
+    assert.deepEqual(fourth.changed, []);
+  });
+
+  test('a payment must name an app from Payment settings (PEER-36)', async () => {
+    // Without saved settings the default list applies.
+    await assert.rejects(pendingPayment({ method: 'Cash' }), { code: 'METHOD_NOT_ACCEPTED' });
+    await db.doc('paymentSettings/current').set({ paymentApps: ['ePay (BoB)'] });
+    await assert.rejects(pendingPayment(), { code: 'METHOD_NOT_ACCEPTED' }); // mBoB is no longer listed
+    assert.ok(await pendingPayment({ method: 'ePay (BoB)' }));
   });
 });
 
@@ -452,6 +469,7 @@ describe('one AI check of one document without a plan', () => {
     await assert.rejects(store.buyCheck(pema, 'free', body({ fileId: 'nope' })), { code: 'ITEM_NOT_FOUND' });
     await assert.rejects(store.checkInfo(pema, 'free', 'nope'), { code: 'ITEM_NOT_FOUND' });
     await assert.rejects(store.buyCheck(pema, 'free', body({ amount: 1 })), { code: 'AMOUNT_MISMATCH' });
+    await assert.rejects(store.buyCheck(pema, 'free', body({ method: 'Cash' })), { code: 'METHOD_NOT_ACCEPTED' }); // PEER-36
     await db.doc('paymentSettings/current').update({ checkPrice: 150 });
     await assert.rejects(store.buyCheck(pema, 'free', body()), { code: 'AMOUNT_MISMATCH' });
 
@@ -538,5 +556,128 @@ describe('accounts (PEER-35)', () => {
     assert.deepEqual((await db.doc('groups/own').get()).get('memberIds'), ['stu-2']);
     assert.deepEqual((await db.doc('groups/course').get()).get('memberIds'), ['stu-1']);
     assert.deepEqual(await auditActions(), ['Account deleted']);
+  });
+});
+
+describe('college admin views (PEER-36)', () => {
+  beforeEach(setUp);
+
+  test('activity: only entries about this college, newest first', async () => {
+    const { id: other } = await store.createCollege({ name: 'Gedu College', type: 'college' }, actor);
+    await store.invite('cst', 'one@cst.edu.bt', actor);
+    await store.invite(other, 'two@gedu.edu.bt', actor);
+    await store.withdrawInvite('cst', 'one@cst.edu.bt', actor);
+    const { entries } = await store.activity('cst');
+    assert.deepEqual(entries.map((e) => e.action), ['Invitation withdrawn', 'Lecturer invited']);
+    assert.ok(entries.every((e) => e.target.includes('one@cst.edu.bt')));
+    // Every entry records the colleges it is about; an entry about no college has none.
+    const log = (await db.collection('auditLog').get()).docs.map((d) => d.data());
+    assert.ok(log.every((e) => Array.isArray(e.collegeIds)));
+    assert.deepEqual(log.find((e) => e.action === 'College added').collegeIds, [other]);
+    await assert.rejects(store.activity('nope'), { code: 'COLLEGE_NOT_FOUND' });
+  });
+
+  test('classes: this college only, with lecturers, student counts and modules', async () => {
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', lecturers: [{ uid: 'le-1', name: 'Karma' }], lecturerIds: ['le-1'], studentCount: 31 });
+    await db.doc('classes/c2').set({ name: '1EE', collegeId: 'cst', lecturers: [], lecturerIds: [], studentCount: 4 });
+    await db.doc('classes/x1').set({ name: 'Other', collegeId: 'gcit', lecturers: [], lecturerIds: [], studentCount: 99 });
+    await db.doc('courses/m1').set({ classId: 'c1', code: 'CTE308', title: 'Software Testing', lecturerName: 'Karma' });
+    await db.doc('courses/m2').set({ classId: 'x1', code: 'X', title: 'Not ours' });
+    const out = await store.classes('cst');
+    assert.equal(out.students, 35);
+    assert.deepEqual(out.classes.map((c) => [c.name, c.students, c.lecturers, c.modules.map((m) => m.code)]), [
+      ['1EE', 4, [], []],
+      ['4IT', 31, ['Karma'], ['CTE308']],
+    ]);
+  });
+
+  test('an open invitation can be emailed again; another college cannot', async () => {
+    await store.invite('cst', 'new@cst.edu.bt', actor);
+    mails = [];
+    assert.deepEqual(await store.resendInvite('cst', 'new@cst.edu.bt', actor), { email: 'new@cst.edu.bt', emailed: true });
+    assert.deepEqual(mails.map((m) => m.to), ['new@cst.edu.bt']);
+    const { invites } = await store.lecturers('cst');
+    assert.ok(invites[0].emailedAt > 0);
+    assert.deepEqual((await store.activity('cst')).entries.map((e) => e.action)[0], 'Invitation sent again');
+    await assert.rejects(store.resendInvite('gcit', 'new@cst.edu.bt', actor), { code: 'COLLEGE_NOT_FOUND' });
+    await db.doc('colleges/gcit').set({ name: 'GCIT' });
+    await assert.rejects(store.resendInvite('gcit', 'new@cst.edu.bt', actor), { code: 'NOT_FOUND' });
+    // Without email set up nothing is sent, and the admin is told so.
+    const noMail = createBillingStore({ db, auth, now: () => NOW });
+    await assert.rejects(noMail.resendInvite('cst', 'new@cst.edu.bt', actor), { code: 'EMAIL_OFF' });
+  });
+});
+
+describe('editing and removing an institution (PEER-36)', () => {
+  beforeEach(setUp);
+
+  test('edit: name, type and domain; the domain moves; names on the plan and invitations follow', async () => {
+    await db.doc('collegeDomains/cst.edu.bt').set({ collegeId: 'cst', name: 'CST' });
+    await db.doc('subscriptions/cst').set({ collegeName: 'College of Science and Technology', status: 'active' });
+    await store.invite('cst', 'new@cst.edu.bt', actor);
+    const out = await store.updateCollege('cst', { name: 'CST Phuentsholing', type: 'college', emailDomain: 'cst.rub.edu.bt', reason: 'New domain' }, actor);
+    assert.deepEqual(out.changed, ['name', 'emailDomain']);
+    assert.equal((await db.doc('colleges/cst').get()).get('emailDomain'), 'cst.rub.edu.bt');
+    assert.equal((await db.doc('collegeDomains/cst.edu.bt').get()).exists, false);
+    assert.equal((await db.doc('collegeDomains/cst.rub.edu.bt').get()).get('collegeId'), 'cst');
+    assert.equal((await db.doc('subscriptions/cst').get()).get('collegeName'), 'CST Phuentsholing');
+    assert.equal((await db.doc('lecturerInvites/new@cst.edu.bt').get()).get('collegeName'), 'CST Phuentsholing');
+    // Nothing changed: no write and no audit entry.
+    const same = await store.updateCollege('cst', { name: 'CST Phuentsholing', type: 'college', emailDomain: 'cst.rub.edu.bt' }, actor);
+    assert.deepEqual(same.changed, []);
+    const edits = (await db.collection('auditLog').where('action', '==', 'Institution edited').get()).docs;
+    assert.equal(edits.length, 1);
+    assert.deepEqual(edits[0].get('collegeIds'), ['cst']);
+  });
+
+  test('edit: a domain another institution holds is refused; a missing institution is 404', async () => {
+    const { id } = await store.createCollege({ name: 'Gedu College', type: 'college', emailDomain: 'gcbs.edu.bt' }, actor);
+    await assert.rejects(store.updateCollege('cst', { name: 'CST', type: 'college', emailDomain: 'gcbs.edu.bt' }, actor), { code: 'DOMAIN_TAKEN' });
+    await assert.rejects(store.updateCollege('nope', { name: 'X', type: 'school', emailDomain: '' }, actor), { code: 'COLLEGE_NOT_FOUND' });
+    assert.equal((await db.doc(`colleges/${id}`).get()).get('emailDomain'), 'gcbs.edu.bt');
+  });
+
+  test('remove: refused while anything still depends on it', async () => {
+    const refuse = (code) => assert.rejects(store.removeCollege('cst', { reason: 'Closed' }, actor), { code });
+    await db.doc('subscriptions/cst').set({ status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + DAY_MS) });
+    await refuse('PLAN_RUNNING');
+    await db.doc('subscriptions/cst').update({ status: 'revoked' });
+    await db.doc('payments/p1').set({ collegeId: 'cst', status: 'pending' });
+    await refuse('PAYMENT_PENDING');
+    await db.doc('payments/p1').update({ status: 'rejected' });
+    await db.doc('users/le-1').set({ role: 'lecturer', collegeId: 'cst' });
+    await refuse('LECTURERS_REMAIN');
+    await db.doc('users/le-1').update({ role: 'student', collegeId: null });
+    await db.doc('classes/c1').set({ collegeId: 'cst', name: '4IT' });
+    await refuse('CLASSES_REMAIN');
+    await db.doc('classes/c1').delete();
+    await db.doc('groups/g1').set({ collegeId: 'cst', name: 'Group' });
+    await refuse('WORKSPACES_REMAIN');
+    assert.equal((await db.doc('colleges/cst').get()).exists, true);
+  });
+
+  test('remove: the admin becomes a free account; seats, invitations, domain and plan go; payments stay', async () => {
+    await auth.createUser({ uid: 'ca-1', email: 'ca@cst.edu.bt' });
+    await auth.setCustomUserClaims('ca-1', { role: 'collegeAdmin', collegeId: 'cst' });
+    await db.doc('collegeDomains/cst.edu.bt').set({ collegeId: 'cst', name: 'CST' });
+    await db.doc('colleges/cst/seats/old').set({ uid: 'old' });
+    await db.doc('subscriptions/cst').set({ status: 'revoked' });
+    await db.doc('payments/p1').set({ collegeId: 'cst', status: 'approved', amount: 100 });
+    await store.invite('cst', 'new@cst.edu.bt', actor);
+
+    const out = await store.removeCollege('cst', { reason: 'Closed down' }, actor);
+    assert.deepEqual(out, { id: 'cst', removed: true, adminsMadeStudents: 1 });
+    assert.equal((await db.doc('colleges/cst').get()).exists, false);
+    assert.equal((await db.doc('colleges/cst/seats/old').get()).exists, false);
+    assert.equal((await db.doc('collegeDomains/cst.edu.bt').get()).exists, false);
+    assert.equal((await db.doc('lecturerInvites/new@cst.edu.bt').get()).exists, false);
+    assert.equal((await db.doc('subscriptions/cst').get()).exists, false);
+    assert.equal((await db.doc('payments/p1').get()).exists, true);
+    assert.deepEqual((await auth.getUser('ca-1')).customClaims, { role: 'student', collegeId: null });
+    assert.equal((await db.doc('users/ca-1').get()).get('role'), 'student');
+    const entry = (await db.collection('auditLog').where('action', '==', 'Institution removed').get()).docs[0];
+    assert.equal(entry.get('reason'), 'Closed down');
+    assert.deepEqual(entry.get('collegeIds'), ['cst']);
+    await assert.rejects(store.removeCollege('cst', { reason: 'Again' }, actor), { code: 'COLLEGE_NOT_FOUND' });
   });
 });

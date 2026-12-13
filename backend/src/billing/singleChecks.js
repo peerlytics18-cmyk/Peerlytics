@@ -11,7 +11,7 @@
 // is only used up when both the AI detection and the writing analysis answered. Clients can't
 // write any of this (firestore.rules).
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
-import { APPROVAL_TIME, CHECK_MAX_WORDS, CHECK_PRICE } from '../../../src/utils/billing.js';
+import { APPROVAL_TIME, CHECK_MAX_WORDS, CHECK_PRICE, paymentAppsOf } from '../../../src/utils/billing.js';
 import { getFlag } from '../flags/index.js';
 import { planHasChecks } from './usage.js';
 
@@ -83,6 +83,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         approvalTime: APPROVAL_TIME,
         status: check?.status || 'none',
         reason: check?.reason || '',
+        paymentApps: paymentAppsOf(settings.exists ? settings.data() : null), // PEER-36
         account: settings.exists
           ? { bank: settings.get('bank'), name: settings.get('accountName'), number: settings.get('accountNumber'), refundPolicy: settings.get('refundPolicy') || '' }
           : null,
@@ -111,6 +112,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         if (status === 'pending') fail(409, 'PAYMENT_PENDING');
         if (status && status !== 'rejected') fail(409, 'CHECK_EXISTS');
         if (!settings.exists) fail(409, 'PAYMENTS_OFF');
+        if (!paymentAppsOf(settings.data()).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
         const price = priceOf(settings);
         if (body.amount !== price) fail(400, 'AMOUNT_MISMATCH');
         if (!sameJournal.empty) fail(409, 'DUPLICATE_JOURNAL');

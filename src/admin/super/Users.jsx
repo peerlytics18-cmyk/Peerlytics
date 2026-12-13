@@ -2,9 +2,11 @@
 // delete an account (PEER-35). A super admin can't be changed here, and nobody can be made a super
 // admin here (backend/src/auth/set-role.js). Lecturers and college admins need a college.
 import React, { useState } from 'react';
+import Icon from '../icons';
+import { downloadCsv } from '../csv';
 import { billingApi } from '../../api';
 import { subscribeAllUsers, subscribeColleges } from '../../firebase/firestoreService';
-import { ROLES_WITH_COLLEGE, accountNameError, deleteAccountErrors, reasonError, roleChangeErrors, userRows } from '../adminLogic';
+import { ROLES_WITH_COLLEGE, USER_CSV_COLUMNS, accountNameError, deleteAccountErrors, reasonError, roleChangeErrors, userCsvRows, userRows } from '../adminLogic';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, useAction, useLive } from '../ui';
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
@@ -20,9 +22,13 @@ export default function Users({ user }) {
   const [editing, setEditing] = useState(null); // { row, name }
   const [deleting, setDeleting] = useState(null); // { row, reason, confirm }
   const [errors, setErrors] = useState({});
+  const [filters, setFilters] = useState({ role: 'all', collegeId: 'all', status: 'all' });
+  const setFilter = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
 
   if (users.loading) return <Loading />;
-  const rows = userRows(users.data || [], colleges.data || [], search);
+  const rows = userRows(users.data || [], colleges.data || [], search, filters);
+  const total = (users.data || []).length;
+  const filtered = Boolean(search.trim()) || Object.values(filters).some((v) => v !== 'all');
 
   const saveRole = async () => {
     const e = roleChangeErrors(changing);
@@ -73,16 +79,49 @@ export default function Users({ user }) {
   };
 
   return (
-    <Page title="Users" intro="Every Peerlytics account. Role changes, suspensions, renames and deletions are written to the audit log.">
+    <Page
+      title="Users"
+      actions={<Button variant="secondary" onClick={() => downloadCsv('peerlytics-users', userCsvRows(rows), USER_CSV_COLUMNS)} disabled={rows.length === 0}><Icon name="download" size={18} /> Export CSV</Button>}
+      intro="Every Peerlytics account. Role changes, suspensions, renames and deletions are written to the audit log.">
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={users.error} />
         <Card>
-          <div style={{ maxWidth: 340, marginBottom: 8 }}>
-            <label className="sr-only" htmlFor="user-search">Search by name or email</label>
-            <input id="user-search" className="in" placeholder="Search by name or email" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="filters" role="group" aria-label="Filter users">
+            <div className="f-search">
+              <label className="sr-only" htmlFor="user-search">Search by name or email</label>
+              <input id="user-search" className="in" placeholder="Search by name or email" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <label className="f-sel">
+              <span>Role</span>
+              <select className="in" value={filters.role} onChange={setFilter('role')}>
+                <option value="all">All roles</option>
+                {Object.entries(ROLE_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                <option value="none">Not chosen yet</option>
+              </select>
+            </label>
+            <label className="f-sel">
+              <span>Institution</span>
+              <select className="in" value={filters.collegeId} onChange={setFilter('collegeId')}>
+                <option value="all">All institutions</option>
+                {(colleges.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value="none">No institution</option>
+              </select>
+            </label>
+            <label className="f-sel">
+              <span>Status</span>
+              <select className="in" value={filters.status} onChange={setFilter('status')}>
+                <option value="all">Any status</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </label>
+            {filtered && (
+              <Button size="sm" variant="secondary" onClick={() => { setSearch(''); setFilters({ role: 'all', collegeId: 'all', status: 'all' }); }}>Clear</Button>
+            )}
           </div>
+          <p className="hint" aria-live="polite" style={{ margin: '0 0 8px' }}>{filtered ? `${rows.length} of ${total} accounts` : `${total} accounts`}</p>
           {rows.length === 0 ? (
-            <Empty title={search ? 'No matching users' : 'No users yet'} />
+            <Empty title={filtered ? 'No matching users' : 'No users yet'} />
           ) : (
             <div className="tw">
               <table className="table">

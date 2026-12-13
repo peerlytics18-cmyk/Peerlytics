@@ -4,6 +4,7 @@
 // its auditLog entry go in one transaction.
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { toMillis } from '../../../src/utils/billing.js';
+import { collegeIdsOf } from '../billing/auditColleges.js';
 
 export class StoreError extends Error {
   constructor(code) {
@@ -27,6 +28,7 @@ export function createAdminStore(db, { now = Date.now } = {}) {
       target,
       reason: '',
       details,
+      collegeIds: collegeIdsOf(details?.collegeId), // PEER-36
     });
 
   return {

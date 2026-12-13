@@ -1,7 +1,7 @@
 // Request bodies for the billing and college admin routes (routes.js). Strict: unknown fields
 // are rejected.
 import { z } from 'zod';
-import { CHECK_PRICE, INSTITUTION_TYPES, MAX_GRACE_DAYS, PAYMENT_METHODS, REFERENCE_PATTERN, normalizeDomain } from '../../../src/utils/billing.js';
+import { CHECK_PRICE, INSTITUTION_TYPES, MAX_GRACE_DAYS, MAX_PAYMENT_APPS, PAYMENT_APP_MAX, PAYMENT_METHODS, REFERENCE_PATTERN, normalizeDomain } from '../../../src/utils/billing.js';
 
 const reason = z.string().trim().min(3, 'Give a reason.').max(500);
 const optionalReason = z.string().trim().max(500).optional();
@@ -41,6 +41,13 @@ export const settingsBody = z
     checkPrice: z.number().int().min(1).max(100_000).default(CHECK_PRICE), // one AI check without a plan
     graceDays: z.number().int().min(0).max(MAX_GRACE_DAYS),
     refundPolicy: z.string().trim().min(3).max(2_000),
+    // PEER-36: the apps payers can choose. Checked against on every payment.
+    paymentApps: z
+      .array(z.string().trim().min(2, 'Each app needs a name.').max(PAYMENT_APP_MAX))
+      .min(1, 'Keep at least one app.')
+      .max(MAX_PAYMENT_APPS)
+      .refine((list) => new Set(list.map((a) => a.toLowerCase())).size === list.length, 'Each app can be listed once.')
+      .default([...PAYMENT_METHODS]),
     reason: optionalReason,
   })
   .strict();
@@ -56,6 +63,16 @@ export const collegeBody = z
       .refine((v) => !v.trim() || Boolean(normalizeDomain(v)), 'Use a domain such as college.edu.bt, or leave it empty.')
       .transform((v) => normalizeDomain(v) || '')
       .default(''),
+  })
+  .strict();
+
+// PEER-36: a super admin edits an institution; every field is sent, with an optional reason.
+export const collegeEditBody = z
+  .object({
+    name: z.string().trim().min(2).max(200),
+    type: z.enum(INSTITUTION_TYPES),
+    emailDomain: collegeBody.shape.emailDomain,
+    reason: optionalReason,
   })
   .strict();
 
@@ -94,7 +111,7 @@ export const paymentBody = z
       .toUpperCase()
       .regex(/^[A-Z0-9-]{6,30}$/, "Use the journal number from your bank app's success screen."),
     amount: money,
-    method: z.enum(PAYMENT_METHODS), // the app it was paid with
+    method: z.string().trim().min(2).max(PAYMENT_APP_MAX), // the app it was paid with; must be in Payment settings (PEER-36)
     paidOn: isoDay,
   })
   .strict();

@@ -7,6 +7,7 @@ import { createRequireAuth, requireRole } from './middleware.js';
 import { adminSetRoleBody, applyRole, claimsToRole, emptyBody, uidParam } from './roles.js';
 import { getAdmin } from './firebaseAdmin.js';
 import { SetupError, acceptInvite, findInvite, setupAccount } from './accountSetup.js';
+import { collegeIdsOf } from '../billing/auditColleges.js';
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
@@ -87,6 +88,7 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
           target: record.email || uid,
           reason,
           details: { uid, from: previous ?? null, to: role, collegeId, ...(previousCollege && previousCollege !== collegeId ? { fromCollegeId: previousCollege } : {}) },
+          collegeIds: collegeIdsOf(collegeId, previousCollege), // PEER-36: both institutions see it
         });
       return res.json({ uid, role, collegeId });
     })

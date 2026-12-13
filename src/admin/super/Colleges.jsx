@@ -1,8 +1,10 @@
-// Super admin: colleges, universities and schools, and the admins who run them.
+// Super admin: colleges, universities and schools, and the admins who run them. PEER-36: edit an
+// institution's name, type and domain, or remove one nothing depends on any more (the backend
+// refuses while it has a running plan, a payment waiting, lecturers, classes or workspaces).
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
 import { subscribeAllUsers, subscribeColleges, subscribePendingRequests, subscribeSubscriptions } from '../../firebase/firestoreService';
-import { INSTITUTION_TYPES, emailMatchesDomain, normalizeDomain, subscriptionState, toMillis } from '../../utils/billing.js';
+import { INSTITUTION_TYPES, emailMatchesDomain, isCovered, normalizeDomain, subscriptionState, toMillis } from '../../utils/billing.js';
 import { STATUS_PILL, collegeFormErrors, reasonError } from '../adminLogic';
 import Icon from '../icons';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useLive } from '../ui';
@@ -19,6 +21,8 @@ export default function Colleges() {
   const [adding, setAdding] = useState(null);
   const [appointing, setAppointing] = useState(null); // { college, email, reason }
   const [errors, setErrors] = useState({});
+  const [editing, setEditing] = useState(null); // { college, name, type, emailDomain, reason }
+  const [removing, setRemoving] = useState(null); // { college, reason, confirm }
 
   if (colleges.loading) return <Loading />;
 
@@ -48,6 +52,28 @@ export default function Colleges() {
       `${email} is now an admin. They must sign in again.`
     );
     if (r.ok) setAppointing(null);
+  };
+
+  const lecturersOf = (collegeId) => (users.data || []).filter((u) => u.collegeId === collegeId && u.role === 'lecturer').length;
+
+  const saveEdit = async () => {
+    const e = collegeFormErrors(editing);
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    const body = { name: editing.name.trim(), type: editing.type, emailDomain: normalizeDomain(editing.emailDomain), reason: editing.reason.trim() };
+    const r = await run(() => billingApi.editCollege(editing.college.id, body), `${body.name} is saved.`);
+    if (r.ok) setEditing(null);
+  };
+
+  const remove = async () => {
+    const e = {};
+    const rErr = reasonError(removing.reason);
+    if (rErr) e.reason = rErr;
+    if (removing.confirm.trim() !== removing.college.name) e.confirm = 'Type the name exactly as shown.';
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    const r = await run(() => billingApi.removeCollege(removing.college.id, { reason: removing.reason.trim() }), `${removing.college.name} is removed.`);
+    if (r.ok) setRemoving(null);
   };
 
   const review = async () => {
@@ -114,6 +140,8 @@ export default function Colleges() {
                         <td>
                           <div className="acts">
                             <Button size="sm" variant="secondary" onClick={() => { setAppointing({ college: c, email: '', reason: '' }); setErrors({}); }}>Appoint admin</Button>
+                            <Button size="sm" variant="secondary" onClick={() => { setEditing({ college: c, name: c.name || '', type: c.type || 'college', emailDomain: c.emailDomain || '', reason: '' }); setErrors({}); }}>Edit</Button>
+                            <Button size="sm" variant="ghostDanger" onClick={() => { setRemoving({ college: c, reason: '', confirm: '' }); setErrors({}); }}>Remove</Button>
                           </div>
                         </td>
                       </tr>
@@ -166,6 +194,59 @@ export default function Colleges() {
           </Field>
         </Modal>
       )}
+
+      {editing && (
+        <Modal
+          title={`Edit ${editing.college.name}`}
+          onClose={() => setEditing(null)}
+          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button onClick={saveEdit} disabled={busy}>Save</Button></>}
+        >
+          <Field label="Type">
+            <select value={editing.type} onChange={(e) => setEditing((a) => ({ ...a, type: e.target.value }))}>
+              {INSTITUTION_TYPES.map((type) => <option key={type} value={type}>{typeLabel(type)}</option>)}
+            </select>
+          </Field>
+          <Field label="Name" error={errors.name}>
+            <input value={editing.name} onChange={(e) => setEditing((a) => ({ ...a, name: e.target.value }))} />
+          </Field>
+          <Field label="Email domain (optional)" hint="Invitations to lecturers must end in this domain. People who already joined keep their accounts." error={errors.emailDomain}>
+            <input className="in mono" value={editing.emailDomain} onChange={(e) => setEditing((a) => ({ ...a, emailDomain: e.target.value }))} />
+          </Field>
+          <Field label="Reason (optional, written to the audit log)">
+            <textarea value={editing.reason} onChange={(e) => setEditing((a) => ({ ...a, reason: e.target.value }))} />
+          </Field>
+        </Modal>
+      )}
+
+      {removing && (() => {
+        const running = isCovered(subscriptionState(subOf.get(removing.college.id) || null));
+        const lecturers = lecturersOf(removing.college.id);
+        const blocked = running || lecturers > 0;
+        return (
+          <Modal
+            title={`Remove ${removing.college.name}?`}
+            onClose={() => setRemoving(null)}
+            footer={<><Button variant="secondary" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger" onClick={remove} disabled={busy || blocked}>Remove institution</Button></>}
+          >
+            {blocked ? (
+              <Banner tone="warn" title="It can't be removed yet.">
+                {running ? 'It has a running plan: revoke it in Subscriptions first. ' : ''}
+                {lecturers > 0 ? `It has ${lecturers} lecturer${lecturers === 1 ? '' : 's'}: change their role in Users first.` : ''}
+              </Banner>
+            ) : (
+              <Banner tone="warn" title="This can't be undone.">
+                Its admins become free accounts and are signed out. Its seats, open invitations, email domain and plan record are deleted. Payments and the audit log are kept. Classes or workspaces still at the institution stop the removal.
+              </Banner>
+            )}
+            <Field label="Reason (written to the audit log)" error={errors.reason}>
+              <textarea value={removing.reason} onChange={(e) => setRemoving((a) => ({ ...a, reason: e.target.value }))} disabled={blocked} />
+            </Field>
+            <Field label={`Type ${removing.college.name} to confirm`} error={errors.confirm}>
+              <input autoComplete="off" value={removing.confirm} onChange={(e) => setRemoving((a) => ({ ...a, confirm: e.target.value }))} disabled={blocked} />
+            </Field>
+          </Modal>
+        );
+      })()}
 
       {appointing && (
         <Modal

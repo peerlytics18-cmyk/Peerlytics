@@ -58,6 +58,8 @@ async function call(method, path, { token, body } = {}) {
 }
 
 const SUPER_ROUTES = [
+  ['PATCH', '/api/billing/colleges/cst', { name: 'CST', type: 'college', emailDomain: 'cst.edu.bt' }],
+  ['POST', '/api/billing/colleges/cst/remove', { reason: 'Closed down' }],
   ['POST', '/api/billing/payments/p1/approve', {}],
   ['POST', '/api/billing/payments/p1/reject', { reason: 'Journal number not found.' }],
   ['POST', '/api/billing/subscriptions/grant', { collegeId: 'cst', planId: 'p', days: 14, reason: 'Pilot' }],
@@ -80,6 +82,9 @@ const COLLEGE_ROUTES = [
   ['GET', '/api/college/lecturers'],
   ['POST', '/api/college/invites', { email: 'new@cst.edu.bt' }],
   ['DELETE', '/api/college/invites/new@cst.edu.bt'],
+  ['POST', '/api/college/invites/new@cst.edu.bt/resend'],
+  ['GET', '/api/college/classes'],
+  ['GET', '/api/college/activity'],
   ['DELETE', '/api/college/lecturers/le-1'],
   ['PATCH', '/api/college/lecturers/le-1', { name: 'Karma Wangdi' }],
   ['POST', '/api/college/lecturers/le-1/delete', { reason: 'Left the college' }],
@@ -222,7 +227,7 @@ describe('validation', () => {
       assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(body));
     }
     const pay = { planId: 'p1', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mPAY (BNB)', paidOn: '2026-11-05' };
-    for (const bad of [{ reference: 'ABC' }, { journalNo: 'x' }, { method: 'Cash' }, { method: 'mBoB QR scan' }, { paidOn: '5 Nov' }, { collegeId: 'other' }, { screenshotPath: 'payments/ca/x.png' }]) {
+    for (const bad of [{ reference: 'ABC' }, { journalNo: 'x' }, { method: '' }, { method: 'x'.repeat(61) }, { paidOn: '5 Nov' }, { collegeId: 'other' }, { screenshotPath: 'payments/ca/x.png' }]) {
       const r = await call('POST', '/api/college/payments', { token: 'college', body: { ...pay, ...bad } });
       assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(bad));
     }

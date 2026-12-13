@@ -1025,6 +1025,34 @@ export async function getPaymentTotals({ months = 6, now = Date.now() } = {}) {
   return { months: approved, pendingCount: pending.data().count, pendingTotal: pending.data().total };
 }
 
+/**
+ * Approved money per plan, all time (super admin, PEER-36). Firestore does the adding up, one
+ * count-and-sum per plan plus the single AI checks; equality filters only, so no extra index.
+ */
+export async function getPaymentTotalsByPlan(plans = []) {
+  const ids = [...plans.map((p) => ({ id: p.id, name: p.name })), { id: 'single-check', name: 'One AI check' }];
+  return Promise.all(
+    ids.map(async ({ id, name }) => {
+      const q = query(collection(db(), 'payments'), where('status', '==', 'approved'), where('plan.id', '==', id));
+      const data = (await getAggregateFromServer(q, { count: count(), total: sum('amount') })).data();
+      return { id, name: name || id, count: data.count, total: data.total || 0 };
+    })
+  );
+}
+
+/**
+ * The super admin's home (PEER-36): AI checks used this calendar month across every college (one
+ * small read per college) and how many accounts there are (counted by Firestore).
+ */
+export async function getPlatformMonth(collegeIds = [], { now = Date.now() } = {}) {
+  const key = new Date(now).toISOString().slice(0, 7);
+  const [usage, users] = await Promise.all([
+    Promise.all(collegeIds.map((id) => getDoc(doc(db(), 'usage', id, 'months', key)).then((s) => (s.exists() ? Number(s.get('checks')) || 0 : 0)))),
+    getAggregateFromServer(collection(db(), 'users'), { count: count() }),
+  ]);
+  return { month: key, checks: usage.reduce((a, b) => a + b, 0), accounts: users.data().count };
+}
+
 /** Every payment, newest first, read once for the CSV export. */
 export async function getAllPayments() {
   const snap = await getDocs(query(collection(db(), 'payments'), orderBy('submittedAt', 'desc')));
@@ -1039,7 +1067,17 @@ export const subscribePaymentSettings = (callback) =>
   listen(doc(db(), 'paymentSettings', 'current'), callback, 'subscribePaymentSettings');
 
 /** The audit log, newest first (super admin). */
-export const subscribeAuditLog = (callback, max = 500) =>
-  listen(query(collection(db(), 'auditLog'), orderBy('at', 'desc'), limit(max)), callback, 'subscribeAuditLog');
+export const subscribeAuditLog = (callback, max = 500, { start = null, end = null } = {}) =>
+  listen(
+    query(
+      collection(db(), 'auditLog'),
+      ...(start != null ? [where('at', '>=', Timestamp.fromMillis(start))] : []),
+      ...(end != null ? [where('at', '<', Timestamp.fromMillis(end))] : []),
+      orderBy('at', 'desc'),
+      limit(max)
+    ),
+    callback,
+    'subscribeAuditLog'
+  );
 
 export const subscribeAllUsers = (callback) => listen(collection(db(), 'users'), callback, 'subscribeAllUsers');

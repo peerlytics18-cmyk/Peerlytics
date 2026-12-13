@@ -10,6 +10,7 @@ import { limitPerUser } from '../auth/limitPerUser.js';
 import { createMailer } from './mailer.js';
 import {
   accountEditBody,
+  collegeEditBody,
   appointBody,
   checkInfoQuery,
   checkPaymentBody,
@@ -146,6 +147,22 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.status(201).json(await req.store.createCollege(body, req.actor));
   }));
 
+  router.patch('/billing/colleges/:id', superAdmin, wrap(async (req, res) => {
+    const collegeId = id(req, res);
+    if (!collegeId) return undefined;
+    const body = parse(collegeEditBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.updateCollege(collegeId, body, req.actor));
+  }));
+
+  router.post('/billing/colleges/:id/remove', superAdmin, wrap(async (req, res) => {
+    const collegeId = id(req, res);
+    if (!collegeId) return undefined;
+    const body = parse(reasonBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.removeCollege(collegeId, body, req.actor));
+  }));
+
   router.post('/billing/college-requests/:id/approve', superAdmin, wrap(async (req, res) => {
     const uid = id(req, res);
     if (!uid) return undefined;
@@ -229,6 +246,20 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     const body = parse(emailBody, req.body, res);
     if (!body) return undefined;
     return res.status(201).json(await req.store.invite(req.user.collegeId, body.email, req.actor));
+  }));
+
+  router.post('/college/invites/:email/resend', collegeAdmin, wrap(async (req, res) => {
+    const body = parse(emailBody, { email: req.params.email }, res);
+    if (!body) return undefined;
+    return res.json(await req.store.resendInvite(req.user.collegeId, body.email, req.actor));
+  }));
+
+  router.get('/college/classes', collegeAdmin, wrap(async (req, res) => {
+    res.json(await req.store.classes(req.user.collegeId));
+  }));
+
+  router.get('/college/activity', collegeAdmin, wrap(async (req, res) => {
+    res.json(await req.store.activity(req.user.collegeId));
   }));
 
   router.delete('/college/invites/:email', collegeAdmin, wrap(async (req, res) => {

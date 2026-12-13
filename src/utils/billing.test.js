@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAY_MS,
+  PAYMENT_METHODS,
+  paymentAppsOf,
   emailMatchesDomain,
   isCovered,
   limitLevel,
@@ -116,3 +118,12 @@ test('what a price is for', () => {
   assert.deepEqual([30, 365, 14].map(planLength), ['month', 'year', '14 days']);
 });
 
+
+test('payment apps come from Payment settings, else the default list (PEER-36)', () => {
+  assert.deepEqual(paymentAppsOf(null), PAYMENT_METHODS);
+  assert.deepEqual(paymentAppsOf({ paymentApps: [] }), PAYMENT_METHODS);
+  assert.deepEqual(paymentAppsOf({ paymentApps: [' ePay ', '', 'ePay', 'mBoB'] }), ['ePay', 'mBoB']);
+  // A copy, so a caller can't change the default list.
+  paymentAppsOf(null).push('x');
+  assert.equal(PAYMENT_METHODS.includes('x'), false);
+});

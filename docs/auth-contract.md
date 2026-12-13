@@ -131,6 +131,18 @@ Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "colleg
 - When a lecturer stops being a lecturer, or moves to another college, their seat at the old college (`colleges/{id}/seats/{uid}`) is deleted, so it is free again (PEER-35).
 - Every change is recorded in the Firestore `auditLog`: who, whom, the old role and college, the new role and college, and when.
 
+### Institutions and the college admin's screens (PEER-36)
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `PATCH /api/billing/colleges/:id` | superAdmin | `{ name, type, emailDomain, reason? }` | Changes the institution. A new domain must be free (`409 DOMAIN_TAKEN`); the old one is let go. The name also changes on its plan and open invitations |
+| `POST /api/billing/colleges/:id/remove` | superAdmin | `{ reason }` | Removes it. Refused with `409` while it has a running plan (`PLAN_RUNNING`), a payment waiting (`PAYMENT_PENDING`), lecturers (`LECTURERS_REMAIN`), classes (`CLASSES_REMAIN`) or workspaces (`WORKSPACES_REMAIN`). Its admins become students and are signed out; seats, invitations, the domain and the plan record go; payments and the audit log stay |
+| `GET /api/college/classes` | collegeAdmin | – | `{ classes: [{ id, name, lecturers, students, createdAt, modules }], students }` for their college |
+| `GET /api/college/activity` | collegeAdmin | – | `{ entries }`: the newest 200 audit entries whose `collegeIds` contain their college |
+| `POST /api/college/invites/:email/resend` | collegeAdmin | – | Emails an open invitation again. `503 EMAIL_OFF` without email set up, `502 EMAIL_FAILED` when sending fails |
+
+A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NOT_ACCEPTED`).
+
 ### Editing and deleting accounts (PEER-35)
 
 | Route | Who | Body |

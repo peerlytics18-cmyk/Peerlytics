@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getAiCheck, payAiCheck, runAiCheck } from '../api';
 import { paymentFormErrors } from '../admin/adminLogic';
-import { PAYMENT_METHODS, formatNu, makeReference } from '../utils/billing';
+import { formatNu, makeReference, paymentAppsOf } from '../utils/billing';
 import ReportCard from './ReportCard';
 
 export const AI_OFF_TITLE = 'AI checking is not available right now';
@@ -180,7 +180,7 @@ export default function AiCheckModal({ groupId, file, status, darkMode, saveFirs
               {field('method', 'Payment app', (
                 <select className={input} value={form.method} onChange={set('method')}>
                   <option value="">Choose the app you paid with</option>
-                  {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+                  {paymentAppsOf({ paymentApps: info.paymentApps }).map((m) => <option key={m}>{m}</option>)}
                 </select>
               ))}
               {field('paidOn', 'Date paid', <input className={input} type="date" max={today()} value={form.paidOn} onChange={set('paidOn')} />)}

@@ -15,6 +15,18 @@ import {
   reasonError,
   reportStats,
   settingsFormErrors,
+  accountNumberChanged,
+  paymentAppsError,
+  paymentCheck,
+  planTotals,
+  planHeadline,
+  superHome,
+  auditChoices,
+  auditCsvRows,
+  auditRows,
+  dayRange,
+  userCsvRows,
+  waitingFor,
   subscriptionRows,
   userRows,
 } from './adminLogic.js';
@@ -67,8 +79,8 @@ test('plan, settings, college and reason forms', () => {
   assert.deepEqual(Object.keys(planFormErrors({ name: '', price: '-1', days: '0', seats: '1.5', students: '0', aiPerMonth: '' })).sort(), ['aiPerMonth', 'days', 'name', 'price', 'seats', 'students']);
   assert.deepEqual(planPayload({ name: ' X ', price: '1', days: '2', seats: '3', students: '5', aiPerMonth: '4' }), { name: 'X', price: 1, days: 2, seats: 3, students: 5, aiPerMonth: 4, hidden: false });
   const settings = { accountName: 'Peerlytics', accountNumber: '200 123 456', bank: 'BoB', verificationMessage: 'Within a day', graceDays: '7', checkPrice: '100', refundPolicy: 'Seven days.' };
-  assert.deepEqual(settingsFormErrors(settings), {});
-  assert.ok(settingsFormErrors({ ...settings, graceDays: '31' }).graceDays);
+  assert.deepEqual(settingsFormErrors(settings, settings), {});
+  assert.ok(settingsFormErrors({ ...settings, graceDays: '31' }, settings).graceDays);
   assert.ok(settingsFormErrors({ ...settings, checkPrice: '0' }).checkPrice);
   assert.ok(settingsFormErrors({ ...settings, accountNumber: 'abc' }).accountNumber);
   assert.deepEqual(collegeFormErrors({ name: 'CST', emailDomain: 'cst.edu.bt' }), {});
@@ -160,4 +172,130 @@ test('deleting an account needs a reason and the email typed back (PEER-35)', ()
     confirm: 'Type their email address exactly.',
   });
   assert.ok(deleteAccountErrors({ reason: 'Left', confirm: '', email: '' }).confirm);
+});
+
+test('payment settings: a new account number is typed twice; the app list is checked (PEER-36)', () => {
+  const saved = { accountName: 'Peerlytics', accountNumber: '200 123 456', bank: 'BoB', verificationMessage: 'Within a day', graceDays: '7', checkPrice: '100', refundPolicy: 'Within 7 days.' };
+  // The same account written differently is not a change, so no second copy is needed.
+  assert.equal(accountNumberChanged({ accountNumber: '200-123-456' }, saved), false);
+  assert.deepEqual(settingsFormErrors({ ...saved, accountNumber: '200123456' }, saved), {});
+  // A different account needs the second copy, and it must match.
+  const changed = { ...saved, accountNumber: '200123457' };
+  assert.equal(settingsFormErrors(changed, saved).accountNumberConfirm, 'Type the same account number again.');
+  assert.equal(settingsFormErrors({ ...changed, accountNumberConfirm: '200 123 456' }, saved).accountNumberConfirm, 'Type the same account number again.');
+  assert.deepEqual(settingsFormErrors({ ...changed, accountNumberConfirm: '200-123-457' }, saved), {});
+  // Nothing saved yet: the first account number is typed twice too.
+  assert.ok(settingsFormErrors(saved, null).accountNumberConfirm);
+
+  assert.equal(paymentAppsError([]), 'Keep at least one app.');
+  assert.equal(paymentAppsError(['mBoB', ' ']), 'Each app needs a name.');
+  assert.equal(paymentAppsError(['mBoB', 'MBOB']), 'Each app can be listed once.');
+  assert.equal(paymentAppsError(['x'.repeat(61)]), 'Keep each name to 60 characters.');
+  assert.equal(paymentAppsError(Array.from({ length: 16 }, (_, i) => `App ${i}`)), 'Use at most 15 apps.');
+  assert.equal(paymentAppsError(['mBoB', 'ePay']), '');
+  assert.equal(settingsFormErrors({ ...saved, paymentApps: [] }, saved).paymentApps, 'Keep at least one app.');
+});
+
+test('verify payments: how long a payment waited, and whether the amount is the plan price (PEER-36)', () => {
+  const now = Date.UTC(2026, 10, 15, 12);
+  assert.equal(waitingFor(now - 20_000, now), 'just now');
+  assert.equal(waitingFor(now - 25 * 60_000, now), '25 min');
+  assert.equal(waitingFor(now - 3 * 3_600_000, now), '3 h');
+  assert.equal(waitingFor(now - 26 * 3_600_000, now), '1 day');
+  assert.equal(waitingFor(now - 5 * 86_400_000, now), '5 days');
+  assert.equal(waitingFor(null, now), '');
+  assert.deepEqual(paymentCheck({ amount: 25000, plan: { price: 25000 } }), { amount: 25000, expected: 25000, amountMatches: true });
+  assert.equal(paymentCheck({ amount: 100, plan: { price: 150 } }).amountMatches, false);
+  assert.deepEqual(paymentCheck({ amount: 100 }), { amount: 100, expected: null, amountMatches: false });
+});
+
+test('reports: plans with approved money, largest first (PEER-36)', () => {
+  const rows = [
+    { id: 'a', name: 'School', count: 1, total: 5000 },
+    { id: 'b', name: 'College', count: 2, total: 50000 },
+    { id: 'c', name: 'Unused', count: 0, total: 0 },
+    { id: 'single-check', name: 'One AI check', count: 3, total: 300 },
+  ];
+  assert.deepEqual(planTotals(rows).map((r) => r.id), ['b', 'a', 'single-check']);
+  assert.deepEqual(planTotals([]), []);
+});
+
+test('users: filter by role, institution and status, and the CSV rows (PEER-36)', () => {
+  const users = [
+    { id: 'a', name: 'Ann', email: 'a@x', role: 'lecturer', collegeId: 'cst' },
+    { id: 'b', name: 'Bo', email: 'b@x', role: 'student', suspended: true },
+    { id: 'c', name: 'Cy', email: 'c@x' },
+  ];
+  const colleges = [{ id: 'cst', name: 'CST' }];
+  const ids = (f) => userRows(users, colleges, '', f).map((u) => u.uid);
+  assert.deepEqual(ids({}), ['a', 'b', 'c']);
+  assert.deepEqual(ids({ role: 'lecturer' }), ['a']);
+  assert.deepEqual(ids({ role: 'none' }), ['c']);
+  assert.deepEqual(ids({ collegeId: 'cst' }), ['a']);
+  assert.deepEqual(ids({ collegeId: 'none' }), ['b', 'c']);
+  assert.deepEqual(ids({ status: 'suspended' }), ['b']);
+  assert.deepEqual(ids({ status: 'active', role: 'student' }), []);
+  assert.deepEqual(userCsvRows(userRows(users, colleges)), [
+    { name: 'Ann', email: 'a@x', role: 'Lecturer', college: 'CST', status: 'Active' },
+    { name: 'Bo', email: 'b@x', role: 'Student', college: '', status: 'Suspended' },
+    { name: 'Cy', email: 'c@x', role: 'Not chosen', college: '', status: 'Active' },
+  ]);
+});
+
+test('audit log: choices, filters, day range and CSV rows (PEER-36)', () => {
+  const at = (iso) => ({ toMillis: () => Date.parse(iso) });
+  const entries = [
+    { id: '1', action: 'Payment approved', actorName: 'Sa', target: 'CST · JN1', reason: 'Matched', at: at('2026-11-02T10:30:00Z') },
+    { id: '2', action: 'Role changed', actorName: 'Sa', target: 'Ann', reason: 'Hired', at: at('2026-11-01T08:00:00Z') },
+    { id: '3', action: 'Payment approved', actorUid: 'u9', target: 'GCIT · JN2', at: at('2026-10-30T00:00:00Z') },
+  ];
+  assert.deepEqual(auditChoices(entries), { actions: ['Payment approved', 'Role changed'], people: ['Sa', 'u9'] });
+  assert.deepEqual(auditRows(entries, { action: 'Payment approved' }).map((e) => e.id), ['1', '3']);
+  assert.deepEqual(auditRows(entries, { person: 'u9' }).map((e) => e.id), ['3']);
+  assert.deepEqual(auditRows(entries, { search: 'hired' }).map((e) => e.id), ['2']);
+  assert.deepEqual(dayRange('2026-11-01', '2026-11-01'), { start: Date.parse('2026-11-01T00:00:00Z'), end: Date.parse('2026-11-02T00:00:00Z'), error: '' });
+  assert.deepEqual(dayRange('', ''), { start: null, end: null, error: '' });
+  assert.equal(dayRange('2026-11-05', '2026-11-01').error, 'The start date is after the end date.');
+  assert.deepEqual(auditCsvRows([entries[0], entries[2]]), [
+    { at: '2026-11-02 10:30', action: 'Payment approved', target: 'CST · JN1', actor: 'Sa', reason: 'Matched' },
+    { at: '2026-10-30 00:00', action: 'Payment approved', target: 'GCIT · JN2', actor: 'u9', reason: '' },
+  ]);
+});
+
+test('college home: the plan banner says how long is left and what to do (PEER-36)', () => {
+  assert.deepEqual(planHeadline({ status: 'active', daysLeft: 120 }, 'College 20'), { tone: 'ok', title: 'College 20: 120 days left', text: 'Your lecturers can use Peerlytics with their seats.', action: 'See plan' });
+  assert.equal(planHeadline({ status: 'ending', daysLeft: 1 }).title, '1 day left');
+  assert.equal(planHeadline({ status: 'ending', daysLeft: 5 }).tone, 'warn');
+  assert.equal(planHeadline({ status: 'grace', daysLeft: -2 }).action, 'Renew');
+  assert.equal(planHeadline({ status: 'expired' }).tone, 'bad');
+  assert.equal(planHeadline({ status: 'none' }).title, 'No plan yet');
+  assert.equal(planHeadline(null).action, 'Choose a plan');
+});
+
+test('super admin home: waiting work oldest first, plans ending soon or in grace, the to-do list (PEER-36)', () => {
+  const now = Date.UTC(2026, 10, 15, 12);
+  const ts = (ms) => ({ toMillis: () => ms });
+  const day = 86_400_000;
+  const out = superHome({
+    pending: [{ id: 'p2', submittedAt: ts(now - 2 * 3_600_000) }, { id: 'p1', submittedAt: ts(now - 3 * day) }],
+    requests: [{ id: 'r1', createdAt: ts(now - 30 * 60_000) }],
+    subs: [
+      { id: 'a', status: 'active', endsAt: ts(now + 100 * day) },
+      { id: 'b', status: 'active', endsAt: ts(now + 10 * day) },
+      { id: 'c', status: 'active', endsAt: ts(now - day) },
+      { id: 'd', status: 'revoked', endsAt: ts(now + day) },
+    ],
+    graceDays: 7,
+    now,
+  });
+  assert.deepEqual(out.payments.map((p) => p.id), ['p1', 'p2']);
+  assert.deepEqual(out.plans.map((s) => [s.id, s.state.status]), [['c', 'grace'], ['b', 'active']]);
+  assert.deepEqual(out.todo.map((t) => [t.title, t.go]), [
+    ['2 payments to check', 'sa-queue'],
+    ['1 institution request', 'sa-colleges'],
+    ['1 plan in grace', 'sa-subs'],
+    ['1 plan ends within 14 days', 'sa-subs'],
+  ]);
+  assert.equal(out.todo[0].text, 'The oldest has waited 3 days.');
+  assert.deepEqual(superHome({}).todo, []);
 });

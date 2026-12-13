@@ -87,12 +87,12 @@ No client reads these directly. Everything goes through `/api`.
 | `collegeDomains/{domain}` | Used | which college an email domain belongs to | backend |
 | `colleges/{id}/seats/{uid}` | Used | lecturer seats, given in a transaction | super admin, that college's admin |
 | `collegeRequests/{uid}` | Used | someone asking to register their institution: `type`, `name`, `emailDomain`, `position`, `lecturers`, `students`, `note`, `status` (`pending`, `approved`, `rejected`), `reason`. One per person; approving it makes the institution and its admin | that person, super admin |
-| `lecturerInvites/{email}` | Used | `collegeId`, `collegeName`, `invitedBy`, `emailed`. One open invitation per address; deleted when accepted | super admin, that college's admin |
-| `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId` | see `firestore.rules` |
+| `lecturerInvites/{email}` | Used | `collegeId`, `collegeName`, `invitedBy`, `emailed`, `emailedAt` (last sent; the college admin can send it again, PEER-36). One open invitation per address; deleted when accepted | super admin, that college's admin |
+| `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId`. `paymentSettings/current` also has `paymentApps` (the apps payers may choose; a payment naming another is refused) and `updatedBy`, `updatedByName`, `updatedAt` (PEER-36) | see `firestore.rules` |
 | `usage/{collegeId}/months/{yyyy-mm}` | Used | AI checks taken (`checks`, `byLecturer`), and work handed in with and without a check (`checked`, `unchecked`). Checks are taken in a transaction before a paid service is called | super admin, that college's admin |
 | `usage/{collegeId}/periods/{start}-{n}` | Used | AI checks taken in one month of the plan, counted from the day it started. This is what the limit is compared with | nobody (backend only) |
 | `usage/{collegeId}/years/{yyyy}` and its `students/{uid}` | Used | how many students the plan covered this calendar year. Each counts once, when they first join an assignment | nobody (backend only) |
-| `auditLog/{id}` | Used | `at`, `actorUid`, `actorName`, `action`, `target`, `reason`, `details`. **Write-once**, backend only | super admin |
+| `auditLog/{id}` | Used | `at`, `actorUid`, `actorName`, `action`, `target`, `reason`, `details`, `collegeIds` (the institutions it is about, PEER-36; older entries have none). **Write-once**, backend only | super admin; a college admin reads its own entries through `GET /api/college/activity` |
 
 ## From the old PostgreSQL tables
 
@@ -123,4 +123,5 @@ In `firestore.indexes.json`:
 | `assignments` | `courseId`, `deadline` | a module's assignments and the next one due |
 | `payments` | `status`, `reviewedAt`, `amount` | revenue per month |
 | `payments` | `status`, `amount` | the total waiting for checking |
+| `auditLog` | `collegeIds` (array-contains), `at` desc | a college admin's activity log (PEER-36) |
 | `submissions`, `reports` | unchanged | existing screens |

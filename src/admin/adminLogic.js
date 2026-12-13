@@ -1,6 +1,8 @@
 // What the admin screens compute from Firestore data and forms. Pure, for node --test.
 import {
   MAX_GRACE_DAYS,
+  MAX_PAYMENT_APPS,
+  PAYMENT_APP_MAX,
   REFERENCE_PATTERN,
   limitLevel,
   monthKey,
@@ -27,6 +29,76 @@ export function paymentRows(payments = [], tab = 'pending', search = '') {
   );
   const at = (p) => toMillis(p.submittedAt) ?? 0;
   return rows.sort((a, b) => (tab === 'pending' ? at(a) - at(b) : at(b) - at(a)));
+}
+
+/** How long a payment has waited, in words: "just now", "25 min", "3 h", "2 days". */
+export function waitingFor(sentAt, now = Date.now()) {
+  const at = toMillis(sentAt);
+  if (at == null) return '';
+  const min = Math.max(0, Math.floor((now - at) / 60_000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? '1 day' : `${d} days`;
+}
+
+/** What the super admin compares with the bank statement (PEER-36). */
+export function paymentCheck(p) {
+  const expected = Number(p?.plan?.price);
+  return {
+    amount: Number(p?.amount) || 0,
+    expected: Number.isFinite(expected) ? expected : null,
+    amountMatches: Number.isFinite(expected) && Number(p?.amount) === expected,
+  };
+}
+
+/** Plans with approved money, largest first, for the per-plan chart (PEER-36). */
+export const planTotals = (rows = []) => rows.filter((r) => r.count > 0 || r.total > 0).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+
+/** The banner at the top of the college admin's home: how long the plan has left (PEER-36). */
+export function planHeadline(state, planName = '') {
+  const days = state?.daysLeft;
+  const named = planName ? `${planName}: ` : '';
+  switch (state?.status) {
+    case 'active':
+      return { tone: 'ok', title: `${named}${days} days left`, text: 'Your lecturers can use Peerlytics with their seats.', action: 'See plan' };
+    case 'ending':
+      return { tone: 'warn', title: `${named}${days === 1 ? '1 day' : `${days} days`} left`, text: 'Renew now so lecturers keep their seats without a break.', action: 'Renew' };
+    case 'grace':
+      return { tone: 'warn', title: 'Your plan has ended: grace period', text: 'Seats still work for a few days. Renew to keep them.', action: 'Renew' };
+    case 'expired':
+      return { tone: 'bad', title: 'Your plan has ended', text: 'Lecturers can no longer use their seats. Choose a plan to start again.', action: 'Choose a plan' };
+    case 'revoked':
+      return { tone: 'bad', title: 'Your plan was stopped', text: 'Contact Peerlytics support, or choose a new plan.', action: 'Choose a plan' };
+    default:
+      return { tone: 'info', title: 'No plan yet', text: 'Choose a plan to give your lecturers seats and AI checks.', action: 'Choose a plan' };
+  }
+}
+
+/**
+ * What the super admin's home shows (PEER-36): payments and requests waiting (oldest first), plans
+ * ending within 14 days or in grace, and the list of things to do, each with the screen it opens.
+ */
+export const SOON_DAYS = 14;
+export function superHome({ pending = [], requests = [], subs = [], graceDays = 0, now = Date.now() }) {
+  const at = (x) => toMillis(x.submittedAt ?? x.createdAt ?? x.requestedAt) ?? now;
+  const oldestFirst = (list) => [...list].sort((a, b) => at(a) - at(b));
+  const payments = oldestFirst(pending);
+  const reqs = oldestFirst(requests);
+  const plans = subs
+    .map((s) => ({ ...s, state: subscriptionState(s, { graceDays, now }) }))
+    .filter((s) => s.state.status === 'grace' || ((s.state.status === 'active' || s.state.status === 'ending') && s.state.daysLeft <= SOON_DAYS))
+    .sort((a, b) => a.state.daysLeft - b.state.daysLeft);
+  const todo = [];
+  if (payments.length) todo.push({ tone: 'warn', title: `${payments.length} payment${payments.length === 1 ? '' : 's'} to check`, text: `The oldest has waited ${waitingFor(at(payments[0]), now)}.`, go: 'sa-queue', action: 'Check payments' });
+  if (reqs.length) todo.push({ tone: 'warn', title: `${reqs.length} institution request${reqs.length === 1 ? '' : 's'}`, text: `The oldest has waited ${waitingFor(at(reqs[0]), now)}.`, go: 'sa-colleges', action: 'Review' });
+  const grace = plans.filter((s) => s.state.status === 'grace').length;
+  if (grace) todo.push({ tone: 'bad', title: `${grace} plan${grace === 1 ? '' : 's'} in grace`, text: 'Their seats stop when the grace days run out.', go: 'sa-subs', action: 'Open subscriptions' });
+  const soon = plans.length - grace;
+  if (soon) todo.push({ tone: 'info', title: `${soon} ${soon === 1 ? 'plan ends' : 'plans end'} within ${SOON_DAYS} days`, text: 'They may send a renewal payment soon.', go: 'sa-subs', action: 'Open subscriptions' });
+  return { payments, requests: reqs, plans, todo };
 }
 
 // ── subscriptions ────────────────────────────────────────────────────────────────────────
@@ -129,7 +201,28 @@ export const planPayload = (f) => ({
   hidden: Boolean(f.hidden),
 });
 
-export function settingsFormErrors(f) {
+/** Only the digits of an account number: "200 123-456" and "200123456" are the same account. */
+export const accountDigits = (value) => String(value || '').replace(/\D/g, '');
+
+/** True when the form's account number is a different account from the saved one (or none is saved). */
+export const accountNumberChanged = (form, saved) => accountDigits(form.accountNumber) !== accountDigits(saved?.accountNumber);
+
+/** Errors for the list of payment apps, or '' when it can be saved. */
+export function paymentAppsError(list = []) {
+  const apps = list.map((a) => String(a || '').trim());
+  if (apps.length === 0) return 'Keep at least one app.';
+  if (apps.length > MAX_PAYMENT_APPS) return `Use at most ${MAX_PAYMENT_APPS} apps.`;
+  if (apps.some((a) => a.length < 2)) return 'Each app needs a name.';
+  if (apps.some((a) => a.length > PAYMENT_APP_MAX)) return `Keep each name to ${PAYMENT_APP_MAX} characters.`;
+  if (new Set(apps.map((a) => a.toLowerCase())).size !== apps.length) return 'Each app can be listed once.';
+  return '';
+}
+
+/**
+ * Errors for Payment settings. `saved` is what is stored now: a changed account number must be
+ * typed twice, because a typo sends real money to the wrong account (PEER-36).
+ */
+export function settingsFormErrors(f, saved = null) {
   const e = {};
   if (String(f.accountName || '').trim().length < 2) e.accountName = 'Enter the account name.';
   if (!/^[0-9 -]{6,30}$/.test(String(f.accountNumber || '').trim())) e.accountNumber = 'Use digits, spaces or hyphens.';
@@ -138,6 +231,13 @@ export function settingsFormErrors(f) {
   if (!wholeNumber(f.graceDays, 0, MAX_GRACE_DAYS)) e.graceDays = `Use 0 to ${MAX_GRACE_DAYS} days.`;
   if (!wholeNumber(f.checkPrice, 1, 100_000)) e.checkPrice = 'Use a whole number of ngultrum, 1 or more.';
   if (String(f.refundPolicy || '').trim().length < 3) e.refundPolicy = 'Enter the refund policy.';
+  if (!e.accountNumber && accountNumberChanged(f, saved) && accountDigits(f.accountNumberConfirm) !== accountDigits(f.accountNumber)) {
+    e.accountNumberConfirm = 'Type the same account number again.';
+  }
+  if (f.paymentApps) {
+    const appsErr = paymentAppsError(f.paymentApps);
+    if (appsErr) e.paymentApps = appsErr;
+  }
   return e;
 }
 
@@ -225,7 +325,12 @@ export function needsAttention({ state, withoutSeat = [], pendingPayment = null,
 }
 
 /** Who a user is on the Users screen: name and college name. */
-export function userRows(users = [], colleges = [], search = '') {
+/**
+ * Users for the super admin's table. `filters` (PEER-36): role ('all', a role, or 'none' for not
+ * chosen yet), collegeId ('all', an id, or 'none') and status ('all', 'active', 'suspended').
+ */
+export function userRows(users = [], colleges = [], search = '', filters = {}) {
+  const { role = 'all', collegeId = 'all', status = 'all' } = filters;
   const names = new Map(colleges.map((c) => [c.id, c.name]));
   const q = search.trim().toLowerCase();
   return users
@@ -239,5 +344,82 @@ export function userRows(users = [], colleges = [], search = '') {
       suspended: Boolean(u.suspended),
     }))
     .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+    .filter((u) => role === 'all' || (role === 'none' ? !u.role : u.role === role))
+    .filter((u) => collegeId === 'all' || (collegeId === 'none' ? !u.collegeId : u.collegeId === collegeId))
+    .filter((u) => status === 'all' || (status === 'suspended') === u.suspended)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+export const USER_ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
+
+export const USER_CSV_COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'email', label: 'Email' },
+  { key: 'role', label: 'Role' },
+  { key: 'college', label: 'Institution' },
+  { key: 'status', label: 'Status' },
+];
+
+export const userCsvRows = (rows = []) =>
+  rows.map((u) => ({
+    name: u.name,
+    email: u.email,
+    role: u.role ? USER_ROLE_LABEL[u.role] || u.role : 'Not chosen',
+    college: u.college === '—' ? '' : u.college,
+    status: u.suspended ? 'Suspended' : 'Active',
+  }));
+
+// ── audit log (PEER-36) ──────────────────────────────────────────────────────────────────
+
+/** The distinct actions and people in the loaded entries, sorted, for the filter menus. */
+export function auditChoices(entries = []) {
+  const actions = new Set();
+  const people = new Set();
+  for (const e of entries) {
+    if (e.action) actions.add(e.action);
+    people.add(e.actorName || e.actorUid || 'system');
+  }
+  const sort = (set) => [...set].sort((a, b) => a.localeCompare(b));
+  return { actions: sort(actions), people: sort(people) };
+}
+
+/** Entries matching the search, action and person filters (the date range is applied by the query). */
+export function auditRows(entries = [], { search = '', action = 'all', person = 'all' } = {}) {
+  const q = search.trim().toLowerCase();
+  return entries.filter(
+    (e) =>
+      (action === 'all' || e.action === action) &&
+      (person === 'all' || (e.actorName || e.actorUid || 'system') === person) &&
+      (!q || [e.action, e.actorName, e.target, e.reason].some((v) => String(v || '').toLowerCase().includes(q)))
+  );
+}
+
+/** Start and end (exclusive) in ms for "YYYY-MM-DD" day inputs, in UTC; null when empty or invalid. */
+export function dayRange(from, to) {
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? Date.parse(`${v}T00:00:00Z`) : null);
+  const start = day(from);
+  const endDay = day(to);
+  const end = endDay == null ? null : endDay + 86_400_000;
+  if (start != null && end != null && start >= end) return { start: null, end: null, error: 'The start date is after the end date.' };
+  return { start, end, error: '' };
+}
+
+export const AUDIT_CSV_COLUMNS = [
+  { key: 'at', label: 'When (UTC)' },
+  { key: 'action', label: 'Action' },
+  { key: 'target', label: 'About' },
+  { key: 'actor', label: 'By' },
+  { key: 'reason', label: 'Reason' },
+];
+
+export const auditCsvRows = (entries = []) =>
+  entries.map((e) => {
+    const at = toMillis(e.at);
+    return {
+      at: at == null ? '' : new Date(at).toISOString().replace('T', ' ').slice(0, 16),
+      action: e.action || '',
+      target: e.target || '',
+      actor: e.actorName || e.actorUid || 'system',
+      reason: e.reason || '',
+    };
+  });

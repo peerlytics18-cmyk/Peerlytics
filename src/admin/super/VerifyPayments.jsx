@@ -1,11 +1,33 @@
 // Super admin: check each payment against the bank statement, then approve (with a preview of
-// the new period) or reject (with a required reason). Oldest pending first.
+// the new period) or reject (with a required reason). Oldest pending first. PEER-36: a check panel
+// puts what to look for in the statement side by side (journal number and reference to copy, the
+// amount against the plan price, the app and the day), and each row says how long it has waited.
 import React, { useMemo, useState } from 'react';
 import { billingApi } from '../../api';
 import { subscribePayments, subscribeSubscriptions } from '../../firebase/firestoreService';
 import { REJECT_REASONS, formatNu, nextPeriod, toMillis } from '../../utils/billing.js';
-import { PAYMENT_TABS, paymentCounts, paymentRows, reasonError } from '../adminLogic';
-import { Banner, Button, Card, Chips, Empty, ErrorNote, Field, Loading, Modal, Page, Tabs, formatDate, formatDateTime, useAction, useLive } from '../ui';
+import { PAYMENT_TABS, paymentCheck, paymentCounts, paymentRows, reasonError, waitingFor } from '../adminLogic';
+import Icon from '../icons';
+import { Banner, Button, Card, Chips, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, Tabs, formatDate, formatDateTime, useAction, useLive, useToast } from '../ui';
+
+/** A value to compare with the statement, with a Copy button. */
+function CopyValue({ label, value }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast(`${label} copied.`);
+    } catch {
+      toast(`Copy failed. Select the ${label.toLowerCase()} and copy it.`, 'bad');
+    }
+  };
+  return (
+    <span className="copyval">
+      <span className="mono">{value}</span>
+      <Button size="sm" variant="secondary" onClick={copy} aria-label={`Copy ${label.toLowerCase()} ${value}`}><Icon name="copy" size={14} /> Copy</Button>
+    </span>
+  );
+}
 
 const TAB_LABEL = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
 
@@ -43,9 +65,11 @@ export default function VerifyPayments() {
   };
 
   const preview = approving && !isCheck && nextPeriod({ current: subOf(approving.collegeId), days: approving.plan?.days || 0 });
+  const check = approving && paymentCheck(approving);
+  const now = Date.now();
 
   return (
-    <Page title="Verify payments" intro="Check each journal number against your mBoB statement, then approve or reject. Oldest first.">
+    <Page title="Verify payments" intro="Check each journal number against the bank statement, then approve or reject. Oldest first.">
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={payments.error} />
         <Card>
@@ -73,7 +97,7 @@ export default function VerifyPayments() {
                 <tbody>
                   {rows.map((p) => (
                     <tr key={p.id}>
-                      <td>{formatDateTime(toMillis(p.submittedAt))}</td>
+                      <td>{formatDateTime(toMillis(p.submittedAt))}{tab === 'pending' && <span className="s">waiting {waitingFor(p.submittedAt, now)}</span>}</td>
                       <td>{p.collegeName}<span className="s">{p.payerName || p.payerEmail}</span></td>
                       <td>{p.plan?.name}</td>
                       <td className="r num">{formatNu(p.amount)}</td>
@@ -93,7 +117,7 @@ export default function VerifyPayments() {
                         <div className="acts">
                           {p.status === 'pending' && (
                             <>
-                              <Button size="sm" onClick={() => setApproving(p)} disabled={busy}>Approve</Button>
+                              <Button size="sm" onClick={() => setApproving(p)} disabled={busy}>Check</Button>
                               <Button size="sm" variant="ghostDanger" onClick={() => { setRejecting(p); setReason(''); setReasonErr(''); }} disabled={busy}>Reject</Button>
                             </>
                           )}
@@ -110,20 +134,42 @@ export default function VerifyPayments() {
 
       {approving && (
         <Modal
-          title="Approve this payment?"
+          wide
+          title="Check this payment"
           onClose={() => setApproving(null)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setApproving(null)}>Cancel</Button>
+              <Button variant="secondary" onClick={() => setApproving(null)}>Close</Button>
+              <Button variant="ghostDanger" onClick={() => { setRejecting(approving); setApproving(null); setReason(''); setReasonErr(''); }} disabled={busy}>Reject…</Button>
               <Button onClick={approve} disabled={busy}>{isCheck ? 'Approve the AI check' : 'Approve and start plan'}</Button>
             </>
           }
         >
-          <div className="shot">
-            <span className="big num">{formatNu(approving.amount)}</span>
-            <span>Journal <span className="mono">{approving.journalNo}</span> · reference <span className="mono">{approving.reference}</span></span>
-            <span>{approving.method} · paid {approving.paidOn}</span>
-          </div>
+          <p className="hint" style={{ margin: 0 }}>Find this payment in the bank statement. Approve only when every line matches.</p>
+          <ul className="checklist" aria-label="Compare with the bank statement">
+            <li>
+              <span className="k">Journal number</span>
+              <CopyValue label="Journal number" value={approving.journalNo} />
+              <Pill tone="ok">First use</Pill>
+            </li>
+            <li>
+              <span className="k">Amount</span>
+              <span className="big num">{formatNu(check.amount)}</span>
+              {check.expected == null ? null : check.amountMatches ? (
+                <Pill tone="ok">Same as the {isCheck ? 'check' : 'plan'} price</Pill>
+              ) : (
+                <Pill tone="bad">Price is {formatNu(check.expected)}</Pill>
+              )}
+            </li>
+            <li>
+              <span className="k">Reference in the remarks</span>
+              <CopyValue label="Reference" value={approving.reference} />
+            </li>
+            <li><span className="k">Paid with</span><span>{approving.method}</span></li>
+            <li><span className="k">Paid on</span><span className="num">{approving.paidOn}</span><span className="hint">sent {formatDateTime(toMillis(approving.submittedAt))}, waiting {waitingFor(approving.submittedAt, now)}</span></li>
+            <li><span className="k">Payer</span><span>{approving.payerName || '—'}<span className="s">{approving.payerEmail}</span></span></li>
+          </ul>
+          <p className="hint" style={{ margin: 0 }}>Peerlytics already refuses a journal number that was sent before, so a number here has not been used for another payment.</p>
           {isCheck ? (
             <dl className="kv">
               <dt>Workspace</dt><dd>{approving.groupName}</dd>

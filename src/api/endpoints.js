@@ -3,6 +3,46 @@
 
 const seg = encodeURIComponent;
 
+// What the admin screens may call (src/api/index.js builds billingApi and collegeApi from these).
+// client.test.js checks that each name exists and that every call in src/admin is listed.
+export const BILLING_API_METHODS = [
+  'approvePayment',
+  'rejectPayment',
+  'grantSubscription',
+  'extendSubscription',
+  'revokeSubscription',
+  'createPlan',
+  'updatePlan',
+  'savePaymentSettings',
+  'addCollege',
+  'approveCollegeRequest',
+  'rejectCollegeRequest',
+  'appointCollegeAdmin',
+  'setUserSuspended',
+  'setUserRole',
+  'editCollege',
+  'removeCollege',
+  'editUser',
+  'deleteUser',
+];
+export const COLLEGE_API_METHODS = [
+  'getCollegeOverview',
+  'getCollegeLecturers',
+  'inviteLecturer',
+  'resendInvite',
+  'withdrawInvite',
+  'removeLecturer',
+  'editLecturer',
+  'deleteLecturer',
+  'assignSeat',
+  'removeSeat',
+  'getCollegeCourses',
+  'getCollegeClasses',
+  'getCollegeActivity',
+  'getCollegeUsage',
+  'submitPayment',
+];
+
 export function createApi(client) {
   return {
     /** Give a new, verified account its role. The server decides. Returns { role, collegeId, collegeName }. */
@@ -104,6 +144,11 @@ export function createApi(client) {
     setUserSuspended: (uid, { suspended, reason }) =>
       client.request(`/api/billing/users/${encodeURIComponent(uid)}/suspension`, { method: 'POST', body: { suspended, reason } }),
     /** Change someone's name (PEER-35). */
+    /** PEER-36: change an institution's name, type or domain; remove one that nothing depends on. */
+    editCollege: (collegeId, { name, type, emailDomain, reason }) =>
+      client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}`, { method: 'PATCH', body: { name, type, emailDomain, ...(reason ? { reason } : {}) } }),
+    removeCollege: (collegeId, { reason }) =>
+      client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason } }),
     editUser: (uid, { name }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
     /** Delete an account for good, with the reason for the audit log (PEER-35). */
     deleteUser: (uid, { reason }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
@@ -112,6 +157,10 @@ export function createApi(client) {
     getCollegeOverview: () => client.request('/api/college/overview'),
     getCollegeLecturers: () => client.request('/api/college/lecturers'),
     inviteLecturer: (email) => client.request('/api/college/invites', { method: 'POST', body: { email } }),
+    /** PEER-36: email an open invitation again; the classes and modules; this college's activity. */
+    resendInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}/resend`, { method: 'POST' }),
+    getCollegeClasses: () => client.request('/api/college/classes'),
+    getCollegeActivity: () => client.request('/api/college/activity'),
     withdrawInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
     removeLecturer: (uid) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     editLecturer: (uid, { name }) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),

@@ -207,6 +207,37 @@ export function Modal({ title, onClose, children, footer, wide = false }) {
   );
 }
 
+// ── leaving a screen with unsaved changes (PEER-36) ──
+// The shell asks before it switches screens; the browser asks before the tab closes or reloads.
+export const LeaveGuardContext = createContext({ current: null });
+
+/** While `dirty`, leaving the screen asks first. */
+export function useLeaveGuard(dirty, message = 'You have unsaved changes. Leave without saving?') {
+  const guard = useContext(LeaveGuardContext);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    guard.current = message;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = message; // older browsers show their own text
+      return message;
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      if (guard.current === message) guard.current = null;
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [dirty, message, guard]);
+}
+
+/** True when it is fine to leave: nothing unsaved, or the person agreed to lose it. */
+export function confirmLeave(guard, ask = (m) => window.confirm(m)) {
+  if (!guard.current) return true;
+  if (!ask(guard.current)) return false;
+  guard.current = null;
+  return true;
+}
+
 const ToastContext = createContext(() => {});
 
 export function ToastProvider({ children }) {
