@@ -41,11 +41,12 @@ export function createApi(client) {
       client.request(`/api/assignments/${seg(assignmentId)}/students/${seg(uid)}`, { method: 'PUT', body: { groupId } }),
 
     /**
-     * Student: hand in one file or folder of the group's workspace. The server reads the saved text,
-     * so save before calling. tabs is the document's tab list. Returns { report }.
+     * Student: hand in one file or folder of the group's workspace. The server reads the live
+     * documents (or the saved text of files that never used live editing), so save before
+     * calling. Returns { report }; report.documentContent is what was handed in.
      */
-    submitWork: (groupId, { type, id, tabs = null }) =>
-      client.request(`/api/groups/${seg(groupId)}/submission`, { method: 'POST', body: { type, id, ...(tabs ? { tabs } : {}) } }),
+    submitWork: (groupId, { type, id }) =>
+      client.request(`/api/groups/${seg(groupId)}/submission`, { method: 'POST', body: { type, id } }),
     /** Student: the paid AI check of one document: price, bank details, status and report. */
     getAiCheck: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/ai-check?fileId=${encodeURIComponent(fileId)}`),
     payAiCheck: (groupId, fileId, body) => client.request(`/api/groups/${seg(groupId)}/ai-check/payment`, { method: 'POST', body: { ...body, fileId } }),

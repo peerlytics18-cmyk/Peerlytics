@@ -6,6 +6,7 @@
 // collab/'s packages are not installed, live editing stays off with one log line and the API
 // starts as usual: the website then keeps the old Firestore sync.
 import { getAdmin } from '../auth/firebaseAdmin.js';
+import { useLiveServer } from './liveSource.js';
 
 const loadCollab = () =>
   Promise.all([
@@ -39,6 +40,8 @@ export async function attachCollab(httpServer, { env = process.env, getClients =
     debounce: Number(env.COLLAB_DEBOUNCE_MS) || 2000,
   });
   collab.attach(httpServer, { path: '/collab' });
+  // Handing in reads and freezes the live documents through it (liveSource.js).
+  useLiveServer(collab);
   log.log('✓ Live editing at /collab');
   return collab;
 }

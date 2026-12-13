@@ -48,12 +48,14 @@ async function findItem(groupRef, { type, id }) {
 }
 
 /** @param {FirebaseFirestore.Firestore} db */
-export function createSubmissionStore(db, { now = Date.now, analyze = analyzeSubmission, log = console.warn } = {}) {
+/** `source`: the live documents (collab/liveSource.js); by default this process's collab server or collabDocs. */
+export function createSubmissionStore(db, { now = Date.now, analyze = analyzeSubmission, log = console.warn, source } = {}) {
   const groupOf = (id) => db.collection('groups').doc(id);
 
   return {
     /** @returns {Promise<{ report: object }>} */
-    async submit(user, groupId, { type, id, tabs }) {
+    // The text and its sections come from the live documents (write.js); none of it from the browser.
+    async submit(user, groupId, { type, id }) {
       const groupRef = groupOf(groupId);
       const startedAtMs = now();
       const claim = { status: 'running', startedAtMs, by: user.uid, byName: user.name, itemId: id };
@@ -72,7 +74,7 @@ export function createSubmissionStore(db, { now = Date.now, analyze = analyzeSub
 
       try {
         const item = await findItem(groupRef, { type, id });
-        const result = await submitItem({ db, groupId, group, item, by: user, tabs, analyze, log, nowMs: startedAtMs });
+        const result = await submitItem({ db, source, groupId, group, item, by: user, analyze, log, nowMs: startedAtMs });
         if (result.skipped) fail(400, 'NOTHING_TO_SUBMIT');
         await db.runTransaction(async (tx) => {
           const g = (await tx.get(groupRef)).data();
@@ -104,14 +106,14 @@ export function createSubmissionStore(db, { now = Date.now, analyze = analyzeSub
       const group = snap.exists ? snap.data() : null;
       if (!group || !(group.memberIds || []).includes(user.uid)) fail(404, 'GROUP_NOT_FOUND');
       const item = await findItem(groupRef, { type: 'file', id });
-      const content = await readItem(db, groupRef, item);
+      const content = await readItem(db, groupRef, item, { source, log });
       if (!content.written) fail(400, 'NOTHING_TO_SUBMIT');
       if (!(await claimPaidCheck({ db, groupId, fileId: id, now: nowMs }))) fail(409, 'NO_PAID_CHECK');
 
       let used = false;
       try {
         const { report } = await analyze(
-          { text: content.text, html: content.html, userId: user.uid, fileId: id, groupId, fileName: item.name, studentName: user.name, versions: content.versions, pasteEvents: content.pasteEvents },
+          { text: content.text, html: content.html, userId: user.uid, fileId: id, groupId, fileName: item.name, studentName: user.name, versions: content.versions, pasteEvents: content.pasteEvents, tabs: content.tabs },
           { useAi: true }
         );
         if (!fullyChecked(report)) fail(503, 'ANALYSIS_UNAVAILABLE');

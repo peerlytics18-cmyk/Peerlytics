@@ -801,10 +801,10 @@ export default function WorkspacePanel({
       const { report } = await submitWork(groupId, {
         type: submitType,
         id: isFolder ? folder.id : openFile.id,
-        tabs: !isFolder && isOpenDocument ? editorRef.current?.getTabs?.() ?? null : null,
       });
       setSubmissionReport(report);
-      setSubmittedHtml(isFolder ? report.documentContent?.html || '' : html);
+      // What the server handed in, which may be newer than this browser's copy.
+      setSubmittedHtml(report.documentContent?.html ?? (isFolder ? '' : html));
       if (!isFolder || (folder.files || []).some((f) => f.id === openFile.id)) setOpenFile((cur) => ({ ...cur, submitted: true }));
       setShowSubmitModal(false);
       setShowReportModal(true);

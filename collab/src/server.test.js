@@ -463,3 +463,75 @@ test('live editing runs inside another HTTP server at /collab, next to its own r
   });
   assert.notEqual(stray.readyState, WebSocket.OPEN);
 });
+
+// ---- Handing in (PEER-34): the API freezes a file while it reads and submits it.
+
+test('a frozen file takes no edits, also from people who join while it is frozen', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: null } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(a.document, 'Before');
+  await until(() => texts(b.document).length === 1);
+
+  const hold = server.freezeFile('g1', 'f1');
+  addParagraph(a.document, 'A during the freeze');
+  const late = connect(server, 'tok-b', { name: SECTION('s1') });
+  await late.ready;
+  addParagraph(late.document, 'Joined during the freeze');
+  await pause();
+  assert.deepEqual(texts(b.document), ['Before']);
+  // What the API reads is the text everyone saw, straight from memory.
+  const read = new Y.Doc();
+  Y.applyUpdate(read, await server.readDocument(SECTION('s1')));
+  assert.deepEqual(texts(read), ['Before']);
+  hold.seal();
+});
+
+test('a refused hand-in gives access back, and edits made meanwhile still arrive', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: 'stu-a' } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+
+  const hold = server.freezeFile('g1', 'f1');
+  addParagraph(a.document, 'Typed while frozen');
+  await pause();
+  assert.deepEqual(texts(b.document), []);
+  hold.thaw();
+  // A's refused edit comes through after the thaw, and A's next edit isn't stuck behind it.
+  await until(() => texts(b.document).length === 1);
+  addParagraph(a.document, 'After');
+  await until(() => texts(b.document).length === 2);
+  // B still isn't the owner: the thaw gives back each person's own access, not more.
+  addParagraph(b.document, 'B tries');
+  await pause();
+  assert.deepEqual(texts(a.document), ['Typed while frozen', 'After']);
+});
+
+test('a sealed file stays read-only, even if the section is handed over later', async () => {
+  const w = makeWorld({ sections: { s1: { ownerId: 'stu-a' } } });
+  const server = await start(w);
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  server.freezeFile('g1', 'f1').seal();
+  for (const onData of w.watchers.get('s1')) onData({ ownerId: 'stu-b' });
+  addParagraph(a.document, 'A');
+  addParagraph(b.document, 'B');
+  await pause();
+  assert.deepEqual(texts(a.document), ['A']);
+  assert.deepEqual(texts(b.document), ['B']);
+});
+
+test('readDocument falls back to storage for a document nobody has open', async () => {
+  const storage = createMemoryStorage();
+  const stored = new Y.Doc();
+  addParagraph(stored, 'Stored text');
+  await storage.store(SECTION('s9'), Y.encodeStateAsUpdate(stored));
+  const server = await start(makeWorld({ storage }));
+  const read = new Y.Doc();
+  Y.applyUpdate(read, await server.readDocument(SECTION('s9')));
+  assert.deepEqual(texts(read), ['Stored text']);
+  assert.equal(await server.readDocument(SECTION('nothing')), null);
+});

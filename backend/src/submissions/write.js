@@ -1,12 +1,16 @@
-// Hand in one file or folder of a workspace: read what is saved, analyse it and write the report,
-// the submissions and the lecturers' notifications. Used when a student submits (store.js) and by
+// Hand in one file or folder of a workspace: read the work, analyse it and write the report,
+// the submissions and the lecturers' notifications. The text comes from the live documents
+// (liveContent.js), frozen while it is handed in; files that never used live editing are read
+// from documents/{fileId}. Nothing the browser sends is handed in. Used when a student submits (store.js) and by
 // the deadline job. The browser can't write any of these (firestore.rules), so a report or a
 // submission can't be forged.
 // Document ids are fixed per workspace and item, so a retry after a crash overwrites instead of
 // duplicating.
 import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.js';
 import { reserveChecks, settleChecks } from '../billing/usage.js';
+import { liveSource } from '../collab/liveSource.js';
 import { analyzeSubmission, MIN_LENGTH } from './analyze.js';
+import { readLiveFile } from './liveContent.js';
 
 export const AUTO_SUBMITTER = { uid: 'deadline', name: 'Deadline auto-submit', auto: true };
 export const reportIdOf = (by, groupId, itemId) => `${by.auto ? 'auto' : 'sub'}_${groupId}_${itemId}`;
@@ -28,25 +32,43 @@ function fit(list, max = MAX_LIST_BYTES) {
   return out;
 }
 
-async function readFile(db, groupRef, file) {
-  const [body, versions, pastes] = await Promise.all([
+/** The live text, or null. A live document that can't be read falls back to the saved copy. */
+async function readLive(db, groupRef, file, source, log) {
+  try {
+    return await readLiveFile({ db, groupId: groupRef.id, fileId: file.id, source });
+  } catch (err) {
+    log(`[submissions] live text of ${groupRef.id}/${file.id} unreadable, using the saved copy: ${err.message}`);
+    return null;
+  }
+}
+
+async function readFile(db, groupRef, file, { source, log }) {
+  const [body, versions, pastes, live] = await Promise.all([
     db.collection('documents').doc(file.id).get(),
     groupRef.collection('versions').where('fileId', '==', file.id).get(),
     groupRef.collection('pasteEvents').where('fileId', '==', file.id).get(),
+    readLive(db, groupRef, file, source, log),
   ]);
+  const common = { name: file.name, versions: docsOf(versions), pasteEvents: docsOf(pastes) };
+  if (live) return { ...common, html: live.html, text: live.text, tabs: live.tabs };
   const stored = body.exists ? body.data() : {};
   const html = stored.html || file.contentHtml || '';
-  return { name: file.name, html, text: stored.text || file.content || stripHtml(html), versions: docsOf(versions), pasteEvents: docsOf(pastes) };
+  return { ...common, html, text: stored.text || file.content || stripHtml(html), tabs: null };
 }
 
-/** A file as it is, or a folder's files one after the other. */
-export async function readItem(db, groupRef, item) {
-  const parts = await Promise.all(item.files.map((f) => readFile(db, groupRef, f)));
+/**
+ * A file as it is, or a folder's files one after the other. `source` gives the live documents
+ * (collab/liveSource.js); a file's sections come back as `tabs`.
+ */
+export async function readItem(db, groupRef, item, { source, log = () => {} } = {}) {
+  source ??= liveSource(db);
+  const parts = await Promise.all(item.files.map((f) => readFile(db, groupRef, f, { source, log })));
   const written = parts.some((p) => p.text.trim().length >= MIN_LENGTH);
   return {
     written,
     text: item.type === 'file' ? parts[0].text : parts.map((p) => `# ${p.name}\n${p.text}`).join('\n\n').trim(),
     html: item.type === 'file' ? parts[0].html : parts.map((p) => `<h3>${escapeHtml(p.name)}</h3>${p.html}`).join('<hr/>'),
+    tabs: item.type === 'file' ? parts[0].tabs : null,
     versions: parts.flatMap((p) => p.versions).sort(newestFirst).slice(0, 25),
     // Paste events keep each author's userId, so per-student penalties still apply.
     pasteEvents: parts.flatMap((p) => p.pasteEvents),
@@ -96,16 +118,32 @@ export function storedReport(report) {
  * @param {{ id, name, type: 'file'|'folder', files: object[] }} input.item files as stored, with ids
  * @param {{ uid, name, classSection?, auto? }} input.by
  * @param {number} [input.budget] AI checks this submission may still use
+ * @param {object} [input.source] the live documents (collab/liveSource.js)
  * @returns {Promise<{ submitted: true, reportId, report, checks } | { skipped: 'too-short' }>}
  */
-export async function submitItem({ db, groupId, group, item, by, budget, analyze = analyzeSubmission, nowMs, tabs, log = () => {} }) {
+export async function submitItem({ db, source, ...input }) {
+  source ??= liveSource(db);
+  // No edits while the text is read and handed in: what is read is what is handed in. Edits
+  // refused meanwhile come back if it is refused (thaw); once handed in it stays closed (seal).
+  const holds = input.item.files.map((f) => source.freezeFile(input.groupId, f.id));
+  let handedIn = false;
+  try {
+    const result = await handIn({ db, source, ...input });
+    handedIn = Boolean(result.submitted);
+    return result;
+  } finally {
+    for (const hold of holds) (handedIn ? hold.seal : hold.thaw)();
+  }
+}
+
+async function handIn({ db, source, groupId, group, item, by, budget, analyze = analyzeSubmission, nowMs, log = () => {} }) {
   const groupRef = db.collection('groups').doc(groupId);
   const [content, analyticsSnap] = await Promise.all([
-    readItem(db, groupRef, item),
+    readItem(db, groupRef, item, { source, log }),
     db.collection('analytics').doc(groupId).collection('members').get(),
   ]);
   if (!content.written) return { skipped: 'too-short' };
-  const { text, html, versions, pasteEvents } = content;
+  const { text, html, versions, pasteEvents, tabs } = content;
   const analytics = docsOf(analyticsSnap);
 
   const submittedAt = new Date(nowMs).toISOString();
@@ -129,6 +167,8 @@ export async function submitItem({ db, groupId, group, item, by, budget, analyze
   const aiReport = aiReportOf(result);
   const snapshot = {
     documentContent: { html, text },
+    // Who wrote which part, as it was when handed in (title, owner, editors, status, words).
+    sections: tabs || null,
     versionHistory: fit(versions),
     pasteEvents: fit(pasteEvents.slice(0, 30)),
     analytics,
