@@ -7,6 +7,7 @@ loadDotenv();
 const { createApp } = await import('./app.js');
 const { startDeadlineReminders } = await import('./services/reminderService.js');
 const { startServerDeadlines } = await import('./src/jobs/deadlines/index.js');
+const { attachCollab } = await import('./src/collab/attach.js');
 
 const config = loadConfig();
 
@@ -40,6 +41,9 @@ const server = app.listen(PORT, () => {
   startServerDeadlines();
 });
 
+// Live editing on the same server, at /collab (off without Firebase Admin credentials).
+const collab = await attachCollab(server);
+
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     console.error(
@@ -55,8 +59,10 @@ server.on('error', (err) => {
 
 // Hosts send SIGTERM before stopping the process: finish open requests, then exit.
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.once(signal, () => {
-    server.close(() => process.exit(0));
+  process.once(signal, async () => {
     setTimeout(() => process.exit(0), 10_000).unref();
+    // Store every open live document first.
+    await collab?.destroy().catch((err) => console.error('Could not store live documents:', err.message));
+    server.close(() => process.exit(0));
   });
 }

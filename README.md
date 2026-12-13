@@ -83,7 +83,7 @@ The website goes to Firebase Hosting. The API needs its own host. The steps are 
 |---|---|
 | `src/` | The website (React, Vite, Tailwind) |
 | `backend/` | The API (Node, Express) |
-| `collab/` | The live-editing server, only needed with the `yjs_enabled` flag |
+| `collab/` | Live editing (Hocuspocus + Yjs). The API runs it at `/collab`; `node collab/src/index.js` runs it alone for local work. Only used with the `yjs_enabled` flag |
 | `docs/` | How things work |
 | `test/`, `e2e/` | Rules tests and browser tests |
 

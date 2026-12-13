@@ -7,6 +7,7 @@
 //   watchSection(groupId, fileId, sectionId, onData) -> stop(); onData(data or null) on every change
 //   storage            -> { load(name), store(name, state) } (storage.js)
 import { Hocuspocus } from '@hocuspocus/server';
+import { WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 import { canWriteSection, deadlineMs, decideAccess, documentName, parseDocumentName } from './access.js';
 import { createSeedCoordinator } from './seed.js';
@@ -244,9 +245,33 @@ export function createCollabServer({
     },
   });
 
+  let attached = null;
+
   return {
     instance: server,
     seeds,
+    /**
+     * Serve live editing from an existing HTTP server (the API's, backend/src/collab/attach.js)
+     * at `path`, instead of listen() on a port of its own. Other WebSocket paths are refused.
+     */
+    attach(httpServer, { path = '/collab' } = {}) {
+      const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+      wss.on('connection', (ws, request) => {
+        // Without a listener, one broken socket would crash the whole API.
+        ws.on('error', (err) => log.error?.(`[collab] socket error: ${err.message}`));
+        server.handleConnection(ws, request);
+      });
+      const onUpgrade = (request, socket, head) => {
+        const pathname = (request.url || '').split('?')[0].replace(/\/+$/, '');
+        if (pathname !== path) {
+          socket.destroy();
+          return;
+        }
+        wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
+      };
+      httpServer.on('upgrade', onUpgrade);
+      attached = { httpServer, wss, onUpgrade };
+    },
     async listen() {
       await server.listen(null, null, { maxPayload: MAX_MESSAGE_BYTES });
       return server;
@@ -259,6 +284,12 @@ export function createCollabServer({
       deadlineTimers.clear();
       for (const watcher of sectionWatchers.values()) watcher.stop();
       sectionWatchers.clear();
+      if (attached) {
+        attached.httpServer.off('upgrade', attached.onUpgrade);
+        attached.wss.close();
+        attached = null;
+      }
+      // Stores every open document before it returns.
       await server.destroy();
     },
   };

@@ -61,6 +61,19 @@ With `doc_tabs_enabled` on, a document is split into sections. Who owns a sectio
 
 **Saving and submitting.** The browser joins every section, with its title as a heading, into `documents/{fileId}` (`src/collab/sectionsExport.js`), in the same format tabs used, so reports and feedback anchors still match. Nothing is saved until every section has loaded, so a half-loaded document never overwrites the saved one. The saved copy is still written by the browser; the server will build the submitted text from the sections themselves with submission snapshots (Phase 4).
 
+## Merge & Preview and export (PEER-33)
+
+**Write | Merge & Preview** in the action bar switches the document screen (with sections, or with `docx_export_enabled`). The preview is the whole document as one read-only page: every section in order with its title, exactly the merged text that is saved and submitted (`src/collab/sectionsExport.js`), shown only through `utils/sanitizeHtml.js`. It follows everyone's changes while it is open. With sections, a side panel lists them with owner, status and words (click to jump), and **Before you submit** names sections that are empty, not marked Done, or have no owner (`src/editor/previewSummary.js`).
+
+With `docx_export_enabled`:
+
+- **Download Word** keeps pictures. The editor stores them as WebP data URLs, which Word can't open, so `utils/docxImages.js` draws each on a canvas and saves it as PNG (JPEG stays JPEG) before `utils/docxExport.js` builds the file. Pictures wider than the page are scaled to it. A picture that can't be read is left out; the rest still downloads.
+- **Print / Save as PDF** builds the document on its own A4 page in a hidden frame (`utils/printDocument.js`) and opens the browser's print dialog, where *Save as PDF* makes a real PDF with selectable text. No PDF library is shipped.
+
+## Live editing inside the API
+
+On Render the API serves live editing itself at `/collab` (`backend/src/collab/attach.js`): the same Hocuspocus server and checks as `collab/src`, on the API's HTTP server and Firebase Admin SDK. Other WebSocket paths are refused. Without Admin credentials, with `COLLAB_ENABLED=false`, or when `collab/`'s packages are missing, live editing is off with one log line and the website keeps the old Firestore sync. On shutdown every open document is stored first. `node collab/src/index.js` still runs it alone on `COLLAB_PORT` for local work.
+
 ## What a writer can do
 
 - **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table.

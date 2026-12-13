@@ -2,6 +2,7 @@
 // fakes (verifyToken / loadGroup / loadFile) and storage is in memory.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import http from 'node:http';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
@@ -32,7 +33,7 @@ function makeWorld({ group = {}, file = {}, sections = {}, storage = createMemor
   };
 }
 
-async function start(w) {
+async function start(w, { attachTo = null } = {}) {
   world = w;
   const server = createCollabServer({
     verifyToken: async (token) => {
@@ -56,16 +57,17 @@ async function start(w) {
     log: { info() {}, error() {} },
     metrics: createCollabMetrics({ registry: new Registry() }),
   });
-  await server.listen();
+  if (attachTo) server.attach(attachTo);
+  else await server.listen();
   open.push(server);
   return server;
 }
 
-function connect(server, token, { name = DOC, onStateless } = {}) {
+function connect(server, token, { name = DOC, onStateless, url = null } = {}) {
   const document = new Y.Doc();
   // An explicit socket: provider.destroy() doesn't close one the provider made itself.
   const websocketProvider = new HocuspocusProviderWebsocket({
-    url: `ws://127.0.0.1:${server.port}`,
+    url: url || `ws://127.0.0.1:${server.port}`,
     WebSocketPolyfill: WebSocket,
   });
   const provider = new HocuspocusProvider({
@@ -427,4 +429,37 @@ test('once a file has sections, its whole-file document is read-only', async () 
   addParagraph(a.document, 'old document');
   await pause();
   assert.deepEqual(texts(b.document), []);
+});
+
+// ---- Inside the API (PEER-33) ----
+
+test('live editing runs inside another HTTP server at /collab, next to its own routes', async () => {
+  const api = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  const base = `127.0.0.1:${api.address().port}`;
+  open.push({ close: () => api.close() });
+  await start(makeWorld(), { attachTo: api });
+
+  // The API's own routes still answer.
+  assert.equal((await fetch(`http://${base}/api/health`)).status, 200);
+
+  const a = connect(null, 'tok-a', { url: `ws://${base}/collab` });
+  const b = connect(null, 'tok-b', { url: `ws://${base}/collab` });
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(a.document, 'Through the API');
+  await until(() => texts(b.document).includes('Through the API'));
+
+  // The same checks: an outsider is refused.
+  await assert.rejects(connect(null, 'tok-out', { url: `ws://${base}/collab` }).ready, /NOT_A_MEMBER|permission/i);
+
+  // Any other WebSocket path is closed straight away.
+  const stray = new WebSocket(`ws://${base}/elsewhere`);
+  await new Promise((resolve) => {
+    stray.on('error', resolve);
+    stray.on('close', resolve);
+  });
+  assert.notEqual(stray.readyState, WebSocket.OPEN);
 });

@@ -55,6 +55,7 @@ import { useTrackingQueue } from '../collab/useTrackingQueue';
 import { useLiveEditors } from '../editor/useLiveEditors';
 import { docStatus, wordCount } from '../editor/docStatus';
 import SectionTabBar from '../editor/SectionTabBar';
+import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
 import { APP_ICON_SRC } from '../constants/theme';
 import '../editor/doc-shell.css';
@@ -339,6 +340,9 @@ export default function WorkspacePanel({
   useEffect(() => setSaveState('saved'), [openFile?.id]);
   const docxExportEnabled = useFlag('docx_export_enabled');
   const [downloadingDocx, setDownloadingDocx] = useState(false);
+  // The document screen shows the editor ('write') or the whole merged document ('preview').
+  const [docView, setDocView] = useState('write');
+  const [previewData, setPreviewData] = useState(null);
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
   const [inlineFeedback, setInlineFeedback] = useState([]);
   useEffect(() => {
@@ -1048,6 +1052,47 @@ export default function WorkspacePanel({
         ? { at: Number(openFile.lastEditedAt) || Date.parse(openFile.lastEditedAt) || null, by: openFile.lastEditedBy }
         : null
     : null;
+  // The whole document as it is saved and submitted: every section with its title, or the
+  // single body. null while sections are still loading.
+  const mergedDocument = useCallback(() => {
+    if (sectionsOn) return sectionDocs.exportAll();
+    return { html: editorRef.current?.getHTML?.() ?? editorHtml, tabs: [] };
+  }, [sectionsOn, sectionDocs, editorHtml]);
+
+  const downloadWord = async () => {
+    setDownloadingDocx(true);
+    try {
+      const html = mergedDocument()?.html ?? editorHtml;
+      const { downloadDocx } = await import('../utils/docxExport');
+      await downloadDocx({ html, name: openFile?.name });
+    } catch (err) {
+      logger.error?.('Word download failed', err);
+      pushToast?.('Could not make the Word file. Try again.');
+    } finally {
+      setDownloadingDocx(false);
+    }
+  };
+
+  const previewAvailable = isDoc && (sectionsOn || docxExportEnabled);
+  // Back to writing when another file opens, or when the preview is not offered.
+  useEffect(() => {
+    setDocView('write');
+  }, [openFile?.id]);
+  // While the preview is open it follows everyone's changes.
+  useEffect(() => {
+    if (docView !== 'preview' || !previewAvailable) {
+      setPreviewData(null);
+      return undefined;
+    }
+    const read = () => {
+      const merged = mergedDocument();
+      setPreviewData((old) => (old?.html === merged?.html && !!old === !!merged ? old : merged));
+    };
+    read();
+    const timer = setInterval(read, 2000);
+    return () => clearInterval(timer);
+  }, [docView, previewAvailable, mergedDocument]);
+
   const retrySync = () => {
     if (collab) collab.provider?.connect?.();
     else {
@@ -1456,24 +1501,22 @@ export default function WorkspacePanel({
                   Lecturer view (read-only)
                 </span>
               )}
-              {isDoc && docxExportEnabled && (
+              {previewAvailable && (
+                <span className="pe-viewswitch" role="group" aria-label="Document view">
+                  <button type="button" aria-pressed={docView === 'write'} onClick={() => setDocView('write')}>
+                    {readOnly ? 'Document' : 'Write'}
+                  </button>
+                  <button type="button" aria-pressed={docView === 'preview'} onClick={() => setDocView('preview')}>
+                    Merge &amp; Preview
+                  </button>
+                </span>
+              )}
+              {isDoc && docxExportEnabled && docView !== 'preview' && (
                 <button
                   type="button"
                   disabled={downloadingDocx}
                   title="Download this document as a Word file (.docx)"
-                  onClick={async () => {
-                    setDownloadingDocx(true);
-                    try {
-                      const html = editorRef.current?.getHTML?.() ?? editorHtml;
-                      const { downloadDocx } = await import('../utils/docxExport');
-                      await downloadDocx({ html, name: openFile?.name });
-                    } catch (err) {
-                      logger.error?.('Word download failed', err);
-                      pushToast?.('Could not make the Word file. Try again.');
-                    } finally {
-                      setDownloadingDocx(false);
-                    }
-                  }}
+                  onClick={downloadWord}
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
@@ -1662,7 +1705,22 @@ export default function WorkspacePanel({
                 background: chrome.canvasBg,
               }}
             >
-              {isDoc ? (
+              {isDoc && previewAvailable && docView === 'preview' ? (
+                <MergePreview
+                  title={openFile.name}
+                  subtitle={[workspaceLabel, new Date().toLocaleDateString()].filter(Boolean).join(' · ')}
+                  html={previewData?.html ?? null}
+                  tabs={previewData?.tabs || []}
+                  sections={sectionsOn ? sectionList.sections : []}
+                  words={wordCount(editorContent)}
+                  uid={currentUser?.uid}
+                  canExport={docxExportEnabled}
+                  onWord={downloadWord}
+                  wordBusy={downloadingDocx}
+                  onBack={() => setDocView('write')}
+                  onError={(m) => pushToast?.(m)}
+                />
+              ) : isDoc ? (
                 <WorkspaceEditor
                   // A section opens again when its write access changes (useSectionDocs).
                   key={

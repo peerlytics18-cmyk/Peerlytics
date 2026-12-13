@@ -1,14 +1,17 @@
 // Download a document as a Word file (.docx). The editor's HTML is read as a DOM tree and
 // rebuilt with the `docx` library: headings, paragraphs, bold/italic/underline/strike,
-// links, lists (nested), quotes, code, tables and text alignment. Pictures are left out,
-// as they are everywhere else student HTML is shown (utils/sanitizeHtml.js).
+// links, lists (nested), quotes, code, tables, text alignment and pictures. Pictures come in
+// as `images` (src -> { data, type, width, height }), already PNG or JPEG: Word can't read the
+// WebP the editor stores, so utils/docxImages.js converts them in the browser first.
 // `docx` is loaded only when someone downloads, so it is not in the main bundle.
 
 const HEADINGS = { H1: 'HEADING_1', H2: 'HEADING_2', H3: 'HEADING_3', H4: 'HEADING_4', H5: 'HEADING_5', H6: 'HEADING_6' };
 const ALIGN = { left: 'LEFT', center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFIED' };
 const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR', 'SECTION', 'ARTICLE']);
 const NUMBERED = 'peerlytics-numbered';
-const SKIP = new Set(['IMG', 'SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'SVG', 'svg']);
+// Pictures wider than the page are scaled down to it (pixels at 96 dpi, inside A4 margins).
+export const MAX_IMAGE_WIDTH = 600;
+const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'SVG', 'svg']);
 
 /** A file name Windows, macOS and phones all accept, ending in .docx. */
 export function docxFileName(name) {
@@ -28,8 +31,22 @@ function alignmentOf(el, docx) {
   return m ? docx.AlignmentType[ALIGN[m[1].toLowerCase()]] : undefined;
 }
 
+/** A picture as a Word image, or null when it wasn't converted (unsafe or unreadable). */
+function imageRun(img, docx, images) {
+  const found = images?.get(img.getAttribute('src') || '');
+  if (!found) return null;
+  const scale = Math.min(1, MAX_IMAGE_WIDTH / Math.max(1, found.width));
+  const alt = (img.getAttribute('alt') || '').slice(0, 200);
+  return new docx.ImageRun({
+    type: found.type,
+    data: found.data,
+    transformation: { width: Math.round(found.width * scale), height: Math.round(found.height * scale) },
+    altText: { title: alt || 'Picture', description: alt || 'Picture', name: alt || 'Picture' },
+  });
+}
+
 /** The text runs inside one block, carrying bold/italic/... down from the parents. */
-function runsOf(node, docx, style = {}) {
+function runsOf(node, docx, style = {}, images = null) {
   const out = [];
   for (const child of node.childNodes) {
     if (child.nodeType === 3) {
@@ -41,6 +58,11 @@ function runsOf(node, docx, style = {}) {
     const tag = child.tagName;
     if (BLOCK_TAGS.has(tag) || SKIP.has(tag)) continue;
     if (tag === 'BR') { out.push(new docx.TextRun({ text: '', break: 1 })); continue; }
+    if (tag === 'IMG') {
+      const run = imageRun(child, docx, images);
+      if (run) out.push(run);
+      continue;
+    }
     const s = { ...style };
     if (tag === 'STRONG' || tag === 'B') s.bold = true;
     if (tag === 'EM' || tag === 'I') s.italics = true;
@@ -52,9 +74,9 @@ function runsOf(node, docx, style = {}) {
     if (tag === 'CODE') s.font = 'Consolas';
     const href = tag === 'A' ? child.getAttribute('href') || '' : '';
     if (/^(https?:|mailto:)/i.test(href)) {
-      out.push(new docx.ExternalHyperlink({ link: href, children: runsOf(child, docx, { ...s, style: 'Hyperlink' }) }));
+      out.push(new docx.ExternalHyperlink({ link: href, children: runsOf(child, docx, { ...s, style: 'Hyperlink' }, images) }));
     } else {
-      out.push(...runsOf(child, docx, s));
+      out.push(...runsOf(child, docx, s, images));
     }
   }
   return out;
@@ -75,7 +97,7 @@ function blocksOf(root, docx, ctx, list = null) {
     if (!loose.length) return;
     const holder = root.ownerDocument.createElement('p');
     loose.splice(0).forEach((n) => holder.appendChild(n.cloneNode(true)));
-    if (holder.textContent.trim()) out.push(new docx.Paragraph({ children: runsOf(holder, docx) }));
+    if (holder.textContent.trim() || holder.querySelector('img')) out.push(new docx.Paragraph({ children: runsOf(holder, docx, {}, ctx.images) }));
   };
 
   for (const node of root.childNodes) {
@@ -88,10 +110,10 @@ function blocksOf(root, docx, ctx, list = null) {
     const alignment = alignmentOf(node, docx);
 
     if (HEADINGS[tag]) {
-      out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], alignment, children: runsOf(node, docx) }));
+      out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], alignment, children: runsOf(node, docx, {}, ctx.images) }));
     } else if (tag === 'P' || tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE') {
       if (tag !== 'P' && hasBlockChild(node)) out.push(...blocksOf(node, docx, ctx, list));
-      else out.push(new docx.Paragraph({ alignment, children: runsOf(node, docx) }));
+      else out.push(new docx.Paragraph({ alignment, children: runsOf(node, docx, {}, ctx.images) }));
     } else if (tag === 'UL' || tag === 'OL') {
       const level = list ? Math.min(list.level + 1, 8) : 0;
       const numbered = tag === 'OL' ? { instance: (ctx.instance += 1) } : null;
@@ -108,7 +130,7 @@ function blocksOf(root, docx, ctx, list = null) {
         else if (c.nodeType === 1 && c.tagName === 'P') c.childNodes.forEach((g) => own.appendChild(g.cloneNode(true)));
         else own.appendChild(c.cloneNode(true));
       }
-      out.push(new docx.Paragraph({ ...marker, alignment, children: runsOf(own, docx) }));
+      out.push(new docx.Paragraph({ ...marker, alignment, children: runsOf(own, docx, {}, ctx.images) }));
       for (const sub of nested) {
         const holder = node.ownerDocument.createElement('div');
         holder.appendChild(sub.cloneNode(true));
@@ -117,7 +139,7 @@ function blocksOf(root, docx, ctx, list = null) {
     } else if (tag === 'BLOCKQUOTE') {
       const parts = hasBlockChild(node) ? [...node.children] : [node];
       for (const part of parts) {
-        if (part.textContent.trim()) out.push(new docx.Paragraph({ indent: { left: 720 }, alignment: alignmentOf(part, docx), children: runsOf(part, docx, { italics: true }) }));
+        if (part.textContent.trim()) out.push(new docx.Paragraph({ indent: { left: 720 }, alignment: alignmentOf(part, docx), children: runsOf(part, docx, { italics: true }, ctx.images) }));
       }
     } else if (tag === 'PRE') {
       const lines = node.textContent.replace(/\n$/, '').split('\n');
@@ -131,7 +153,7 @@ function blocksOf(root, docx, ctx, list = null) {
         .filter((cells) => cells.length)
         .map((cells) => new docx.TableRow({
           children: cells.map((cell) => {
-            const inner = hasBlockChild(cell) ? blocksOf(cell, docx, ctx) : [new docx.Paragraph({ children: runsOf(cell, docx, cell.tagName === 'TH' ? { bold: true } : {}) })];
+            const inner = hasBlockChild(cell) ? blocksOf(cell, docx, ctx) : [new docx.Paragraph({ children: runsOf(cell, docx, cell.tagName === 'TH' ? { bold: true } : {}, ctx.images) })];
             return new docx.TableCell({
               columnSpan: Number(cell.getAttribute('colspan')) || undefined,
               rowSpan: Number(cell.getAttribute('rowspan')) || undefined,
@@ -150,10 +172,10 @@ function blocksOf(root, docx, ctx, list = null) {
  * Build the Word document from an HTML body element.
  * @param {typeof import('docx')} docx  the library (passed in so tests and the lazy load share this code)
  * @param {Element} body  e.g. new DOMParser().parseFromString(html, 'text/html').body
- * @param {{ title?: string }} [meta]
+ * @param {{ title?: string, images?: Map<string, { data: Uint8Array, type: 'png'|'jpg', width: number, height: number }> }} [meta]
  */
-export function buildDocx(docx, body, { title = '' } = {}) {
-  const children = blocksOf(body, docx, { instance: 0 });
+export function buildDocx(docx, body, { title = '', images = new Map() } = {}) {
+  const children = blocksOf(body, docx, { instance: 0, images });
   const decimal = Array.from({ length: 9 }, (_, level) => ({
     level,
     format: docx.LevelFormat.DECIMAL,
@@ -171,9 +193,10 @@ export function buildDocx(docx, body, { title = '' } = {}) {
 
 /** Make the .docx in the browser and start the download. */
 export async function downloadDocx({ html, name }) {
-  const docx = await import('docx');
+  const [docx, { convertImages }] = await Promise.all([import('docx'), import('./docxImages')]);
   const body = new DOMParser().parseFromString(String(html || ''), 'text/html').body;
-  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name }));
+  const images = await convertImages(body);
+  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name, images }));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
