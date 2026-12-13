@@ -48,7 +48,7 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Firestore is the only database.** The model is in `docs/firestore-model.md`. PostgreSQL was removed on purpose, so there is no database server to run; don't add one back. Things that must be unique are documents keyed by the thing taken, created in a transaction. Every deadline is saved with `deadlineAt` (a timestamp) and `locked`, which `firestore.rules`, the deadline job and the live-editing server compare with.
 
-**Editor.** Documents are written in our own ProseMirror editor (PEER-31): `src/editor/` holds the schema, commands, plugins, toolbar and slash menu, and `components/WorkspaceEditor.jsx` puts them on the page. There is no TipTap or BlockNote; don't add them back. The schema keeps TipTap's node and mark names, so old HTML and Yjs fragments still load. Live editing uses y-prosemirror on the same schema. Pictures are inline `data:` URLs within a size budget (no Firebase Storage), and `utils/sanitizeHtml.js` keeps only those. See `docs/editor.md`.
+**Editor.** Documents are written in our own ProseMirror editor (PEER-31): `src/editor/` holds the schema, commands, plugins, toolbar and slash menu, and `components/WorkspaceEditor.jsx` puts them on the page. There is no TipTap or BlockNote; don't add them back. The schema keeps TipTap's node and mark names, so old HTML and Yjs fragments still load. Live editing uses y-prosemirror on the same schema. Pictures are inline `data:` URLs within a size budget (no Firebase Storage), and `utils/sanitizeHtml.js` keeps only those. With `doc_tabs_enabled` a document is split into sections (PEER-32): `groups/{g}/files/{f}/sections` (written only by `backend/src/sections`) says who owns each, each section's text is its own live document (`group:<g>:file:<f>:section:<id>`), and `collab/src/server.js` lets only the owner and editors write in it. See `docs/editor.md`.
 
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
@@ -83,8 +83,9 @@ Decisions
   course with a join code or an invite. Workspace = project = group.
 - A course opens as a small site with tabs: Overview (announcements),
   Assignments, Groups, Members, Grades.
-- Documents have Google Docs-style tabs and sub-tabs; each tab is its
-  own part (XmlFragment) of the Yjs document.
+- Documents have Google Docs-style sections and sub-sections (tabs). Each
+  section is its own Yjs document with an owner kept in Firestore; only its
+  owner and editors may write in it, and the collab server enforces that.
 - Lecturers see a workspace only after submission.
 - Analysis results, overrides and the audit log are write-once (firestore.rules
   deny update and delete); lecturer overrides are stored separately with who/when/why.

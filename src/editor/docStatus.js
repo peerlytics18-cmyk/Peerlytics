@@ -67,14 +67,15 @@ export function initials(name) {
 }
 
 /**
- * Who is in which tab, from the live-editing awareness states (excluding this browser):
- * { [field]: [{ name, color }] }. Each browser publishes { user, tab } (WorkspaceEditor).
+ * Who else is in one section, from its live document's awareness states (excluding this
+ * browser): [{ name, color }]. The editor publishes { user } only while the section is on
+ * screen (WorkspaceEditor), so being connected to a section doesn't count.
  */
-export function editorsByTab(states, ownClientId) {
-  const out = {};
+export function editorsIn(states, ownClientId) {
+  const out = [];
   for (const [clientId, state] of states || []) {
-    if (clientId === ownClientId || !state?.user || !state.tab) continue;
-    (out[state.tab] ||= []).push({ name: state.user.name || 'Member', color: state.user.color });
+    if (clientId === ownClientId || !state?.user) continue;
+    out.push({ name: state.user.name || 'Member', color: state.user.color });
   }
   return out;
 }

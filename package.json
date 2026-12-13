@@ -17,7 +17,7 @@
     "test:deadlines": "firebase emulators:exec --only firestore --project demo-peerlytics \"node --test backend/src/jobs/deadlines/deadlines.emulator.itest.js\"",
     "test:visual": "firebase emulators:exec --only auth,firestore --project demo-peerlytics \"node e2e/visual/fixtures.mjs && npx playwright test -c playwright.visual.config.js\"",
     "test:billing": "firebase emulators:exec --only auth,firestore --project demo-peerlytics \"node --test backend/src/billing/billing.emulator.itest.js\"",
-    "test:stores": "firebase emulators:exec --only firestore --project demo-peerlytics \"node --test --test-concurrency=1 backend/src/courses/store.emulator.itest.js backend/src/admin/store.emulator.itest.js backend/src/workspaces/store.emulator.itest.js backend/src/submissions/store.emulator.itest.js\""
+    "test:stores": "firebase emulators:exec --only firestore --project demo-peerlytics \"node --test --test-concurrency=1 backend/src/courses/store.emulator.itest.js backend/src/admin/store.emulator.itest.js backend/src/workspaces/store.emulator.itest.js backend/src/submissions/store.emulator.itest.js backend/src/sections/store.emulator.itest.js\""
   },
   "dependencies": {
     "@hocuspocus/provider": "^2.15.3",

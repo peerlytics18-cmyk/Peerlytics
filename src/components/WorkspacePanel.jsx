@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   APA_STYLE,
   createVersionEntry,
@@ -49,7 +49,8 @@ import { gradeSubmission, writingChecked, writingFromReport } from '../utils/beh
 import { logger } from '../utils/logger';
 import { deadlineStage } from '../deadlines/effectiveDeadline';
 import { liveCollab, useCollab } from '../collab/useCollab';
-import { useDocumentTabs } from '../collab/useDocumentTabs';
+import { useSections } from '../collab/useSections';
+import { useSectionDocs } from '../collab/useSectionDocs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
 import { useLiveEditors } from '../editor/useLiveEditors';
 import { docStatus, wordCount } from '../editor/docStatus';
@@ -277,19 +278,51 @@ export default function WorkspacePanel({
   const yjsEnabled = useFlag('yjs_enabled');
   // Offline editing (step 3.2): a copy on the device, and tracking events queued while offline.
   const offlineEnabled = useFlag('offline_enabled');
+  const liveWanted = yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted;
+  // Sections (PEER-32, behind doc_tabs_enabled): each section is its own live document, and
+  // the collab server lets only its owner and editors write in it. Without the flag the file
+  // stays one live document.
+  const docTabsFlag = useFlag('doc_tabs_enabled');
+  const sectionsOn = liveWanted && docTabsFlag;
+  const loadSeedHtml = async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '';
   const collabState = useCollab({
-    enabled: yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted,
+    enabled: liveWanted && !sectionsOn,
     offline: offlineEnabled,
     groupId,
     fileId: openFile?.id,
     user: currentUser,
-    loadSeedHtml: async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '',
+    loadSeedHtml,
   });
-  const collab = liveCollab(collabState);
-  // Document tabs (step 2.3): the data and actions for the tabs panel (N5).
-  const documentTabs = useDocumentTabs(collab, { enabled: useFlag('doc_tabs_enabled') });
-  // Who else is in which tab of the live document (cursor awareness).
-  const liveEditors = useLiveEditors(collab);
+  const sectionList = useSections({ enabled: sectionsOn, groupId, fileId: openFile?.id, uid: currentUser?.uid });
+  const sectionDocs = useSectionDocs({
+    enabled: sectionsOn,
+    offline: offlineEnabled,
+    groupId,
+    fileId: openFile?.id,
+    user: currentUser,
+    sections: sectionList.sections,
+    loadSeedHtml,
+  });
+  const activeSection = sectionList.active;
+  const sectionCollab = useMemo(() => (sectionsOn ? sectionDocs.docFor(sectionList.activeId) : null), [sectionsOn, sectionDocs, sectionList.activeId]);
+  const liveState = sectionsOn ? sectionCollab || { status: 'off' } : collabState;
+  const collab = liveCollab(liveState);
+  // Sections still loading: show the saved copy without letting anyone type into it.
+  const sectionsFailed = !!sectionList.error || ['refused', 'unavailable'].includes(sectionCollab?.status);
+  const sectionsLoading = sectionsOn && !collab && !sectionsFailed;
+  // Who else is in which section (cursor awareness).
+  const awarenessList = useMemo(
+    () => (sectionsOn ? sectionDocs.awarenessOf : collab?.provider?.awareness ? [{ id: 'default', awareness: collab.provider.awareness }] : []),
+    [sectionsOn, sectionDocs.awarenessOf, collab?.provider?.awareness]
+  );
+  const liveEditors = useLiveEditors(awarenessList);
+  const sectionMembers = useMemo(
+    () =>
+      (groupMembers || [])
+        .filter((m) => (m.uid || m.id) && m.id !== 'self' && String(m.role || '').toLowerCase() !== 'lecturer')
+        .map((m) => ({ id: m.uid || m.id, name: m.name || 'Member' })),
+    [groupMembers]
+  );
   // Classic autosave (without live editing): 'saved' | 'pending' | 'saving' | 'error'.
   const [saveState, setSaveState] = useState('saved');
   const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
@@ -999,10 +1032,10 @@ export default function WorkspacePanel({
   const othersHere = !isDoc
     ? []
     : collab
-      ? (liveEditors[documentTabs.activeField] || []).map((e) => e.name)
+      ? (liveEditors[sectionsOn ? sectionList.activeId : 'default'] || []).map((e) => e.name)
       : presenceUsers.map((u) => u.displayName).filter(Boolean);
   const docState = docStatus({
-    collab: collab || (collabState.status === 'refused' ? collabState : null),
+    collab: collab || (liveState.status === 'refused' ? liveState : null),
     saveState,
     others: othersHere,
     readOnly: readOnly || editingLocked || !!openFile?.submitted,
@@ -1631,27 +1664,38 @@ export default function WorkspacePanel({
             >
               {isDoc ? (
                 <WorkspaceEditor
-                  key={collab ? `live-${openFile.id}-${documentTabs.activeField}` : 'classic'}
+                  // A section opens again when its write access changes (useSectionDocs).
+                  key={
+                    collab
+                      ? `live-${openFile.id}-${sectionsOn ? `${sectionList.activeId}-${activeSection?.canWrite ? 'w' : 'r'}` : 'file'}`
+                      : sectionsLoading
+                        ? 'loading'
+                        : 'classic'
+                  }
                   darkMode={darkMode}
                   collab={collab}
-                  tabField={documentTabs.activeField}
-                  tabsEnabled={documentTabs.enabled}
+                  exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
                   hideFooter
                   belowToolbar={
                     <>
-                      {documentTabs.enabled && documentTabs.tabs.length > 0 && (
+                      {sectionsOn && sectionList.sections.length > 0 && (
                         <SectionTabBar
-                          tabs={documentTabs.tabs}
-                          activeId={documentTabs.activeTabId}
+                          sections={sectionList.sections}
+                          activeId={sectionList.activeId}
                           activeTone={docState.tone}
                           editors={liveEditors}
-                          canEdit={!(editingLocked || openFile.submitted)}
-                          onSelect={documentTabs.select}
-                          onAdd={documentTabs.add}
-                          onRename={documentTabs.rename}
-                          onRemove={documentTabs.remove}
+                          members={sectionMembers}
+                          uid={currentUser?.uid}
+                          canChange={!(editingLocked || openFile.submitted)}
+                          actions={sectionList}
+                          onSelect={sectionList.select}
                           onError={(m) => pushToast?.(m)}
                         />
+                      )}
+                      {sectionsOn && sectionList.error && (
+                        <p className="pe-section-note" role="alert">
+                          The sections could not be loaded ({sectionList.error}). You are seeing the last saved copy.
+                        </p>
                       )}
                       <DocStatusStrip
                         status={docState}
@@ -1666,7 +1710,7 @@ export default function WorkspacePanel({
                   ref={editorRef}
                   storageKey={`peerlytics-doc-${openFile.id}`}
                   initialHtml={editorHtml}
-                  readOnly={editingLocked || openFile.submitted}
+                  readOnly={editingLocked || openFile.submitted || sectionsLoading || (sectionsOn && !!collab && activeSection?.canWrite === false)}
                   placeholder={readOnly ? '' : ''}
                   onPageChange={(current, total) => setDocPage({ current, total })}
                   onChange={handleEditorChange}

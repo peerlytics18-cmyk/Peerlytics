@@ -24,7 +24,7 @@ Opening a document covers the whole app, like Google Docs: no Peerlytics sidebar
 - **Header:** the app icon, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, and **← Close**.
 - **Action bar:** the same buttons as before: APA, Word download, Submit, AI check, View report, who is editing, and Share.
 - **Toolbar** (below).
-- **Tabs**, with `doc_tabs_enabled` and live editing on: each tab shows its number (1, 2, 2.1...), title, a status dot and who else is writing in it. **+ Tab** adds one; the **⋯** menu renames it, adds a sub-tab or deletes it after a confirmation. Double-clicking a title also renames it. Owners per tab come with sections (PEER-32).
+- **Sections** (tabs), with `doc_tabs_enabled` and live editing on: each section shows its number (1, 2, 2.1...), title, a status dot, its owner's initials, a lock when you can only read it, and who else is writing in it. **+ Section** adds one, owned by you. See "Sections and owners" below.
 - **Status strip:** the state of what is on screen, who else is editing, when it last changed and by whom, and the word count. When saving or syncing has a problem, a banner says what happens to the writer's text, with **Retry now** when that helps.
 
 One status drives the pill, the tab dots and the strip (`src/editor/docStatus.js`), so they never disagree. The most important state wins:
@@ -33,11 +33,33 @@ One status drives the pill, the tab dots and the strip (`src/editor/docStatus.js
 |---|---|
 | Red | Could not save, or the live editing server refused the document |
 | Amber | Unsaved changes, saving, syncing, connecting or offline |
-| Blue | Someone else is writing in this tab now |
+| Blue | Someone else is writing in this section now |
 | Green | Everything is saved |
 | Grey | View only (lecturer, locked or submitted) |
 
-Who is in which tab comes from the live editing cursors: each browser publishes its user and tab (`src/editor/useLiveEditors.js`). Without live editing, "currently editing" uses the workspace presence as before.
+Who is in which section comes from the live editing cursors: each browser publishes its user only in the section it has on screen (`src/editor/useLiveEditors.js`). Without live editing, "currently editing" uses the workspace presence as before.
+
+The dot on each section tab is its status, set by its owner: grey *Not started*, blue *Writing*, amber *Needs review*, green *Done*. It turns red on the section on screen when saving fails.
+
+## Sections and owners (PEER-32)
+
+With `doc_tabs_enabled` on, a document is split into sections. Who owns a section is kept in Firestore, `groups/{g}/files/{f}/sections/{id}`, never in the shared document, so nobody can make themselves the owner by editing text. Only the backend writes sections (`backend/src/sections`, rules deny clients), and the collab server reads them.
+
+| Who | Can |
+|---|---|
+| Any student in the group | read every section; write in a section nobody owns; add a section (and own it); claim a section nobody owns |
+| A section's owner | write in it; rename, move, delete it; set its status; hand it over to another member; release it (then anyone writes); choose editors |
+| An editor the owner chose | write in it, nothing else |
+| A lecturer | read, after a submission |
+| Everyone, after the deadline, a submission or the lock | read only |
+
+**How it is enforced.** Each section's text is its own live document, `group:<g>:file:<f>:section:<id>`. When someone connects, `collab/src/server.js` reads the section and lets only its owner and editors (or anyone, while nobody owns it) write; the others' changes are dropped. While a section is open the server watches its Firestore record, so a handover takes effect at once. The editor also opens the section again with a fresh copy when your access changes (`src/collab/useSectionDocs.js`): Yjs ties every later change of a copy to the earlier ones, so a copy holding refused changes could never sync again.
+
+**The backend calls** (`backend/src/sections/routes.js`, bodies checked with Zod): `POST /api/groups/:g/files/:f/sections/init`, `POST …/sections` `{ title, parentId? }`, `PATCH …/sections/:id` `{ title?, status?, move?: { parentId, index }, ownerId?, editorIds? }` and `DELETE …/sections/:id`. Every change records `updatedBy` and `updatedAt`. Deleting needs the say of every owner in the sub-tree and keeps at least one section.
+
+**Documents written before sections.** The first time a document is opened with sections, the backend makes its section list: its old tabs (they lived inside the whole-file live document), or one section, *Section 1*. Nobody owns them. The collab server copies each old tab's text into its section's new live document once and stores it at once, so every browser gets the same copy. A file that never had live text gets its saved HTML in *Section 1* through the one-time seed, as before. After that the whole-file live document is kept, read-only, as the old copy.
+
+**Saving and submitting.** The browser joins every section, with its title as a heading, into `documents/{fileId}` (`src/collab/sectionsExport.js`), in the same format tabs used, so reports and feedback anchors still match. Nothing is saved until every section has loaded, so a half-loaded document never overwrites the saved one. The saved copy is still written by the browser; the server will build the submitted text from the sections themselves with submission snapshots (Phase 4).
 
 ## What a writer can do
 
@@ -82,4 +104,5 @@ Nothing changed: pastes are reported with the real clipboard text, typing start 
 - `src/editor/editor.test.js`: HTML round trips (including old TipTap HTML), unsafe values dropped, every command, the slash menu, the picture budget, undo, and a Yjs fragment with the old node names.
 - `src/utils/sanitizeHtml.test.js`: inline pictures kept, other pictures dropped.
 - `e2e/visual/editor.spec.js` (emulators): formatting, the "/" menu, a table and a checklist are saved and come back after a reload.
-- `e2e/visual/live.spec.js`: two students write together, see each other's cursor and who is in a tab, make a tab the other sees, undo only their own text, and the text survives reloads. Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.
+- `e2e/visual/live.spec.js`: two students write together, see each other's cursor and who is in a section, add a section the other sees but can't write in, undo only their own text, and the text survives reloads.
+- Sections: `src/utils/sections.test.js` (who may do what, the outline), `src/collab/sectionsExport.test.js`, `backend/src/sections/*.test.js` (routes, old tabs; the store in `npm run test:stores`), the sections test in `test/firestore.rules.test.js`, and the section tests in `collab/src/server.test.js` (owner-only writing, a handover mid-session, the deadline, copying old tab text). Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.

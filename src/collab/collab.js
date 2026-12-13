@@ -5,9 +5,10 @@ import { ySyncPluginKey } from 'y-prosemirror';
 // The editor's Yjs fragment. Must match FIELD in collab/src/server.js.
 export const COLLAB_FIELD = 'default';
 
-/** Same format as collab/src/access.js. */
-export function documentName(groupId, fileId) {
-  return `group:${groupId}:file:${fileId}`;
+/** Same format as collab/src/access.js: the whole file, or one of its sections (PEER-32). */
+export function documentName(groupId, fileId, sectionId = null) {
+  const base = `group:${groupId}:file:${fileId}`;
+  return sectionId ? `${base}:section:${sectionId}` : base;
 }
 
 /**

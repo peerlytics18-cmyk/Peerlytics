@@ -1,7 +1,7 @@
 // Live editing with the Peerlytics editor, on the Firebase emulators and a local collab server:
 //   VISUAL_LIVE=true npm run test:visual      (after `cd collab && npm ci`)
 // Two students write in the same document, see each other's cursor, and the text is still
-// there after a reload.
+// there after a reload. A section one of them adds is theirs: the other can read it, not write.
 import { test, expect } from '@playwright/test';
 
 const PASSWORD = 'visual-check-only';
@@ -57,11 +57,14 @@ test('two students write together', async ({ browser }) => {
   await two.keyboard.press('Enter');
   await two.keyboard.type('Answered by student two.');
   await expect(docOne).toContainText('Answered by student two.');
-  // The tab shows who else is writing in it.
+  // The section tab shows who else is writing in it.
   await expect(one.locator('.pe-tab.is-active .pe-tab-sub')).toContainText('Student Two editing');
-  // A new tab made by one student appears for the other.
-  await one.getByRole('button', { name: '+ Tab' }).click();
-  await expect(two.getByRole('tab', { name: /Untitled tab/ })).toBeVisible();
+  // A new section made by one student appears for the other (PEER-32).
+  await one.getByRole('button', { name: '+ Section' }).click();
+  await expect(two.getByRole('tab', { name: /Untitled section/ })).toBeVisible();
+  await expect(one.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true');
+  await one.locator('.pe-doc').click();
+  await one.keyboard.type('Only student one writes here.');
   await one.getByRole('tab', { name: /^1\./ }).click();
   await expect(docOne).toContainText('Answered by student two.');
   await one.screenshot({ path: `${OUT}/live.png`, animations: 'disabled' });
@@ -72,6 +75,14 @@ test('two students write together', async ({ browser }) => {
   await expect(docOne).toContainText('Written by student one.');
   await two.keyboard.press('Control+y');
   await expect(docOne).toContainText('Answered by student two.');
+
+  // Student one owns the new section: student two reads it but cannot write in it.
+  await two.getByRole('tab', { name: /Untitled section/ }).click();
+  await expect(docTwo).toContainText('Only student one writes here.');
+  await expect(two.locator('.pe-section-note')).toContainText('owns “Untitled section”');
+  await expect(docTwo).toHaveAttribute('contenteditable', 'false');
+  await two.getByRole('tab', { name: /^1\./ }).click();
+  await expect(docTwo).toHaveAttribute('contenteditable', 'true');
 
   await one.waitForTimeout(1500); // the collab server saves after a short pause
   await two.close();

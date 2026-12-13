@@ -237,6 +237,23 @@ export function subscribeUserNotifications(userId, callback) {
   });
 }
 
+/**
+ * The sections of a document (PEER-32), live: callback([{ id, title, parentId, order, ownerId,
+ * ownerName, editorIds, status }]). Only the backend writes them (src/api: sections*).
+ * onError(err) when they can't be read (for example a lecturer before a submission).
+ */
+export function subscribeToSections(groupId, fileId, callback, onError) {
+  if (!groupId || !fileId) return () => {};
+  return onSnapshot(
+    collection(db(), 'groups', groupId, 'files', fileId, 'sections'),
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      logger.warn('[sections] could not read:', err?.code || err);
+      onError?.(err);
+    }
+  );
+}
+
 export async function inviteMemberByEmail(groupId, email, { invitedByName, invitedByUid, workspaceName } = {}) {
   const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
   const usersSnap = await getDocs(usersQ);

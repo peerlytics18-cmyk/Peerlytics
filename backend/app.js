@@ -12,6 +12,7 @@ import { createAuthRouter } from './src/auth/routes.js';
 import { createCourseRouter } from './src/courses/routes.js';
 import { createExtensionRouter } from './src/jobs/deadlines/extensions.js';
 import { createSubmissionRouter } from './src/submissions/routes.js';
+import { createSectionRouter } from './src/sections/routes.js';
 import { createWorkspaceRouter } from './src/workspaces/routes.js';
 import { createMetrics } from './src/metrics/index.js';
 
@@ -37,6 +38,7 @@ export function createApp({ config, metrics = createMetrics(), getClients = getA
   app.use('/api', createAuthRouter({ getClients }));
   app.use('/api', createWorkspaceRouter({ getClients }));
   app.use('/api', createSubmissionRouter({ getClients }));
+  app.use('/api', createSectionRouter({ getClients }));
   app.use('/api', createExtensionRouter({ getClients }));
   app.use('/api', createCourseRouter({ getClients }));
   app.use('/api', createAdminRouter({ getClients }));

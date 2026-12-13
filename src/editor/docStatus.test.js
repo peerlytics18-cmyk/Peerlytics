@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { docStatus, editorsByTab, formatNames, initials, timeAgo, wordCount } from './docStatus.js';
+import { docStatus, editorsIn, formatNames, initials, timeAgo, wordCount } from './docStatus.js';
 
 test('saved when nothing is happening', () => {
   assert.deepEqual(docStatus({}), { tone: 'saved', label: 'All changes saved', detail: '', canRetry: false });
@@ -46,18 +46,18 @@ test('the browser going offline shows even before the editor notices', () => {
   assert.equal(docStatus({ collab: { status: 'connected', online: true, unsynced: 0 }, browserOnline: false }).label, 'Offline');
 });
 
-test('who is in which tab, without this browser', () => {
+test('who else is in a section, without this browser', () => {
   const states = new Map([
-    [1, { user: { name: 'Me', color: '#111' }, tab: 'default' }],
-    [2, { user: { name: 'Kezang', color: '#222' }, tab: 'default' }],
-    [3, { user: { name: 'Sonam', color: '#333' }, tab: 'tab:abc' }],
-    [4, { user: { name: 'Nobody' } }],
+    [1, { user: { name: 'Me', color: '#111' } }],
+    [2, { user: { name: 'Kezang', color: '#222' } }],
+    [3, { user: { name: 'Sonam', color: '#333' } }],
+    [4, { user: null }], // left this section: connected, but not in it
     [5, {}],
   ]);
-  assert.deepEqual(editorsByTab(states, 1), {
-    default: [{ name: 'Kezang', color: '#222' }],
-    'tab:abc': [{ name: 'Sonam', color: '#333' }],
-  });
+  assert.deepEqual(editorsIn(states, 1), [
+    { name: 'Kezang', color: '#222' },
+    { name: 'Sonam', color: '#333' },
+  ]);
 });
 
 test('small text helpers', () => {

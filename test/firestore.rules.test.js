@@ -833,3 +833,29 @@ test('a payment for a single check is not readable by a college admin', async ()
   await assertFails(getDoc(doc(collegeAdmin(), 'payments/check-1')));
   await assertFails(getDoc(doc(claims('ca-none', { role: 'collegeAdmin' }), 'payments/check-1')));
 });
+
+test('sections of a document are read by the group and written by nobody but the backend (PEER-32)', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'groups/sec-g'), { memberIds: ['sec-stu'], lecturerIds: ['lecturer-1'], submittedToLecturers: [] });
+    await setDoc(doc(db, 'groups/sec-g/files/f1'), { name: 'Report' });
+    await setDoc(doc(db, 'groups/sec-g/files/f1/sections/s1'), { title: 'Method', ownerId: 'someone-else', editorIds: [] });
+  });
+  const path = 'groups/sec-g/files/f1/sections/s1';
+  const member = testEnvironment.authenticatedContext('sec-stu').firestore();
+  await assertSucceeds(getDoc(doc(member, path)));
+  await assertSucceeds(getDocs(collection(member, 'groups/sec-g/files/f1/sections')));
+  // Making yourself the owner, adding a section or deleting one is refused.
+  await assertFails(updateDoc(doc(member, path), { ownerId: 'sec-stu' }));
+  await assertFails(setDoc(doc(member, 'groups/sec-g/files/f1/sections/s2'), { title: 'Mine', ownerId: 'sec-stu' }));
+  await assertFails(deleteDoc(doc(member, path)));
+  // Outsiders don't read them; a lecturer only after a submission, and never writes.
+  await assertFails(getDoc(doc(testEnvironment.authenticatedContext('outsider').firestore(), path)));
+  const lecturer = testEnvironment.authenticatedContext('lecturer-1', { role: 'lecturer' }).firestore();
+  await assertFails(getDoc(doc(lecturer, path)));
+  await testEnvironment.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'groups/sec-g'), { submittedToLecturers: ['lecturer-1'] })
+  );
+  await assertSucceeds(getDoc(doc(lecturer, path)));
+  await assertFails(updateDoc(doc(lecturer, path), { title: 'Graded' }));
+});

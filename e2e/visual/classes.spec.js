@@ -104,6 +104,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await student.getByRole('button', { name: '+ New file' }).click();
   await student.locator('input[placeholder]').last().fill('Group essay');
   await student.keyboard.press('Enter');
+  // With live editing a new document takes typing once it has loaded.
+  await expect(student.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
   await student.locator('.ProseMirror').first().click();
   await student.keyboard.type('Hydropower gives Bhutan most of its electricity and much of its income.');
   await student.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -175,6 +177,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await student.getByRole('button', { name: '+ New file' }).click();
   await student.locator('input[placeholder]').last().fill('My essay');
   await student.keyboard.press('Enter');
+  // With live editing a new document takes typing once it has loaded.
+  await expect(student.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
   await student.locator('.ProseMirror').first().click();
   await student.keyboard.type('Rivers in Bhutan feed farms, towns and the hydropower plants.');
   await student.getByRole('button', { name: 'Submit', exact: true }).click();

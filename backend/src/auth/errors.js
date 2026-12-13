@@ -83,6 +83,16 @@ const MESSAGES = {
   HAS_OTHER_ROLE: 'This person has another role by now. Reject the request, or change their role first.',
   PLAN_NEEDED: 'You need a seat in an active plan to do this. Ask your institution\'s admin.',
   DUPLICATE_JOURNAL: 'That journal number was already sent.',
+  DOCUMENT_CLOSED: 'This document can no longer be changed: it was submitted or locked, or its deadline passed.',
+  NO_SECTIONS: 'This document has no sections yet. Close it, open it again and try once more.',
+  SECTION_NOT_FOUND: 'That section does not exist any more.',
+  NOT_SECTION_OWNER: 'Only the owner of this section can do that.',
+  SECTION_NOT_OWNED: 'Nobody owns this section, so it has no editors. Claim it first.',
+  TOO_MANY_SECTIONS: 'A document can have up to 50 sections.',
+  SECTION_TOO_DEEP: 'Sections can be nested 3 levels deep.',
+  SECTION_INSIDE_ITSELF: 'A section cannot go inside itself.',
+  LAST_SECTION: 'A document needs at least one section.',
+  NOT_A_GROUP_MEMBER: 'That person is not in this group.',
 };
 
 export function sendError(res, status, code, details) {

@@ -1,20 +1,27 @@
-// Who else is in this live document, per tab: { [fragmentName]: [{ name, color }] }.
-// Read from the collab provider's awareness (cursor) states; empty without live editing.
+// Who else is in which section of the live document: { [sectionId]: [{ name, color }] }.
+// Read from each section's awareness (cursor) states (useSectionDocs().awarenessOf); empty
+// without live editing.
 import { useEffect, useState } from 'react';
-import { editorsByTab } from './docStatus';
+import { editorsIn } from './docStatus';
 
-export function useLiveEditors(collab) {
-  const awareness = collab?.provider?.awareness || null;
-  const [byTab, setByTab] = useState({});
+export function useLiveEditors(awarenessOf = []) {
+  const [bySection, setBySection] = useState({});
+  // A section opened again (its write access changed) has a new awareness and client id.
+  const key = awarenessOf.map((a) => `${a.id}:${a.awareness.clientID}`).join(',');
   useEffect(() => {
-    if (!awareness) {
-      setByTab({});
+    if (!awarenessOf.length) {
+      setBySection({});
       return undefined;
     }
-    const update = () => setByTab(editorsByTab(awareness.getStates(), awareness.clientID));
+    const update = () =>
+      setBySection(Object.fromEntries(awarenessOf.map(({ id, awareness }) => [id, editorsIn(awareness.getStates(), awareness.clientID)])));
     update();
-    awareness.on('change', update);
-    return () => awareness.off('change', update);
-  }, [awareness]);
-  return byTab;
+    for (const { awareness } of awarenessOf) awareness.on('change', update);
+    return () => {
+      for (const { awareness } of awarenessOf) awareness.off('change', update);
+    };
+    // `key` stands for the list of sections and their awareness.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return bySection;
 }

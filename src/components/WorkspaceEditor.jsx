@@ -12,7 +12,6 @@ import { compressImage, imageFitError } from '../editor/images';
 import EditorToolbar, { LinkForm } from '../editor/EditorToolbar';
 import SlashMenu from '../editor/SlashMenu';
 import { COLLAB_FIELD, isRemoteTransaction } from '../collab/collab';
-import { exportDocument } from '../collab/tabsExport';
 import SyncBadge from '../collab/SyncBadge';
 import FeedbackPanel from '../feedback/FeedbackPanel';
 import { createAnchor, textIndex } from '../feedback/anchors';
@@ -41,10 +40,12 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     onPageChange,
     // Live editing (src/collab/useCollab): the Yjs document is the content, not initialHtml.
     collab = null,
-    // Document tabs (src/collab/useDocumentTabs): the tab fragment on screen, and whether the
-    // document has tabs (then saving and submitting cover every tab, with titles).
+    // The Yjs fragment on screen (a section's live document uses the default one).
     tabField = COLLAB_FIELD,
-    tabsEnabled = false,
+    // Sections (src/collab/useSectionDocs, PEER-32): () => the whole document, every section
+    // with its title ({ html, text, tabs }), or null while some section is still loading.
+    // Then saving and submitting cover every section, not only the one on screen.
+    exportAll = null,
     // Inline feedback on a submitted document (step 4.6):
     // { items, canComment, currentUid, onAdd(quote, comment), onDelete(id) }
     feedback = null,
@@ -74,14 +75,15 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
 
   // The props the long-lived view callbacks read, always current.
   const live = useRef({});
-  live.current = { readOnly, collab, tabsEnabled, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage };
+  live.current = { readOnly, collab, exportAll, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage };
 
   const canEdit = () => !live.current.readOnly && (!live.current.collab || live.current.collab.synced);
 
-  // With tabs, "the document" is every tab with its title; otherwise the editor's content.
+  // With sections, "the document" is every section with its title (null until all are
+  // loaded, so a half-loaded document is never saved); otherwise the editor's content.
   const contentOf = useCallback((state) => {
-    const { collab: c, tabsEnabled: tabs } = live.current;
-    if (c && tabs) return exportDocument(c.ydoc, schema);
+    const { collab: c, exportAll: all } = live.current;
+    if (c && all) return all();
     return { html: fragmentToHtml(state.doc), text: docToText(state.doc) };
   }, []);
 
@@ -109,8 +111,6 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     const liveOpts = c ? { fragment: c.ydoc.getXmlFragment(tabField), awareness: c.provider?.awareness } : null;
     if (c?.provider?.awareness && c.user) {
       c.provider.awareness.setLocalStateField('user', c.user);
-      // Which tab this browser is in, for the tab bar's "… editing" (docStatus.editorsByTab).
-      c.provider.awareness.setLocalStateField('tab', tabField);
     }
 
     const state = createEditorState({ html: c ? '' : initialHtml, live: liveOpts, placeholder: readOnly ? '' : placeholder, slashKeys });
@@ -147,27 +147,32 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         setEditorState(next);
         if (!tr.docChanged || tr.getMeta(SILENT)) return;
         const p = live.current;
-        const { html, text } = contentOf(next);
+        const content = contentOf(next);
+        // Pastes and typing are measured on the text on screen only: other sections change
+        // without passing through this editor.
+        const ownLength = docToText(next.doc).length;
         // Another member's change (or the one-time seed) arriving through Yjs: keep the view
         // in step, but don't count it as this student's edit, paste or writing time.
         if (p.collab && (tr.getMeta(SEED) || isRemoteTransaction(tr))) {
-          lastLenRef.current = text.length;
-          p.onChange?.({ html, text, remote: true });
+          lastLenRef.current = ownLength;
+          if (content) p.onChange?.({ ...content, remote: true });
           measurePages();
           return;
         }
-        const delta = text.length - lastLenRef.current;
+        // While other sections load, a paste is still recorded with the text on screen.
+        const { html, text } = content || { html: fragmentToHtml(next.doc), text: docToText(next.doc) };
+        const delta = ownLength - lastLenRef.current;
         const pastedText = pendingPasteRef.current;
         pendingPasteRef.current = null;
         if (pastedText && p.onPasteLarge) p.onPasteLarge({ html, text, delta, pastedText });
         else if (delta >= 25 && p.onPasteLarge) p.onPasteLarge({ html, text, delta });
-        lastLenRef.current = text.length;
-        p.onChange?.({ html, text });
+        lastLenRef.current = ownLength;
+        if (content) p.onChange?.({ html, text });
         p.onTypingStart?.();
         measurePages();
         if (saveTimer.current) clearTimeout(saveTimer.current);
         saveTimer.current = setTimeout(() => {
-          persistLocal(html, text);
+          if (content) persistLocal(html, text);
           live.current.onTypingStop?.();
         }, SAVE_DEBOUNCE_MS);
       },
@@ -182,6 +187,8 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     return () => {
       window.removeEventListener('resize', onResize);
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      // Leaving this section: the others stop showing this person in it (useLiveEditors).
+      if (c?.provider?.awareness && c.user) c.provider.awareness.setLocalStateField('user', null);
       view.destroy();
       viewRef.current = null;
     };
@@ -292,10 +299,11 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   }, []);
 
   useImperativeHandle(ref, () => ({
-    getHTML: () => (viewRef.current ? contentOf(viewRef.current.state).html : ''),
-    getText: () => (viewRef.current ? contentOf(viewRef.current.state).text : ''),
-    // Tab titles and word counts for the analysis report, or null without tabs.
-    getTabs: () => (viewRef.current && collab && tabsEnabled ? exportDocument(collab.ydoc, schema).tabs : null),
+    // null while some section is still loading: callers keep their last saved copy.
+    getHTML: () => (viewRef.current ? contentOf(viewRef.current.state)?.html ?? null : ''),
+    getText: () => (viewRef.current ? contentOf(viewRef.current.state)?.text ?? null : ''),
+    // Section titles and word counts for the analysis report, or null without sections.
+    getTabs: () => (viewRef.current && collab && exportAll ? exportAll()?.tabs ?? null : null),
     getEditor: () => viewRef.current,
     getPageInfo: () => ({ current: currentPage, total: pageCount }),
     // Under live editing Yjs owns the content, so stale Firestore copies are never applied.
