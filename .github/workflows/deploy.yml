@@ -115,6 +115,8 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_COLLAB_URL: ${{ vars.VITE_COLLAB_URL }}
+          # Optional (PEER-43): web push; empty keeps push notifications off.
+          VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
           VITE_USE_EMULATORS: 'false'
         run: |
           export VITE_API_URL="$API_URL"

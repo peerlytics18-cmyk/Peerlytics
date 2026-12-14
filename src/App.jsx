@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import FirebaseGate from './components/FirebaseGate';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -16,8 +16,12 @@ import PrivacyNotice from './components/PrivacyNotice';
 import AboutPage from './components/AboutPage';
 import PeerlyticsDashboard from './components/peerlytics-app';
 import VersionFooter from './components/VersionFooter';
+import { healthCheck } from './api';
+import { wakeApi } from './api/wake';
 
 export default function App() {
+  // PEER-43: start the API (it may be asleep) while the page loads.
+  useEffect(() => { wakeApi(healthCheck); }, []);
   return (
     <>
     <ErrorBoundary>

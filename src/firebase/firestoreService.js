@@ -1074,3 +1074,18 @@ export async function setTaskDone(groupId, taskId, uid, done) {
 export async function deleteTask(groupId, taskId) {
   return deleteDoc(doc(db(), 'groups', groupId, 'tasks', taskId));
 }
+
+// ——— Push tokens (PEER-43) ———
+// users/{uid}/fcmTokens/{token}: this device's push token; only its owner reads or writes it.
+
+export async function saveFcmToken(uid, token) {
+  await setDoc(doc(db(), 'users', uid, 'fcmTokens', token), {
+    token,
+    createdAt: serverTimestamp(),
+    device: String(globalThis.navigator?.userAgent || '').slice(0, 200),
+  });
+}
+
+export async function deleteFcmToken(uid, token) {
+  await deleteDoc(doc(db(), 'users', uid, 'fcmTokens', token));
+}

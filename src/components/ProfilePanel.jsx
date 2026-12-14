@@ -3,6 +3,7 @@ import { getInitials, getAvatarColor } from '../utils/avatarHelpers';
 import { Link } from 'react-router-dom';
 import ChangePasswordForm from './ChangePasswordForm';
 import DeleteAccountForm from './DeleteAccountForm';
+import PushSetting from '../notifications/PushSetting';
 import { THEMES, THEME_LABELS } from '../utils/theme';
 
 const LANGUAGE_LABELS = { en: 'English', dz: 'རྫོང་ཁ (Dzongkha)' };
@@ -155,6 +156,8 @@ export default function ProfilePanel({ user, onSave, onClose, saving = false, da
           <p className={`mt-2 mb-0 text-xs ${sub}`}>Saved to your profile, so they follow you to other devices.</p>
         </section>
       )}
+
+      <PushSetting uid={user?.uid} darkMode={darkMode} />
 
       <section className={`mt-6 pt-5 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`}>
         <button

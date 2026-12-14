@@ -1053,3 +1053,13 @@ test('nobody sets an assignment group\'s rubric from the browser', async () => {
   await seedTaskGroup();
   await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g'), { rubric: { time: 0, edits: 0, writing: 0, tasks: 1 } }));
 });
+
+test('PEER-43: a push token is written and read only by its owner', async () => {
+  const mine = doc(testEnvironment.authenticatedContext('push-a').firestore(), 'users/push-a/fcmTokens/tok-1');
+  await assertSucceeds(setDoc(mine, { token: 'tok-1', createdAt: serverTimestamp(), device: 'test' }));
+  await assertSucceeds(getDoc(mine));
+  const theirs = doc(testEnvironment.authenticatedContext('push-b').firestore(), 'users/push-a/fcmTokens/tok-1');
+  await assertFails(getDoc(theirs));
+  await assertFails(setDoc(theirs, { token: 'x' }));
+  await assertSucceeds(deleteDoc(mine));
+});
