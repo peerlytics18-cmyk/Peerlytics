@@ -75,7 +75,7 @@
       function serverOnlyGroupFields() {
         return ['lockedAt', 'lockedBy', 'lockedDeadline', 'autoSubmit', 'extendedDeadline', 'extension',
           'assignmentId', 'assignmentTitle', 'courseId', 'courseCode', 'className', 'ownerId', 'maxPeople',
-          'memberNames', 'groupNumber', 'collegeId', 'individual',
+          'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric',
           // Handing in and unlocking for lecturers: backend/src/submissions.
           'submittedToLecturers', 'submission', 'recheck',
           // A document's paid AI check: backend/src/billing/singleChecks.js.
@@ -374,6 +374,45 @@
               resource.data.lecturerId == request.auth.uid
             )
           );
+        }
+
+        // PEER-43: group tasks, the Tasks part of the grade (src/utils/tasks.js). Members add and
+        // edit them until the deadline. Only the person a task is given to marks it done or not,
+        // at the server's time, so nobody else can raise or lower their share. A done task keeps
+        // its title and person; only its creator deletes it, while it is not done.
+        match /tasks/{taskId} {
+          function taskFields() {
+            return ['title', 'assigneeId', 'assigneeName', 'createdBy', 'createdByName', 'createdAt', 'done', 'doneAt', 'doneBy'];
+          }
+          function validTask(d) {
+            return d.keys().hasOnly(taskFields()) &&
+              d.title is string && d.title.trim().size() > 0 && d.title.size() <= 200 &&
+              d.assigneeId is string && d.assigneeId in groupData(groupId).memberIds &&
+              d.assigneeName is string && d.assigneeName.size() <= 100 &&
+              d.done is bool;
+          }
+          function doneStampedNow(d) {
+            return (d.done == true && d.doneAt == request.time && d.doneBy == request.auth.uid) ||
+              (d.done == false && d.doneAt == null && d.doneBy == null);
+          }
+          function changes() {
+            return request.resource.data.diff(resource.data).affectedKeys();
+          }
+          allow read: if canReadWorkspaceContent(groupId);
+          allow create: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
+            validTask(request.resource.data) &&
+            request.resource.data.createdBy == request.auth.uid &&
+            request.resource.data.createdByName is string && request.resource.data.createdByName.size() <= 100 &&
+            request.resource.data.createdAt == request.time &&
+            request.resource.data.done == false && request.resource.data.doneAt == null && request.resource.data.doneBy == null;
+          allow update: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
+            validTask(request.resource.data) &&
+            changes().hasOnly(['title', 'assigneeId', 'assigneeName', 'done', 'doneAt', 'doneBy']) &&
+            (!changes().hasAny(['done', 'doneAt', 'doneBy']) ||
+              (resource.data.assigneeId == request.auth.uid && !changes().hasAny(['assigneeId']) && doneStampedNow(request.resource.data))) &&
+            (resource.data.done == false || !changes().hasAny(['title', 'assigneeId', 'assigneeName']));
+          allow delete: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
+            resource.data.createdBy == request.auth.uid && resource.data.done == false;
         }
 
         match /presence/{userId} {

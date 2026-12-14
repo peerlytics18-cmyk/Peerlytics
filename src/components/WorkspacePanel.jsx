@@ -55,6 +55,9 @@ import { useSectionDocs } from '../collab/useSectionDocs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
 import { useLiveEditors } from '../editor/useLiveEditors';
 import { docStatus, wordCount } from '../editor/docStatus';
+import { useGroupTasks } from '../hooks/useGroupTasks';
+import { taskCounts } from '../utils/tasks';
+import { DEFAULT_RUBRIC } from '../courses/rubric';
 import SectionTabBar from '../editor/SectionTabBar';
 import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
@@ -216,6 +219,8 @@ export default function WorkspacePanel({
   onEditorClose,
   // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
   workspaceLabel = '',
+  // PEER-43: the assignment's Tasks weight, for the Tasks part of the student's suggested grade.
+  tasksWeight = DEFAULT_RUBRIC.tasks,
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -855,6 +860,7 @@ export default function WorkspacePanel({
   // The student's own grade for the post-submit report — uses the SAME behaviour grader as
   // the lecturer's Grading tab, so the number shown here matches what the lecturer sees
   // (instead of the backend's stale suggestedGrade).
+  const groupTasks = useGroupTasks(groupId, !readOnly);
   const myReportGrade = useCallback((report) => {
     if (!writingChecked(report)) return null;
     const uid = currentUser?.uid;
@@ -873,8 +879,10 @@ export default function WorkspacePanel({
       pastePercentage,
       aiProbability,
       timeCapMinutes: 60, // default; the lecturer's configured cap is applied in their Grading view
+      tasks: taskCounts(groupTasks, uid),
+      tasksWeight,
     }).recommendedScore;
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, groupTasks, tasksWeight]);
 
   const createFile = async (type) => {
     if (readOnly) {

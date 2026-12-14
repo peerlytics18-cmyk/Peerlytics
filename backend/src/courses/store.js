@@ -336,6 +336,21 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       });
     },
 
+    /**
+     * PEER-43: a student leaves their class themselves. Their groups and handed-in work stay, as
+     * when the lecturer removes them; they can join another class with its code.
+     */
+    async leaveClass(uid, classId) {
+      return db.runTransaction(async (tx) => {
+        const [mine, klass] = await Promise.all([tx.get(classOfStudent(uid)), tx.get(classRef(classId))]);
+        if (!mine.exists || mine.get('classId') !== classId || !klass.exists) fail(404, 'CLASS_NOT_FOUND');
+        tx.update(classRef(classId), { studentCount: Math.max(0, (klass.get('studentCount') || 0) - 1) });
+        tx.delete(classOfStudent(uid));
+        tx.delete(classRef(classId).collection('members').doc(uid));
+        return { ok: true };
+      });
+    },
+
     async listCourses(uid) {
       const [teaching, mine] = await Promise.all([
         col('courses').where('lecturerIds', 'array-contains', uid).get(),

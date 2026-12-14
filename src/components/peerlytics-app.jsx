@@ -66,6 +66,10 @@ import ExtensionForm from '../deadlines/ExtensionForm';
 import DeadlineInput from '../courses/DeadlineInput';
 import { missingReportMessage } from '../utils/missingReport';
 import { workspaceSections } from '../utils/workspaceSections';
+import { useGroupTasks } from '../hooks/useGroupTasks';
+import PasteEventList from '../review/PasteEventList';
+import { taskCounts } from '../utils/tasks';
+import { DEFAULT_RUBRIC } from '../courses/rubric';
 
 // ─── Sidebar nav icons (small inline SVGs, currentColor) ───
 const Svg = (props) => (
@@ -582,6 +586,8 @@ const PeerlyticsDashboard = () => {
     workspaceSubmissions.length > 0 ||
     (groupMeta?.submittedToLecturers && currentUser?.uid && groupMeta.submittedToLecturers.includes(currentUser.uid))
   );
+  // PEER-43: the group's tasks (a lecturer may read them once the work is handed in to them).
+  const groupTasks = useGroupTasks(activeGroupId, !isLecturer || Boolean(currentUser?.uid && groupMeta?.submittedToLecturers?.includes(currentUser.uid)));
 
   const displayReports = useMemo(() => {
     if (!isLecturer) return submissionReports;
@@ -762,7 +768,12 @@ const PeerlyticsDashboard = () => {
   const membersForEnrich = allMembers.length
     ? allMembers
     : (isLecturer ? [] : [{ id: 'self', name: currentUser?.name, edits: 0, timeSpent: 0, taskCompletion: 0, difficulty: 1 }]);
-  const groupMembers = enrichMembers(membersForEnrich);
+  // PEER-43: task completion is the real share of each person's own tasks (utils/tasks.js). Before,
+  // it was a counter that rose 2 points with any activity, so it said nothing about tasks.
+  const groupMembers = enrichMembers(membersForEnrich.map((m) => {
+    const { assigned, done } = taskCounts(groupTasks, m.uid || (m.id === 'self' ? currentUser?.uid : m.id));
+    return { ...m, taskCompletion: assigned ? Math.round((done / assigned) * 100) : 0, tasksAssigned: assigned, tasksDone: done };
+  }));
 
   // Lecturers are read-only viewers — exclude them from all analytics, charts, and grading.
   // A member is treated as a lecturer if: uid in lecturerIds, role says lecturer, not in
@@ -821,8 +832,11 @@ const PeerlyticsDashboard = () => {
       pastePercentage,
       aiProbability,
       timeCapMinutes: groupMeta?.timeCapMinutes || 60,
+      // PEER-43: their own tasks done by the deadline, weighted as the assignment says.
+      tasks: taskCounts(groupTasks, member.id || member.uid),
+      tasksWeight: groupMeta?.rubric?.tasks ?? DEFAULT_RUBRIC.tasks,
     });
-  }, [displayReports, workspaceReports, groupMeta?.timeCapMinutes]);
+  }, [displayReports, workspaceReports, groupMeta?.timeCapMinutes, groupMeta?.rubric?.tasks, groupTasks]);
 
   // Null when the writing was not analysed: the lecturer grades by hand, with nothing suggested.
   const canSuggestGrade = writingChecked(displayReports[0] || workspaceReports[0]);
@@ -1479,7 +1493,7 @@ const PeerlyticsDashboard = () => {
                         <div style={{ fontSize: '12px', color: darkMode ? '#9a9a9a' : '#666', display: 'flex', gap: '12px' }}>
                           <span>{member.edits} edits</span>
                           <span>{formatDuration(member.timeSpent)}</span>
-                          <span>{member.taskCompletion}% tasks</span>
+                          <span>{member.tasksAssigned ? `${member.tasksDone} of ${member.tasksAssigned} tasks` : 'No tasks'}</span>
                         </div>
                       </div>
 
@@ -1618,7 +1632,7 @@ const PeerlyticsDashboard = () => {
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: darkMode ? '#9a9a9a' : '#666' }}>Task Completion</span>
-                        <span style={{ fontWeight: '600', color: '#ffc107' }}>{member.taskCompletion}%</span>
+                        <span style={{ fontWeight: '600', color: '#ffc107' }}>{member.tasksAssigned ? `${member.tasksDone} of ${member.tasksAssigned}` : 'No tasks'}</span>
                       </div>
                     </div>
                   </div>
@@ -2018,10 +2032,19 @@ const PeerlyticsDashboard = () => {
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                         <div>
                           <div style={{ fontWeight: '600', marginBottom: '12px', fontSize: '15px' }}>{member.name}</div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', fontSize: '13px' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '16px', fontSize: '13px' }}>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Writing base</span>
-                              <span style={{ fontWeight: '600', color: '#1D9E75', fontSize: '14px' }}>{canSuggestGrade ? `${grade.baseScore}/10` : 'Not checked'}</span>
+                              <span style={{ fontWeight: '600', color: '#1D9E75', fontSize: '14px' }}>{canSuggestGrade ? `${grade.writingScore}/10` : 'Not checked'}</span>
+                            </div>
+                            {/* PEER-43: their own tasks done by the deadline, and how much they count. */}
+                            <div title="Tasks given to this student and done by the deadline. Only they could tick them.">
+                              <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Tasks</span>
+                              <span style={{ fontWeight: '600', fontSize: '14px' }}>
+                                {grade.behaviorSummary.tasksAssigned
+                                  ? `${grade.behaviorSummary.tasksDone} of ${grade.behaviorSummary.tasksAssigned}${grade.tasksWeight ? ` · ${Math.round(grade.tasksWeight * 100)}%` : ''}`
+                                  : 'None given'}
+                              </span>
                             </div>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Penalties</span>
@@ -2165,7 +2188,7 @@ const PeerlyticsDashboard = () => {
                           borderTop: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`,
                         }}>
                           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: darkMode ? '#ededed' : '#222' }}>
-                            {canSuggestGrade ? `Writing quality (base ${grade.baseScore}/10)` : 'The writing was not checked, so these are neutral values'}
+                            {canSuggestGrade ? `Writing quality (${grade.writingScore}/10)` : 'The writing was not checked, so these are neutral values'}
                           </div>
                           <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
                             {[
@@ -2191,8 +2214,12 @@ const PeerlyticsDashboard = () => {
                             <span>Time spent: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{formatSecondsExact(grade.behaviorSummary.timeSpentSeconds)}</strong> ({grade.behaviorSummary.effort} effort)</span>
                             <span>Edits: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{grade.behaviorSummary.editCount}</strong></span>
                             <span>Paste usage: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{grade.behaviorSummary.pastePercentage}%</strong></span>
-                            <span>AI likelihood: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{Math.round(grade.behaviorSummary.aiProbability * 100)}%</strong> ({grade.behaviorSummary.aiLevel})</span>
+                            <span>AI likelihood: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{Math.round(grade.behaviorSummary.aiProbability * 100)}%</strong> ({grade.behaviorSummary.aiLevel}, a signal, not proof)</span>
+                            <span>Tasks: <strong style={{ color: darkMode ? '#ededed' : '#222' }}>{grade.behaviorSummary.tasksAssigned ? `${grade.behaviorSummary.tasksDone} of ${grade.behaviorSummary.tasksAssigned} done by the deadline` : 'none given'}</strong></span>
                           </div>
+
+                          {/* PEER-43: the paste events behind the paste figure, as recorded at hand-in. */}
+                          <PasteEventList events={lecturerDocContent.pasteEvents} uid={member.uid || member.id} darkMode={darkMode} />
 
                           {(grade.penalties.time || grade.penalties.edits || grade.penalties.paste || grade.penalties.ai) ? (
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -2211,7 +2238,12 @@ const PeerlyticsDashboard = () => {
                             border: `1px solid ${darkMode ? 'rgba(29,158,117,0.3)' : 'rgba(29,158,117,0.2)'}`,
                             fontSize: 12, marginBottom: 10,
                           }}>
-                            <span style={{ color: darkMode ? '#9a9a9a' : '#666' }}>Final: base {grade.baseScore} − {grade.penalties.time + grade.penalties.edits + grade.penalties.paste + grade.penalties.ai} = </span>
+                            <span style={{ color: darkMode ? '#9a9a9a' : '#666' }}>
+                              {grade.tasksWeight
+                                ? `Base: writing ${grade.writingScore} × ${Math.round((1 - grade.tasksWeight) * 100)}% + tasks ${grade.tasksScore} × ${Math.round(grade.tasksWeight * 100)}% = ${grade.baseScore}. Final: ${grade.baseScore} − `
+                                : `Final: base ${grade.baseScore} − `}
+                              {grade.penalties.time + grade.penalties.edits + grade.penalties.paste + grade.penalties.ai} =&nbsp;
+                            </span>
                             <span style={{ fontWeight: 700, color: '#1D9E75' }}>{grade.recommendedScore}/10</span>
                           </div>
 
@@ -2257,6 +2289,7 @@ const PeerlyticsDashboard = () => {
                 workspaceSubmissions={workspaceSubmissions}
                 lecturerIds={groupMeta?.lecturerIds || []}
                 canSubmit={Boolean(groupMeta?.collegeId)}
+                tasksWeight={groupMeta?.rubric?.tasks ?? DEFAULT_RUBRIC.tasks}
                 paidChecks={groupMeta?.paidChecks || null}
                 individual={groupMeta?.individual === true}
                 canInvite={!groupMeta?.assignmentId}

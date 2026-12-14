@@ -15,8 +15,9 @@ import {
 } from '../firebase/firestoreService';
 import FileTypeBadge from './FileTypeBadge';
 import DeadlineInput from '../courses/DeadlineInput';
+import TasksPanel from './TasksPanel';
 import { logger } from '../utils/logger';
-import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
+import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME, workspaceClosed } from '../utils/ownership';
 
 
 // Convert a stored deadline into the value a datetime-local input expects.
@@ -40,7 +41,7 @@ export default function WorkspaceDrive({
 }) {
   const [tree, setTree] = useState([]); // array of folders, with .folders and .rootFiles props
   const [members, setMembers] = useState([]);
-  const [tab, setTab] = useState('files'); // 'files' | 'members' | 'settings'
+  const [tab, setTab] = useState('files'); // 'files' | 'tasks' | 'members' | 'settings'
   const [currentFolderId, setCurrentFolderId] = useState(null); // null = root (desktop)
 
   const [createFile, setCreateFile] = useState(null); // { type } when the New-file modal is open
@@ -223,14 +224,14 @@ export default function WorkspaceDrive({
           {workspace?.name || 'Workspace'}
         </div>
         <div style={{ display: 'flex', gap: 4, background: panel, borderRadius: 8, padding: 3 }}>
-          {['files', 'members', 'settings'].map((t) => (
+          {['files', 'tasks', 'members', 'settings'].map((t) => (
             <button key={t} type="button" onClick={() => setTab(t)}
               style={{
                 background: tab === t ? 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)' : 'transparent',
                 color: tab === t ? '#fff' : sub, border: 'none', borderRadius: 6, padding: '6px 12px',
                 cursor: 'pointer', fontSize: 12, fontWeight: 600, textTransform: 'capitalize',
               }}>
-              {t === 'members' ? `Members (${members.length})` : t === 'settings' ? 'Settings' : 'Files'}
+              {t === 'members' ? `Members (${members.length})` : t === 'settings' ? 'Settings' : t === 'tasks' ? 'Tasks' : 'Files'}
             </button>
           ))}
         </div>
@@ -304,6 +305,12 @@ export default function WorkspaceDrive({
             )}
           </div>
         </div>
+      )}
+
+      {/* TASKS (PEER-43) */}
+      {tab === 'tasks' && (
+        <TasksPanel groupId={workspaceId} workspace={workspace} members={members} currentUser={currentUser} darkMode={darkMode}
+          readOnly={isReadOnly || workspaceClosed(workspace)} pushToast={pushToast} />
       )}
 
       {/* MEMBERS */}

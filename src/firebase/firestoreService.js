@@ -307,7 +307,6 @@ export async function bumpMemberActivity(groupId, uid) {
     {
       heatmap,
       contributions,
-      taskCompletion: Math.min(100, (snap.data()?.taskCompletion || 0) + 2),
     },
     { merge: true }
   );
@@ -1032,3 +1031,46 @@ export const subscribeAuditLog = (callback, max = 500, { start = null, end = nul
   );
 
 export const subscribeAllUsers = (callback) => listen(collection(db(), 'users'), callback, 'subscribeAllUsers');
+
+// ——— Tasks (PEER-43) ———
+// groups/{g}/tasks/{id}. Members add and edit them while the workspace is open; only the person
+// a task is given to marks it done, at the server's time (firestore.rules). See utils/tasks.js.
+
+export function subscribeTasks(groupId, callback, onError) {
+  return onSnapshot(
+    collection(db(), 'groups', groupId, 'tasks'),
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      logger.error('[subscribeTasks]', err.code, err.message);
+      onError?.(err);
+    }
+  );
+}
+
+export async function addTask(groupId, { title, assigneeId, assigneeName, user }) {
+  return addDoc(collection(db(), 'groups', groupId, 'tasks'), {
+    title,
+    assigneeId,
+    assigneeName: assigneeName || '',
+    createdBy: user.uid,
+    createdByName: user.name || '',
+    createdAt: serverTimestamp(),
+    done: false,
+    doneAt: null,
+    doneBy: null,
+  });
+}
+
+export async function editTask(groupId, taskId, { title, assigneeId, assigneeName }) {
+  return updateDoc(doc(db(), 'groups', groupId, 'tasks', taskId), { title, assigneeId, assigneeName: assigneeName || '' });
+}
+
+export async function setTaskDone(groupId, taskId, uid, done) {
+  return updateDoc(doc(db(), 'groups', groupId, 'tasks', taskId), done
+    ? { done: true, doneAt: serverTimestamp(), doneBy: uid }
+    : { done: false, doneAt: null, doneBy: null });
+}
+
+export async function deleteTask(groupId, taskId) {
+  return deleteDoc(doc(db(), 'groups', groupId, 'tasks', taskId));
+}
