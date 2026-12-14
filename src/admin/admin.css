@@ -47,7 +47,6 @@
 /* header: the same size as the dashboard's (PEER-39) */
 .pl-admin .top { position: sticky; top: 0; z-index: 100; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; padding: 12px max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px)); }
 .pl-admin .top .spacer { flex: 1; margin-left: -20px; }
-.pl-admin .role-tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--chip); border-radius: 6px; padding: 2px 6px; margin-left: -8px; }
 .pl-admin .hbtn { background: var(--chip); border: 1px solid var(--line); color: var(--fg); border-radius: 6px; padding: 6px 12px; font-size: 12px; transition: all .2s; }
 .pl-admin .hbtn:hover { border-color: var(--faint); }
 
@@ -269,7 +268,6 @@
   .pl-admin .side .sect { display: none; }
   .pl-admin .nav { width: auto; white-space: nowrap; padding: 8px 12px; font-size: 13px; }
   .pl-admin .grid2, .pl-admin .paybox { grid-template-columns: minmax(0, 1fr); }
-  .pl-admin .role-tag { display: none; }
   .pl-admin .top { gap: 8px; }
   /* the name chip keeps only its initials on small screens */
   .pl-admin .top button[aria-label^="Profile settings"] { padding: 4px !important; }
