@@ -281,3 +281,38 @@ describe('errors', () => {
     assert.deepEqual([r.status, r.body.code], [503, 'AUTH_UNAVAILABLE']);
   });
 });
+
+describe('deleting your own account (PEER-42)', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  beforeEach(() => {
+    clients.auth = fakeAuth({
+      tokens: {
+        ...TOKENS,
+        freshStudent: { ...TOKENS.student, auth_time: now() - 30 },
+        staleStudent: { ...TOKENS.student, auth_time: now() - 3600 },
+        freshLecturer: { ...TOKENS.lecturer, auth_time: now() - 30 },
+        freshAdmin: { ...TOKENS.college, auth_time: now() - 30 },
+      },
+    });
+  });
+
+  test('a student or lecturer who just typed their password reaches the store as themselves', async () => {
+    for (const token of ['freshStudent', 'freshLecturer']) {
+      const r = await call('POST', '/api/account/delete', { token, body: { confirm: 'DELETE' } });
+      assert.equal(r.status, 200, token);
+    }
+    assert.deepEqual(calls.map((c) => [c.method, c.args[0].uid, c.args.length]), [['deleteOwnAccount', 'st', 1], ['deleteOwnAccount', 'le', 1]]);
+  });
+
+  test('an old sign-in, a missing word, or an admin is refused before the store', async () => {
+    const stale = await call('POST', '/api/account/delete', { token: 'staleStudent', body: { confirm: 'DELETE' } });
+    assert.deepEqual([stale.status, stale.body.code], [401, 'RECENT_SIGN_IN_REQUIRED']);
+    assert.equal((await call('POST', '/api/account/delete', { token: 'student', body: { confirm: 'DELETE' } })).body.code, 'RECENT_SIGN_IN_REQUIRED', 'no auth_time');
+    for (const body of [{}, { confirm: 'delete' }, { confirm: 'DELETE', uid: 'someone-else' }]) {
+      assert.equal((await call('POST', '/api/account/delete', { token: 'freshStudent', body })).body.code, 'INVALID_BODY', JSON.stringify(body));
+    }
+    assert.equal((await call('POST', '/api/account/delete', { token: 'freshAdmin', body: { confirm: 'DELETE' } })).status, 403);
+    assert.equal((await call('POST', '/api/account/delete', { body: { confirm: 'DELETE' } })).status, 401);
+    assert.equal(calls.length, 0);
+  });
+});

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { getInitials, getAvatarColor } from '../utils/avatarHelpers';
 import { Link } from 'react-router-dom';
 import ChangePasswordForm from './ChangePasswordForm';
+import DeleteAccountForm from './DeleteAccountForm';
 import { THEMES, THEME_LABELS } from '../utils/theme';
 
 const LANGUAGE_LABELS = { en: 'English', dz: 'རྫོང་ཁ (Dzongkha)' };
@@ -13,6 +14,7 @@ const LANGUAGE_LABELS = { en: 'English', dz: 'རྫོང་ཁ (Dzongkha)' };
 export default function ProfilePanel({ user, onSave, onClose, saving = false, darkMode = true, theme = 'light', language = 'en', onPreferences }) {
   const [name, setName] = useState(user?.name || '');
   const [showPassword, setShowPassword] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   // Email and role are not editable.
   const email = user?.email || '';
 
@@ -166,6 +168,21 @@ export default function ProfilePanel({ user, onSave, onClose, saving = false, da
         </button>
         {showPassword && <ChangePasswordForm user={user} darkMode={darkMode} />}
       </section>
+      {(user?.role === 'student' || user?.role === 'lecturer') && (
+        // PEER-42: anyone but an admin can delete their own account.
+        <section className={`mt-5 pt-5 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`}>
+          <button
+            type="button"
+            onClick={() => setShowDelete((v) => !v)}
+            aria-expanded={showDelete}
+            className="w-full flex items-center justify-between text-sm font-bold bg-transparent border-0 p-0 cursor-pointer text-rose-600"
+          >
+            Delete my account
+            <span aria-hidden="true" className={sub}>{showDelete ? '−' : '+'}</span>
+          </button>
+          {showDelete && <DeleteAccountForm user={user} darkMode={darkMode} />}
+        </section>
+      )}
       {user?.role === 'student' && (
         <p className={`mt-5 text-xs ${sub}`}>
           Do you run a college, university or school?{' '}

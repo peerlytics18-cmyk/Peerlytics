@@ -52,5 +52,11 @@ Penalties apply only to the student who caused them, never to the whole group.
 
 ## Your choices
 
-You can change your name and password in the app under your profile. To have your account
-removed, ask your college administrator.
+You can change your name and password in the app under your profile. Students and lecturers
+can delete their own account there too ("Delete my account"), after typing their password again.
+That deletes your sign-in, profile, notifications and seat, and takes you out of your class and
+your own workspaces. Work you already handed in stays with your group and lecturer, with the
+versions and paste events behind its grade, because the grade and the others' work depend on
+it; the audit log keeps a line saying you deleted your account. A lecturer who still runs a class
+or module asks their college administrator to hand it over first. Administrators ask another
+administrator. What can and can't be deleted, and why, is in docs/crud.md.

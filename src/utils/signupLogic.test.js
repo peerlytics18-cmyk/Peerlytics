@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   changePasswordErrors,
+  deleteAccountErrors,
+  deleteAccountMessage,
   mapChangePasswordError,
   needsEmailVerification,
   passwordStrength,
@@ -52,4 +54,12 @@ test('change password form and errors', () => {
   assert.match(changePasswordErrors({ current: 'same12', next: 'same12', confirm: 'same12' }).next, /different/);
   assert.match(mapChangePasswordError({ code: 'auth/invalid-credential' }), /current password/);
   assert.match(mapChangePasswordError({ code: 'auth/requires-recent-login' }), /sign in again/);
+});
+
+test('PEER-42: deleting your own account needs the password (when there is one) and the word DELETE', () => {
+  assert.deepEqual(deleteAccountErrors({ password: '', confirm: 'delete', hasPassword: true }), { password: 'Type your password.', confirm: 'Type DELETE in capital letters.' });
+  assert.deepEqual(deleteAccountErrors({ password: '', confirm: ' DELETE ', hasPassword: false }), {}, 'a Google account confirms with Google');
+  assert.deepEqual(deleteAccountErrors({ password: 'x', confirm: 'DELETE', hasPassword: true }), {});
+  assert.match(deleteAccountMessage({ code: 'HAND_OVER_REQUIRED' }), /institution admin/);
+  assert.equal(deleteAccountMessage({ code: 'auth/invalid-credential' }), 'Your current password is not right.');
 });

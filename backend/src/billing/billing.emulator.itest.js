@@ -836,3 +836,52 @@ describe('handing over a lecturer’s classes and modules (PEER-41)', () => {
     await assert.rejects(store.handOverFormer('cst', 'lec-1', { successorId: 'lec-2', reason: 'Fix' }, collegeAdmin), { code: 'NOTHING_TO_HAND_OVER' });
   });
 });
+
+describe('deleting your own account (PEER-42)', () => {
+  beforeEach(setUp);
+
+  async function account(uid, role, collegeId = null) {
+    await auth.createUser({ uid, email: `${uid}@cst.edu.bt`, displayName: uid });
+    await auth.setCustomUserClaims(uid, { role, collegeId });
+    await db.doc(`users/${uid}`).set({ name: uid, email: `${uid}@cst.edu.bt`, role, collegeId });
+  }
+  const me = (uid, role, collegeId = null) => ({ uid, email: `${uid}@cst.edu.bt`, role, collegeId });
+
+  test('a student leaves their class and workspaces, and their profile, inbox and sign-in go', async () => {
+    await account('stu-1', 'student');
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturers: [], studentCount: 2 });
+    await db.doc('classes/c1/members/stu-1').set({ name: 'stu-1', role: 'student' });
+    await db.doc('studentClasses/stu-1').set({ classId: 'c1' });
+    await db.doc('groups/own').set({ name: 'Own', memberIds: ['stu-1', 'stu-2'], lecturerIds: [] });
+    await db.doc('groups/course').set({ name: 'Group 1', assignmentId: 'a1', memberIds: ['stu-1'], lecturerIds: ['lec-1'] });
+    await db.doc('users/stu-1/notifications/n1').set({ message: 'hi' });
+
+    assert.deepEqual(await store.deleteOwnAccount(me('stu-1', 'student')), { uid: 'stu-1', deleted: true });
+    await assert.rejects(auth.getUser('stu-1'), { code: 'auth/user-not-found' });
+    const [profile, place, member, klass, note] = await Promise.all(['users/stu-1', 'studentClasses/stu-1', 'classes/c1/members/stu-1', 'classes/c1', 'users/stu-1/notifications/n1'].map((p) => db.doc(p).get()));
+    assert.deepEqual([profile.exists, place.exists, member.exists, klass.get('studentCount'), note.exists], [false, false, false, 1, false]);
+    assert.deepEqual((await db.doc('groups/own').get()).get('memberIds'), ['stu-2']);
+    assert.deepEqual((await db.doc('groups/course').get()).get('memberIds'), ['stu-1'], 'handed-in group work keeps its members');
+    const [entry] = (await db.collection('auditLog').get()).docs.map((d) => d.data());
+    assert.deepEqual([entry.action, entry.actorUid, entry.reason], ['Account deleted', 'stu-1', 'Deleted their own account']);
+  });
+
+  test('an admin deleting a student also takes them out of their class (it used to stay counted)', async () => {
+    await account('stu-2', 'student');
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', lecturerIds: [], lecturers: [], studentCount: 1 });
+    await db.doc('studentClasses/stu-2').set({ classId: 'c1' });
+    await store.deleteAccount('stu-2', { reason: 'Duplicate' }, { ...actor, role: 'superAdmin', collegeId: null });
+    assert.equal((await db.doc('classes/c1').get()).get('studentCount'), 0);
+  });
+
+  test('a lecturer who owns a class is sent to their admin; one who owns nothing can go; admins cannot', async () => {
+    await account('lec-1', 'lecturer', 'cst');
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturers: [], studentCount: 0 });
+    await assert.rejects(store.deleteOwnAccount(me('lec-1', 'lecturer', 'cst')), { code: 'HAND_OVER_REQUIRED' });
+    assert.equal((await db.doc('users/lec-1').get()).exists, true);
+    await db.doc('classes/c1').delete();
+    await store.deleteOwnAccount(me('lec-1', 'lecturer', 'cst'));
+    assert.equal((await db.doc('users/lec-1').get()).exists, false);
+    await assert.rejects(store.deleteOwnAccount(me('ca-1', 'collegeAdmin', 'cst')), { code: 'ADMIN_SELF_DELETE' });
+  });
+});

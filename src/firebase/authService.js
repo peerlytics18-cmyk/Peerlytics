@@ -12,6 +12,7 @@ import {
   sendEmailVerification,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   updatePassword,
 } from 'firebase/auth';
 import { getFirebaseAuth } from './config';
@@ -113,6 +114,21 @@ export async function changePassword(currentPassword, newPassword) {
   const credential = EmailAuthProvider.credential(fbUser.email, currentPassword);
   await reauthenticateWithCredential(fbUser, credential);
   await updatePassword(fbUser, newPassword);
+}
+
+/**
+ * PEER-42: delete your own account. The password (or, for a Google account, Google) is checked
+ * again first, since the server asks for a sign-in from the last few minutes; then the backend
+ * deletes the account and this browser signs out.
+ */
+export async function deleteMyAccount(password, remove) {
+  const fbUser = auth().currentUser;
+  if (!fbUser?.email) throw new Error('Please sign in first.');
+  if (password) await reauthenticateWithCredential(fbUser, EmailAuthProvider.credential(fbUser.email, password));
+  else await reauthenticateWithPopup(fbUser, new GoogleAuthProvider());
+  await fbUser.getIdToken(true);
+  await remove();
+  await signOut(auth()).catch(() => {});
 }
 
 export async function signUp({ email, password, name }) {

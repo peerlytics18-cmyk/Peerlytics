@@ -22,6 +22,8 @@ export const reasonBody = z.object({ reason }).strict();
 const successorId = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const deleteAccountBody = z.object({ reason, successorId: successorId.optional() }).strict();
 export const removeLecturerBody = z.object({ successorId: successorId.optional() }).strict();
+// PEER-42: deleting your own account; the word is typed by the person, as in the admin screens.
+export const deleteOwnAccountBody = z.object({ confirm: z.literal('DELETE') }).strict();
 export const handOverBody = z.object({ reason, successorId }).strict();
 export const extendBody = z.object({ reason: optionalReason }).strict();
 

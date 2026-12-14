@@ -34,6 +34,8 @@ const MESSAGES = {
   WRONG_DOMAIN: "That address isn't at your institution's email domain.",
   LECTURER_NOT_FOUND: 'That lecturer does not exist.',
   NOT_AT_COLLEGE: 'That lecturer is not at your institution.',
+  RECENT_SIGN_IN_REQUIRED: 'Type your password again to delete your account.',
+  ADMIN_SELF_DELETE: 'An administrator account is deleted by another administrator.',
   HAND_OVER_REQUIRED: 'This lecturer owns classes or modules. Choose another lecturer to take them over first.',
   SUCCESSOR_INVALID: 'Choose an active lecturer at the same institution to take over.',
   STILL_A_LECTURER: 'That person is still a lecturer here. Delete or remove them from Lecturers instead.',

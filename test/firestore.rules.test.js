@@ -204,6 +204,14 @@ test('allows updating your own profile fields other than role', async () => {
   await assertSucceeds(updateDoc(doc(db, 'users/student-3'), { name: 'Renamed', classSection: 'CS Year 2' }));
 });
 
+// PEER-42: deleting an account goes through POST /api/account/delete (fresh sign-in, hand-over,
+// class count), never a client delete, not even of your own profile or someone else's.
+test('denies deleting any profile from the browser, your own included', async () => {
+  await seedUser('student-5', { uid: 'student-5', name: 'S', role: 'student' });
+  await assertFails(deleteDoc(doc(testEnvironment.authenticatedContext('student-5').firestore(), 'users/student-5')));
+  await assertFails(deleteDoc(doc(testEnvironment.authenticatedContext('lecturer-1').firestore(), 'users/student-5')));
+});
+
 test('denies setting the role of another user', async () => {
   await seedUser('student-4', { uid: 'student-4', name: 'S', role: 'student', groupId: null });
   const db = testEnvironment.authenticatedContext('student-1').firestore();

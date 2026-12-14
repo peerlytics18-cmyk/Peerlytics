@@ -100,7 +100,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await expect(student.getByText('Group 10').first()).toBeVisible();
 
   // The lecturer sees the place taken and moves the student, but has no way into the workspace.
-  await lecturer.reload();
+  // PEER-42: a reload keeps the screen in the address (Modules here), so open the home screen.
+  await lecturer.goto('/dashboard');
   // PEER-37: the lecturer's home starts with their classes, work to review and deadlines.
   await expect(lecturer.getByRole('heading', { name: 'Your teaching' })).toBeVisible();
   await expect(lecturer.getByText('Group report').first()).toBeVisible();

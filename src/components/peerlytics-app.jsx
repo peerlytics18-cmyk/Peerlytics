@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import Toast from './Toast';
 import Logo from './Logo';
@@ -44,7 +44,7 @@ import {
   getGroup,
 } from '../firebase/firestoreService';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { locationFromSearch, searchFor } from '../utils/dashboardLocation';
+import { HOME_TAB, backLabel, locationFromSearch, searchFor } from '../utils/dashboardLocation';
 import { canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
 import { useAuth } from '../context/AuthContext';
 import { useThemePreference } from '../hooks/useThemePreference';
@@ -349,49 +349,89 @@ const PeerlyticsDashboard = () => {
     [activeWorkspaceId, activeGroupId, currentUser?.name]
   );
 
-  // Reloading keeps the open workspace and document (utils/dashboardLocation.js): they are
-  // read back from the address once, then the address follows what is open.
+  // PEER-42: the address names the place: tab, open module, workspace and document
+  // (utils/dashboardLocation.js). Every move adds a history entry, so the browser's and the
+  // phone's Back and Forward buttons work; reloading, Back and Forward read the address and open
+  // that place. Before PEER-42 the address was only rewritten, so Back left Peerlytics.
   const location = useLocation();
   const [restored, setRestored] = useState(false);
+  const [openCourseId, setOpenCourseId] = useState(null); // the module page open in Modules
+  const written = useRef(null); // the address this screen wrote last
+  const applying = useRef(false); // opening a place read from the address
+  const replaceNext = useRef(false); // the first write after that replaces instead of adding
+  const backFrom = useRef(null); // "Back to …" for the next history entry
   useEffect(() => {
-    if (!currentUser?.uid || restored) return;
-    const { workspaceId, fileId } = locationFromSearch(location.search);
-    if (!workspaceId) {
-      setRestored(true);
-      return;
-    }
+    if (!currentUser?.uid) return undefined;
+    const search = location.search || '';
+    if (restored && search === written.current) return undefined; // our own write
+    const place = locationFromSearch(search);
     let cancelled = false;
-    // A workspace that is gone, or not this user's, falls back to the home screen.
-    Promise.all([
-      getGroup(workspaceId).catch(() => null),
-      fileId ? getWorkspaceFile(workspaceId, fileId).catch(() => null) : null,
-    ])
-      .then(([group, file]) => {
-        if (cancelled || !group) return;
-        setActiveWorkspaceId(workspaceId);
-        setSelectedGroup(workspaceId);
-        setActiveTab('drive');
-        if (file) {
-          setOpenFile(file);
-          setActiveTab('editor');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setRestored(true);
-      });
+    applying.current = true;
+    const open = async () => {
+      if (place.workspaceId) {
+        const [group, file] = await Promise.all([
+          getGroup(place.workspaceId).catch(() => null),
+          place.fileId ? getWorkspaceFile(place.workspaceId, place.fileId).catch(() => null) : null,
+        ]);
+        if (cancelled) return;
+        // A workspace that is gone, or not this user's, falls back to the home screen.
+        if (!group) return setActiveTab(HOME_TAB);
+        setActiveWorkspaceId(place.workspaceId);
+        setSelectedGroup(place.workspaceId);
+        setOpenFile(file || null);
+        setActiveTab(file ? 'editor' : 'drive');
+        return undefined;
+      }
+      // The first load of the plain address keeps the start tab (a pending join code opens Modules).
+      if (!restored && !place.tab) return undefined;
+      setActiveTab(place.tab || HOME_TAB);
+      setOpenCourseId(place.courseId);
+      return undefined;
+    };
+    open().finally(() => {
+      if (cancelled) return;
+      applying.current = false;
+      written.current = search;
+      replaceNext.current = true;
+      setRestored(true);
+    });
     return () => {
       cancelled = true;
+      applying.current = false;
     };
   }, [currentUser?.uid, restored, location.search]);
 
+  // A module page belongs to the Modules tab: leaving the tab closes it, as before PEER-42.
+  useEffect(() => {
+    if (activeTab !== 'courses' && !applying.current) setOpenCourseId(null);
+  }, [activeTab]);
+
   const placeSearch = searchFor(
-    { workspaceId: activeWorkspaceId, fileId: activeTab === 'editor' ? openFile?.id : null },
+    { tab: activeTab, courseId: openCourseId, workspaceId: activeWorkspaceId, fileId: openFile?.id },
     location.search
   );
   useEffect(() => {
-    if (!restored || placeSearch === (location.search || '')) return;
-    navigate({ pathname: location.pathname, search: placeSearch }, { replace: true });
+    if (!restored || applying.current) return;
+    if (placeSearch === (location.search || '')) {
+      replaceNext.current = false;
+      return;
+    }
+    const replace = replaceNext.current;
+    replaceNext.current = false;
+    const backTo = replace ? null : backFrom.current;
+    backFrom.current = null;
+    written.current = placeSearch;
+    navigate({ pathname: location.pathname, search: placeSearch }, { replace, state: backTo ? { backTo } : null });
   }, [restored, placeSearch, location.pathname, location.search, navigate]);
+
+  // "Back to …" after a jump from one area to another (Modules → a workspace, Submitted Work →
+  // AI Report, …). The label rides on the history entry, so Back and Forward keep it right.
+  const here = useRef({ tab: activeTab, courseId: openCourseId });
+  here.current = { tab: activeTab, courseId: openCourseId };
+  const markBack = useCallback(() => {
+    backFrom.current = backLabel(here.current.tab, { courseId: here.current.courseId });
+  }, []);
+  const backTo = location.state?.backTo || null;
 
   /** Where a notification leads (PEER-38). Only links that passed cleanLink() get here. */
   const openNotice = useCallback(async (link) => {
@@ -407,6 +447,7 @@ const PeerlyticsDashboard = () => {
       pushToast('That workspace is no longer available to you.');
       return;
     }
+    backFrom.current = backLabel(here.current.tab, { courseId: here.current.courseId }) || 'Back';
     setActiveWorkspaceId(link.groupId);
     setSelectedGroup(link.groupId);
     setGroupMeta(group);
@@ -421,12 +462,13 @@ const PeerlyticsDashboard = () => {
 
   const openWorkspace = useCallback((ws) => {
     if (!ws?.id) return;
+    markBack();
     setActiveWorkspaceId(ws.id);
     setSelectedGroup(ws.id);
     setGroupMeta(ws);
     setActiveTab('drive');
     setOpenFile(null);
-  }, []);
+  }, [markBack]);
 
   const createGroup = async () => {
     if (!currentUser) return;
@@ -1184,6 +1226,8 @@ const PeerlyticsDashboard = () => {
                 onClick={() => {
                   setActiveTab(item.id);
                   if (item.id === 'projects') { setActiveWorkspaceId(null); setOpenFile(null); }
+                  // PEER-42: Modules in the sidebar opens the list, also from inside a module.
+                  if (item.id === 'courses') setOpenCourseId(null);
                 }}
                 className={`group w-full px-3 py-2.5 rounded-lg text-[13px] text-left flex items-center gap-2.5 transition active:scale-[0.98] ${
                   isActive
@@ -1322,6 +1366,19 @@ const PeerlyticsDashboard = () => {
           overflowY: (activeTab === 'drive' || activeTab === 'editor') ? 'hidden' : 'auto',
           padding: (activeTab === 'drive' || activeTab === 'editor') ? 0 : '30px',
         }}>
+          {backTo && (
+            <div style={{ padding: (activeTab === 'drive' || activeTab === 'editor') ? '10px 22px 0' : '0 0 14px' }}>
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-[0.98] ${
+                  darkMode ? 'border-ink-700 text-ink-200 hover:bg-white/5' : 'border-slate-200 text-slate-700 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <span aria-hidden="true">←</span> {backTo}
+              </button>
+            </div>
+          )}
           {/* DASHBOARD VIEW — superseded by the AnalyticsPanel-based Analysis block below */}
           {false && (
             <div>
@@ -2363,6 +2420,7 @@ const PeerlyticsDashboard = () => {
               onSelectSubmission={(sub, isSelected) => {
                 setSelectedSubmission(isSelected ? null : sub);
                 if (!isSelected) {
+                  if (isLecturer) markBack();
                   setActiveWorkspaceId(sub.workspaceId);
                   setSelectedGroup(sub.workspaceId);
                   // Lecturer: open the AI Report review screen for this submission.
@@ -2372,6 +2430,7 @@ const PeerlyticsDashboard = () => {
                 }
               }}
               onOpenReport={(sub) => {
+                markBack();
                 setSelectedSubmission(sub);
                 setActiveWorkspaceId(sub.workspaceId);
                 setSelectedGroup(sub.workspaceId);
@@ -2405,7 +2464,10 @@ const PeerlyticsDashboard = () => {
               uid={currentUser?.uid}
               pushToast={pushToast}
               onClassJoined={refreshProfile}
+              openCourseId={openCourseId}
+              onOpenCourse={setOpenCourseId}
               onOpenWorkspace={(id) => {
+                markBack();
                 setActiveWorkspaceId(id);
                 setSelectedGroup(id);
                 setActiveTab('drive');
@@ -2420,6 +2482,7 @@ const PeerlyticsDashboard = () => {
               darkMode={darkMode}
               isLecturer={isLecturer}
               onOpenWorkspace={(w) => {
+                markBack();
                 setActiveWorkspaceId(w.id);
                 setSelectedGroup(w.id);
                 setActiveTab('drive');
