@@ -647,14 +647,13 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         classes: classDocs.filter((d) => (d.get('lecturerIds') || []).includes(uid)),
         courses: courseDocs.filter((d) => (d.get('lecturerIds') || []).includes(uid)),
       });
-      const groups = await groupsOfLecturers(profiles.map((p) => p.uid));
       const rows = profiles.map((p) => ({
         uid: p.uid,
         name: p.name || p.email || 'Lecturer',
         email: p.email || '',
         hasSeat: seats.has(p.uid),
         accountSince: toMillis(p.createdAt) ?? null, // PEER-36
-        courses: groups.filter((g) => (g.lecturerIds || []).includes(p.uid)).length,
+        courses: teachingBy(p.uid).courses.length, // modules they teach (PEER-41; was groups)
         // PEER-41: leaving would leave a class or module without its lecturer.
         mustHandOver: needsSuccessor(p.uid, teachingBy(p.uid)),
       }));
@@ -865,8 +864,43 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       ]);
       const covered = isCovered(subscriptionState(subData(subSnap), { graceDays: grace, now: now() }));
       const names = new Map(profiles.map((p) => [p.uid, p.name || p.email || 'Lecturer']));
-      const groups = await groupsOfLecturers(profiles.map((p) => p.uid));
-      return groups
+      // PEER-41: the modules lecturers made in their classes, each with its assignments and groups;
+      // workspaces that belong to no module are listed apart, so groups never pose as courses.
+      const [{ classDocs, courseDocs }, groups] = await Promise.all([collegeTeachingDocs(collegeId), groupsOfLecturers(profiles.map((p) => p.uid))]);
+      const classOf = new Map(classDocs.map((d) => [d.id, d]));
+      const ids = courseDocs.map((d) => d.id);
+      const [assignments, moduleGroups] = [[], []];
+      for (const part of chunks(ids)) {
+        const [a, g] = await Promise.all([col('assignments').where('courseId', 'in', part).get(), col('groups').where('courseId', 'in', part).get()]);
+        assignments.push(...a.docs);
+        moduleGroups.push(...g.docs);
+      }
+      const t = now();
+      const modules = courseDocs
+        .map((d) => {
+          const lecturerIds = d.get('lecturerIds') || [];
+          const own = lecturerIds.filter((id) => names.has(id));
+          const mine = assignments.filter((a) => a.get('courseId') === d.id);
+          const next = mine.map((a) => toMillis(a.get('deadline'))).filter((ms) => ms != null && ms > t).sort((x, y) => x - y)[0] ?? null;
+          const grp = moduleGroups.filter((g) => g.get('courseId') === d.id);
+          return {
+            id: d.id,
+            code: d.get('code') || '',
+            title: d.get('title') || 'Untitled',
+            className: classOf.get(d.get('classId'))?.get('name') || d.get('className') || '',
+            lecturers: own.map((id) => names.get(id)),
+            orphaned: lecturerIds.length === 0 || own.length < lecturerIds.length,
+            students: Number(classOf.get(d.get('classId'))?.get('studentCount')) || 0,
+            assignments: mine.length,
+            groups: grp.length,
+            handedIn: grp.filter((g) => (g.get('submittedToLecturers') || []).length > 0 || g.get('submitted') === true).length,
+            nextDeadline: next,
+            covered: covered && own.some((id) => seats.has(id)),
+          };
+        })
+        .sort((a, b) => a.className.localeCompare(b.className) || a.code.localeCompare(b.code) || a.title.localeCompare(b.title));
+      const workspaces = groups
+        .filter((g) => !g.courseId && (!g.collegeId || g.collegeId === collegeId))
         .map((g) => {
           const own = (g.lecturerIds || []).filter((id) => names.has(id));
           return {
@@ -874,11 +908,12 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
             name: g.name || 'Untitled',
             lecturers: own.map((id) => names.get(id)),
             students: (g.memberIds || []).length,
-            deadline: g.deadline || null,
+            deadline: toMillis(g.deadlineAt) ?? (g.deadline ? Date.parse(g.deadline) || null : null),
             covered: covered && own.some((id) => seats.has(id)),
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
+      return { modules, workspaces };
     },
 
     async usage(collegeId, month = monthKey(now())) {
@@ -912,12 +947,12 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     },
 
     async overview(collegeId) {
-      const [lect, use, courseList] = await Promise.all([this.lecturers(collegeId), this.usage(collegeId), this.courses(collegeId)]);
+      const [lect, use, { modules }] = await Promise.all([this.lecturers(collegeId), this.usage(collegeId), this.courses(collegeId)]);
       return {
         lecturers: lect.lecturers.length,
         withoutSeat: lect.lecturers.filter((l) => !l.hasSeat).map((l) => ({ uid: l.uid, name: l.name })),
         seatsUsed: lect.seatsUsed,
-        courses: courseList.length,
+        courses: modules.length,
         students: use.students,
         studentLimit: use.studentLimit,
         checks: use.planMonth.checks,
