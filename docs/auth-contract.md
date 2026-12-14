@@ -187,6 +187,16 @@ A notification's `link` is never an address: it is `{ view: 'workspace', groupId
 - PEER-41, handing over: classes and modules keep their lecturer's uid, so a lecturer who owns a class or module, or is its only lecturer, can't be deleted or removed without `successorId` (`409 HAND_OVER_REQUIRED`). The successor must be an active lecturer of the same college (`400 SUCCESSOR_INVALID`). They become the owner (`ownerId`, `lecturerName`), take the leaver's place in `lecturerIds`, `lecturers` and the class's `members`, and in the groups' `lecturerIds` and `submittedToLecturers`, so they see what was handed in. `GET /api/college/lecturers` says per lecturer whether a hand-over is needed (`mustHandOver`).
 - Classes and modules left by someone who is no longer a lecturer at the college (deleted or removed before PEER-41) are listed by `GET /api/college/classes` in `formerLecturers`, and `hand-over` gives them to a lecturer (`409 STILL_A_LECTURER` for a current one, `404 NOTHING_TO_HAND_OVER` when nothing is left). The code is `backend/src/billing/handOver.js`.
 
+### Deleting your own account (PEER-42)
+
+| Route | Who | Body |
+|---|---|---|
+| `POST /api/account/delete` | student, lecturer | `{ "confirm": "DELETE" }` |
+
+- The token must come from a sign-in in the last five minutes (`auth_time`), otherwise `401 RECENT_SIGN_IN_REQUIRED`; the app signs in again with the password or Google first. Admins get `403 ADMIN_SELF_DELETE`.
+- It does what an admin's delete does (above), and also takes the student out of their class (`studentCount` goes down) and deletes their inbox. A lecturer who must hand over gets `409 HAND_OVER_REQUIRED`; there is no `successorId` here, because the college admin chooses.
+- The whole table of who may create, read, update and delete what is `docs/crud.md`.
+
 ## 6. Setup and migration
 
 - **First superAdmin:** a one-off script in `backend/src/auth/` run with `FIREBASE_SERVICE_ACCOUNT` set, for example `node backend/src/auth/set-role.js <uid> superAdmin`. It is not an HTTP route.

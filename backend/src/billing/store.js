@@ -150,6 +150,53 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     return { classDocs, courseDocs };
   }
 
+  /**
+   * Delete an account for good (PEER-35; PEER-41 hand-over; PEER-42 also by its owner): the person
+   * leaves every workspace's member and lecturer lists and their class, gives back their seat and
+   * any open invitation, and their profile, inbox and sign-in go. Handed-in work, reports and
+   * grades stay: they belong to the group and the lecturer. Groups made for an assignment keep
+   * their students, so the course's places stay right.
+   */
+  async function removeAccount(who, { reason, successorId }, actor) {
+    const { uid } = who;
+    // PEER-41: a lecturer's classes and modules go to the lecturer the admin picked.
+    const [teaching, asMember, successor, place] = await Promise.all([
+      teachingOf(db, uid),
+      col('groups').where('memberIds', 'array-contains', uid).get(),
+      successorFor(uid, successorId, who.collegeId),
+      col('studentClasses').doc(uid).get(),
+    ]);
+    if (!successor && needsSuccessor(uid, teaching)) fail(409, 'HAND_OVER_REQUIRED');
+    const writes = handOverWrites(uid, successor, teaching);
+    for (const g of asMember.docs) {
+      if (g.get('assignmentId')) continue;
+      writes.push((b) => b.update(g.ref, { memberIds: FieldValue.arrayRemove(uid) }));
+    }
+    // PEER-42: a student also leaves their class, so its student count stays right.
+    if (place.exists && place.get('classId')) {
+      const klass = col('classes').doc(place.get('classId'));
+      writes.push((b) => b.delete(klass.collection('members').doc(uid)));
+      writes.push((b) => b.update(klass, { studentCount: FieldValue.increment(-1) }));
+      writes.push((b) => b.delete(place.ref));
+    }
+    if (who.collegeId) writes.push((b) => b.delete(col('colleges').doc(who.collegeId).collection('seats').doc(uid)));
+    if (who.email) writes.push((b) => b.delete(col('lecturerInvites').doc(who.email.toLowerCase())));
+    writes.push((b) => b.delete(col('users').doc(uid)));
+    writes.push((b) =>
+      b.set(auditRef(), auditEntry(actor, 'Account deleted', {
+        target: `${who.name || who.email || uid}${who.role ? ` · ${who.role}` : ''}`,
+        reason,
+        details: { uid, role: who.role, collegeId: who.collegeId, workspaces: teaching.groups.length + asMember.size, ...(successor ? { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) } : {}) },
+      }))
+    );
+    await commitAll(writes);
+    // Their own inbox; deleting the profile leaves its subcollections behind.
+    await db.recursiveDelete(inbox(db, uid));
+    // Last: if anything above failed, the account is still there and the delete can be tried again.
+    await auth.deleteUser(uid);
+    return { uid, deleted: true };
+  }
+
   async function requireCollege(collegeId) {
     const snap = await col('colleges').doc(collegeId).get();
     if (!snap.exists) fail(404, 'COLLEGE_NOT_FOUND');
@@ -605,32 +652,19 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
      */
     async deleteAccount(uid, { reason, successorId }, actor) {
       const who = await manageable(uid, actor);
-      // PEER-41: a lecturer's classes and modules go to the lecturer the admin picked.
-      const [teaching, asMember, successor] = await Promise.all([
-        teachingOf(db, uid),
-        col('groups').where('memberIds', 'array-contains', uid).get(),
-        successorFor(uid, successorId, who.collegeId),
-      ]);
-      if (!successor && needsSuccessor(uid, teaching)) fail(409, 'HAND_OVER_REQUIRED');
-      const writes = handOverWrites(uid, successor, teaching);
-      for (const g of asMember.docs) {
-        if (g.get('assignmentId')) continue;
-        writes.push((b) => b.update(g.ref, { memberIds: FieldValue.arrayRemove(uid) }));
-      }
-      if (who.collegeId) writes.push((b) => b.delete(col('colleges').doc(who.collegeId).collection('seats').doc(uid)));
-      if (who.email) writes.push((b) => b.delete(col('lecturerInvites').doc(who.email.toLowerCase())));
-      writes.push((b) => b.delete(col('users').doc(uid)));
-      writes.push((b) =>
-        b.set(auditRef(), auditEntry(actor, 'Account deleted', {
-          target: `${who.name || who.email || uid}${who.role ? ` · ${who.role}` : ''}`,
-          reason,
-          details: { uid, role: who.role, collegeId: who.collegeId, workspaces: teaching.groups.length + asMember.size, ...(successor ? { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) } : {}) },
-        }))
-      );
-      await commitAll(writes);
-      // Last: if anything above failed, the account is still there and the delete can be tried again.
-      await auth.deleteUser(uid);
-      return { uid, deleted: true };
+      return removeAccount(who, { reason, successorId }, actor);
+    },
+
+    /**
+     * PEER-42: a student or lecturer deletes their own account, the same way an admin would. A
+     * lecturer who owns classes or modules is refused (HAND_OVER_REQUIRED): their institution
+     * admin chooses who takes over. Admins are removed by another admin, never by themselves.
+     */
+    async deleteOwnAccount(user) {
+      if (user.role !== 'student' && user.role !== 'lecturer') fail(403, 'ADMIN_SELF_DELETE');
+      const stored = await profile(user.uid);
+      const who = { uid: user.uid, role: user.role, collegeId: user.collegeId ?? stored?.collegeId ?? null, email: user.email || stored?.email || null, name: stored?.name || null };
+      return removeAccount(who, { reason: 'Deleted their own account' }, { ...user, name: who.name || user.email });
     },
 
     // ── college admin ──────────────────────────────────────────────────────────────────────

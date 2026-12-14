@@ -56,6 +56,9 @@ export function createApi(client) {
     /** Accept a college admin's lecturer invitation (getMe().invite). */
     acceptInvite: () => client.request('/api/auth/accept-invite', { method: 'POST', body: {} }),
 
+    /** PEER-42: delete your own account (student or lecturer), right after typing the password again. */
+    deleteOwnAccount: () => client.request('/api/account/delete', { method: 'POST', body: { confirm: 'DELETE' } }),
+
     /** A workspace of your own. deadline is an ISO string or null. Free accounts have a limit. */
     createWorkspace: ({ name, deadline = null }) => client.request('/api/workspaces', { method: 'POST', body: { name, deadline } }),
 

@@ -337,3 +337,20 @@ test('PEER-38: the invite notice goes to the server with only the person', async
   await api.sendInviteNotice('group/1', 'u1');
   assert.deepEqual([calls[0].init.method, calls[0].url, JSON.parse(calls[0].init.body)], ['POST', '/api/groups/group%2F1/invite-notice', { uid: 'u1' }]);
 });
+
+test('PEER-41/42: who takes over is sent only when chosen; deleting your own account sends the typed word', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: {} });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.deleteLecturer('le1', { reason: 'Left' });
+  await api.deleteLecturer('le1', { reason: 'Left', successorId: 'le2' });
+  await api.removeLecturer('le1', { successorId: 'le2' });
+  await api.handOverFormer('le0', { successorId: 'le2', reason: 'Left' });
+  await api.deleteOwnAccount();
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url, c.init.body ? JSON.parse(c.init.body) : null]), [
+    ['POST', '/api/college/lecturers/le1/delete', { reason: 'Left' }],
+    ['POST', '/api/college/lecturers/le1/delete', { reason: 'Left', successorId: 'le2' }],
+    ['DELETE', '/api/college/lecturers/le1', { successorId: 'le2' }],
+    ['POST', '/api/college/former-lecturers/le0/hand-over', { successorId: 'le2', reason: 'Left' }],
+    ['POST', '/api/account/delete', { confirm: 'DELETE' }],
+  ]);
+});

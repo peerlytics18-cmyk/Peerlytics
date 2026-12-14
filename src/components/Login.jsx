@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Logo from './Logo';
 import AuthAlert from './AuthAlert';
@@ -29,6 +29,11 @@ export default function Login() {
     new URLSearchParams(window.location.search).get('reset') === 'done' ? 'Your password was changed. Sign in with the new one.' : ''
   );
   const [loading, setLoading] = useState(false);
+  // PEER-42: once signed in, GuestRoute usually opens the dashboard and this screen goes away.
+  // The redirect below is only for when it hasn't; a late one replaced the place someone had
+  // already opened (their first tab) with the bare dashboard, so it runs at once and only here.
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -38,8 +43,7 @@ export default function Login() {
     try {
       const sessionUser = await signIn(email, password);
       applyProfile(sessionUser);
-      setSuccess('Signed in successfully! Redirecting to dashboard…');
-      setTimeout(() => navigate('/dashboard', { replace: true }), 500);
+      if (mounted.current) navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
