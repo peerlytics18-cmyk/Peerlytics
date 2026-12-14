@@ -6,7 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { applyRole, claimsToRole } from '../auth/roles.js';
 
 /** @param {object} ctx what createBillingStore shares: db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege */
-export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege }) {
+export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds }) {
   const requestRef = (uid) => db.collection('collegeRequests').doc(uid);
 
   /** Read the request for review. Someone who got another role meanwhile keeps that one. */
@@ -27,6 +27,7 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
   return {
     /** A refused request can be corrected and sent again. */
     async requestCollege(user, form) {
+      const admins = await superAdminIds();
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(requestRef(user.uid));
         if (snap.exists && snap.get('status') !== 'rejected') fail(409, 'REQUEST_PENDING');
@@ -36,6 +37,9 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
           email: user.email || '',
           status: 'pending',
           requestedAt: FieldValue.serverTimestamp(),
+        });
+        tellSuperAdmins(tx, admins, `asked to register ${form.name}.`, {
+          type: 'request', actor: { uid: user.uid, name: user.name || user.email }, screen: 'sa-colleges',
         });
       });
       return { status: 'pending' };
@@ -53,7 +57,9 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
         await makeCollege(tx, collegeRef, { name: r.name, type: r.type, emailDomain: r.emailDomain }, actor, [uid]);
         tx.update(requestRef(uid), { status: 'approved', collegeId: collegeRef.id, ...reviewed(actor) });
         tx.create(auditRef(), auditEntry(actor, 'Registration approved', { target: `${r.email} · ${r.name}`, details: { uid, collegeId: collegeRef.id } }));
-        await notify(tx, uid, `${r.name} is registered. Sign out and in again to open its admin screens.`);
+        await notify(tx, uid, `approved the registration of ${r.name}. Sign out and in again to open its admin screens.`, {
+          type: 'registration', actor, link: { view: 'admin', screen: 'ca-overview' },
+        });
         return r;
       });
       // If this fails the institution is there without its admin, and "Appoint admin" finishes it.
@@ -68,7 +74,7 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
         const r = await pending(tx, uid);
         tx.update(requestRef(uid), { status: 'rejected', reason, ...reviewed(actor) });
         tx.create(auditRef(), auditEntry(actor, 'Registration rejected', { target: `${r.email} · ${r.name}`, reason, details: { uid } }));
-        await notify(tx, uid, `The registration of ${r.name} was not approved: ${reason}`);
+        await notify(tx, uid, `did not approve the registration of ${r.name}: ${reason}`, { type: 'registration', actor });
         return r;
       });
       await tell(request.email, `Your Peerlytics registration of ${request.name}`,

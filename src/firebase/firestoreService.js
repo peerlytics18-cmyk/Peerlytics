@@ -19,6 +19,7 @@ import {
   increment,
   arrayUnion,
   Timestamp,
+  writeBatch,
 } from 'firebase/firestore';
 import { getFirestoreDb } from './config';
 import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
@@ -201,50 +202,34 @@ export async function addGroupMember(groupId, { uid, name, role }) {
 
 }
 
-export async function sendUserNotification(targetUserId, payload) {
-  if (!targetUserId) return;
-  await addDoc(collection(db(), 'users', targetUserId, 'notifications'), {
-    ...payload,
-    read: false,
-    createdAt: serverTimestamp(),
-  });
-}
-
-export async function notifyWorkspaceInvite(groupId, {
-  targetUserId, invitedByName, invitedByUid, role, workspaceName,
-}) {
-  const message = `${invitedByName} invited you to join "${workspaceName}" as ${role}`;
-  await sendUserNotification(targetUserId, {
-    type: 'invite',
-    message,
-    groupId,
-    workspaceName,
-    invitedByName,
-    invitedByUid,
-    role,
-  });
-  await addDoc(collection(db(), 'groups', groupId, 'notifications'), {
-    type: 'invite',
-    targetUserId,
-    message,
-    invitedByName,
-    invitedByUid,
-    role,
-    read: false,
-    createdAt: serverTimestamp(),
-  });
-}
-
-export function subscribeUserNotifications(userId, callback) {
+/**
+ * The bell (PEER-38): the newest notifications in the user's own inbox. Only the server writes
+ * them (firestore.rules); callback(list, error).
+ */
+export function subscribeUserNotifications(userId, callback, max = 50) {
   if (!userId) return () => {};
   const q = query(
     collection(db(), 'users', userId, 'notifications'),
     orderBy('createdAt', 'desc'),
-    limit(30)
+    limit(max)
   );
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })), null),
+    (err) => {
+      logger.error('[subscribeUserNotifications]', err.code, err.message);
+      callback([], err);
+    }
+  );
+}
+
+/** Mark these notifications read in one write (Firestore takes up to 500). */
+export async function markUserNotificationsRead(userId, ids) {
+  for (let i = 0; i < ids.length; i += 450) {
+    const batch = writeBatch(db());
+    ids.slice(i, i + 450).forEach((id) => batch.update(doc(db(), 'users', userId, 'notifications', id), { read: true }));
+    await batch.commit();
+  }
 }
 
 /**
@@ -264,7 +249,16 @@ export function subscribeToSections(groupId, fileId, callback, onError) {
   );
 }
 
-export async function inviteMemberByEmail(groupId, email, { invitedByName, invitedByUid, workspaceName } = {}) {
+async function notifyInvite(groupId, uid) {
+  try {
+    const { sendInviteNotice } = await import('../api');
+    await sendInviteNotice(groupId, uid);
+  } catch (err) {
+    logger.warn('[invite] notification not sent:', err?.code || err?.message);
+  }
+}
+
+export async function inviteMemberByEmail(groupId, email) {
   const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
   const usersSnap = await getDocs(usersQ);
   if (usersSnap.empty) {
@@ -273,20 +267,13 @@ export async function inviteMemberByEmail(groupId, email, { invitedByName, invit
   const userDoc = usersSnap.docs[0];
   const data = userDoc.data();
   await addGroupMember(groupId, { uid: userDoc.id, name: data.name, role: 'Student' });
-  const wsName = workspaceName || (await getDoc(doc(db(), 'groups', groupId))).data()?.name || 'workspace';
-  if (invitedByName) {
-    await notifyWorkspaceInvite(groupId, {
-      targetUserId: userDoc.id,
-      invitedByName,
-      invitedByUid,
-      role: 'student',
-      workspaceName: wsName,
-    });
-  }
+  // PEER-38: the server writes the notification, after checking both people are in the workspace.
+  // The person is added either way, so a failed notice is only logged.
+  await notifyInvite(groupId, userDoc.id);
   return { uid: userDoc.id, name: data.name, role: 'Student' };
 }
 
-export async function inviteLecturerByEmail(groupId, email, { invitedByName, invitedByUid, workspaceName } = {}) {
+export async function inviteLecturerByEmail(groupId, email) {
   const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
   const usersSnap = await getDocs(usersQ);
   if (usersSnap.empty) {
@@ -298,16 +285,9 @@ export async function inviteLecturerByEmail(groupId, email, { invitedByName, inv
     throw new Error('That user is not registered as a Lecturer.');
   }
   await addGroupMember(groupId, { uid: userDocRef.id, name: data.name, role: 'Lecturer' });
-  const wsName = workspaceName || (await getDoc(doc(db(), 'groups', groupId))).data()?.name || 'workspace';
-  if (invitedByName) {
-    await notifyWorkspaceInvite(groupId, {
-      targetUserId: userDocRef.id,
-      invitedByName,
-      invitedByUid,
-      role: 'lecturer',
-      workspaceName: wsName,
-    });
-  }
+  // PEER-38: the server writes the notification, after checking both people are in the workspace.
+  // The person is added either way, so a failed notice is only logged.
+  await notifyInvite(groupId, userDocRef.id);
   return { uid: userDocRef.id, name: data.name, role: 'Lecturer' };
 }
 
@@ -712,37 +692,8 @@ export async function deleteInlineFeedback(groupId, feedbackId) {
 
 // ——— Notifications ———
 
-export function subscribeNotifications(groupId, userId, callback) {
-  if (!groupId || !userId) return () => {};
-  const q = query(
-    collection(db(), 'groups', groupId, 'notifications'),
-    orderBy('createdAt', 'desc'),
-    limit(20)
-  );
-  return onSnapshot(q, (snap) => {
-    const items = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .filter(
-        (n) =>
-          n.targetUserId === userId ||
-          n.userId === userId ||
-          n.lecturerId === userId ||
-          (!n.lecturerId && !n.targetUserId && !n.userId)
-      );
-    callback(items);
-  });
-}
-
-export async function markNotificationRead(groupId, notificationId) {
-  await updateDoc(doc(db(), 'groups', groupId, 'notifications', notificationId), { read: true });
-}
-
 export async function markUserNotificationRead(userId, notificationId) {
   await updateDoc(doc(db(), 'users', userId, 'notifications', notificationId), { read: true });
-}
-
-export async function deleteNotification(groupId, notificationId) {
-  await deleteDoc(doc(db(), 'groups', groupId, 'notifications', notificationId));
 }
 
 export async function deleteUserNotification(userId, notificationId) {

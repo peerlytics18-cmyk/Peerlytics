@@ -189,7 +189,10 @@ describe('classes and modules on Firestore', () => {
     assert.equal((await people())[0].includes('stu1'), false);
     assert.equal((await db.doc('users/stu1').get()).get('groupId'), free.id);
     assert.equal((await db.doc(`analytics/${g1.id}/members/stu1`).get()).exists, false, 'no work there, so no trace');
-    assert.equal((await db.collection('users/stu1/notifications').get()).size, 1);
+    const notes = await db.collection('users/stu1/notifications').get();
+    assert.equal(notes.size, 1);
+    const [note] = notes.docs.map((d) => d.data());
+    assert.deepEqual([note.type, note.actorName, note.link], ['moved', 'LEC1', { view: 'workspace', groupId: free.id }], 'PEER-38: who moved them, and to where');
     await store.moveStudent(lec1, assignment.id, 'out5', null);
     assert.equal((await people()).flat().includes('out5'), false);
     await store.joinGroup(outsider(5), assignment.id, { groupId: g1.id, code: assignment.joinCode }); // the place is free again

@@ -85,6 +85,7 @@ const MESSAGES = {
   PLAN_NEEDED: 'You need a seat in an active plan to do this. Ask your institution\'s admin.',
   DUPLICATE_JOURNAL: 'That journal number was already sent.',
   METHOD_NOT_ACCEPTED: 'Choose one of the apps in the list.',
+  NOT_A_MEMBER: 'That person is not in this workspace.',
   PLAN_IN_USE: 'Someone has paid for or used this plan, so it stays. Hide it instead.',
   COURSE_NOT_EMPTY: 'This module has assignments. Delete them first.',
   WORK_HANDED_IN: 'Work was handed in for this assignment, so it stays.',

@@ -330,3 +330,10 @@ test('PEER-37: module, announcement, assignment and group edit and delete calls'
   ]);
   assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'Room 4' });
 });
+
+test('PEER-38: the invite notice goes to the server with only the person', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.sendInviteNotice('group/1', 'u1');
+  assert.deepEqual([calls[0].init.method, calls[0].url, JSON.parse(calls[0].init.body)], ['POST', '/api/groups/group%2F1/invite-notice', { uid: 'u1' }]);
+});

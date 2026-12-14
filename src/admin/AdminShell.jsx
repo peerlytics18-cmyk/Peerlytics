@@ -2,6 +2,7 @@
 // white header with the app logo, a 300px sidebar and the mint canvas. Each role has its own
 // sidebar and home screen; access is enforced by firestore.rules and the backend, the sidebar
 // only shows what the role can use.
+import NotificationBell from '../notifications/NotificationBell';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
@@ -164,6 +165,10 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onTo
           <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
           <span className="role-tag">{ROLE_LABEL[role]}</span>
           <span className="spacer" />
+          {/* PEER-38: payments and registrations to check, answers to theirs. */}
+          {user?.uid && (
+            <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} />
+          )}
           <AccountMenu
             user={user}
             roleLabel={ROLE_LABEL[role]}

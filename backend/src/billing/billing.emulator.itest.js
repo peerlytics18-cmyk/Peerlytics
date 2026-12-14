@@ -78,6 +78,11 @@ describe('payments', () => {
     assert.deepEqual(await auditActions(), ['Payment sent for checking', 'Payment approved']);
     const notes = await db.collection('users/ca-1/notifications').get();
     assert.equal(notes.size, 1);
+    // PEER-38: the kind, who approved it and where it leads.
+    assert.deepEqual(
+      (({ type, actorUid, link, read }) => ({ type, actorUid, link, read }))(notes.docs[0].data()),
+      { type: 'payment', actorUid: 'super-1', link: { view: 'admin', screen: 'ca-plan' }, read: false }
+    );
   });
 
   test('a renewal is added to the end of the running period', async () => {
@@ -120,6 +125,18 @@ describe('payments', () => {
     await pendingPayment();
     await assert.rejects(store.deletePlan('college20', actor), { code: 'PLAN_IN_USE' });
     assert.deepEqual((await auditActions()).filter((a) => a.startsWith('Plan')), ['Plan created', 'Plan deleted']);
+  });
+
+  test('PEER-38: every super admin is told when a payment comes in', async () => {
+    await db.doc('users/super-1').set({ name: 'Super', role: 'superAdmin' });
+    await db.doc('users/super-2').set({ name: 'Super Two', role: 'superAdmin' });
+    await pendingPayment();
+    for (const uid of ['super-1', 'super-2']) {
+      const [note] = (await db.collection(`users/${uid}/notifications`).get()).docs.map((d) => d.data());
+      assert.deepEqual([note.type, note.actorName, note.link], ['request', 'College Admin', { view: 'admin', screen: 'sa-queue' }]);
+      assert.match(note.message, /JN84111520/);
+    }
+    assert.equal((await db.collection('users/ca-1/notifications').get()).size, 0, 'the payer is not told about their own payment');
   });
 
   test('a hidden plan cannot be bought', async () => {

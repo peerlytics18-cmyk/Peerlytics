@@ -6,6 +6,7 @@
 // submission can't be forged.
 // Document ids are fixed per workspace and item, so a retry after a crash overwrites instead of
 // duplicating.
+import { inbox, notice } from '../notifications/notice.js';
 import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.js';
 import { reserveChecks, settleChecks } from '../billing/usage.js';
 import { liveSource } from '../collab/liveSource.js';
@@ -234,8 +235,16 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
     ? `${by.name} submitted "${item.name}" for review at the deadline. Report: ${reportId}`
     : `${by.name} submitted "${item.name}" for review. Report: ${reportId}`;
   await groupRef.collection('activity').doc(`${by.auto ? 'auto' : 'sub'}_${item.id}`).set({ user: 'System', action: message, timestamp: nowMs, createdAt });
+  // PEER-38: in each lecturer's own inbox, so the bell shows it whichever workspace is open.
+  // The id makes a retry write the same notification again rather than a second one.
+  const handedIn = by.auto ? `"${item.name}" was handed in at the deadline.` : `handed in "${item.name}" for review.`;
   for (const lecturerId of lecturerIds) {
-    await groupRef.collection('notifications').doc(`${by.auto ? 'auto' : 'sub'}_${item.id}_${lecturerId}`).set({ lecturerId, message, reportId, read: false, createdAt });
+    await inbox(db, lecturerId).doc(`${by.auto ? 'auto' : 'sub'}_${groupRef.id}_${item.id}`).set(notice({
+      type: 'handin',
+      message: handedIn,
+      actor: by.auto ? null : by,
+      link: { view: 'submitted', groupId: groupRef.id },
+    }));
   }
   return { submitted: true, reportId, report, checks };
 }

@@ -16,6 +16,7 @@ const CalendarPanel = lazy(() => import('./CalendarPanel'));
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
+import NotificationBell from '../notifications/NotificationBell';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -32,12 +33,6 @@ import {
   inviteMemberByEmail,
   saveGradeOverride,
   clearGradeOverride,
-  subscribeNotifications,
-  subscribeUserNotifications,
-  markUserNotificationRead,
-  markNotificationRead,
-  deleteNotification,
-  deleteUserNotification,
   subscribeInboxForLecturer,
   subscribeSubmissionsForUser,
   updateSubmissionStatus,
@@ -169,10 +164,6 @@ const PeerlyticsDashboard = () => {
   const [timeCapInput, setTimeCapInput] = useState('');
   const [savingTimeCap, setSavingTimeCap] = useState(false);
   const [expandedGradeId, setExpandedGradeId] = useState(null);
-  const [notifications, setNotifications] = useState([]);
-  const [userNotifications, setUserNotifications] = useState([]);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const notifRef = React.useRef(null);
   const [language, setLanguageState] = useState(() => {
     try {
       const saved = localStorage.getItem(LANGUAGE_KEY);
@@ -286,42 +277,14 @@ const PeerlyticsDashboard = () => {
     });
     const unsubReports = subscribeReportsByGroup(activeGroupId, setSubmissionReports);
     const unsubGrades = subscribeGradeOverrides(activeGroupId, setGradeOverrides);
-    const unsubNotifications = subscribeNotifications(activeGroupId, currentUser?.uid, setNotifications);
     return () => {
       unsubGroup();
       unsubMembers();
       unsubActivity();
       unsubReports();
       unsubGrades();
-      unsubNotifications();
     };
   }, [activeGroupId, currentUser?.uid]);
-
-  useEffect(() => {
-    if (!currentUser?.uid) return undefined;
-    return subscribeUserNotifications(currentUser.uid, setUserNotifications);
-  }, [currentUser?.uid]);
-
-  const allNotifications = useMemo(() => {
-    const merged = [...userNotifications, ...notifications];
-    const seen = new Set();
-    return merged.filter((n) => {
-      const key = `${n.id}-${n.groupId || 'user'}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [userNotifications, notifications]);
-
-  useEffect(() => {
-    const handler = (e) => {
-      if (notifRef.current && !notifRef.current.contains(e.target)) {
-        setShowNotifications(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   useEffect(() => {
     const onViewReport = (e) => {
@@ -426,6 +389,32 @@ const PeerlyticsDashboard = () => {
     if (!restored || placeSearch === (location.search || '')) return;
     navigate({ pathname: location.pathname, search: placeSearch }, { replace: true });
   }, [restored, placeSearch, location.pathname, location.search, navigate]);
+
+  /** Where a notification leads (PEER-38). Only links that passed cleanLink() get here. */
+  const openNotice = useCallback(async (link) => {
+    if (link.view === 'admin') {
+      pushToast('Sign out and in again to open your admin screens.');
+      return;
+    }
+    const [group, file] = await Promise.all([
+      getGroup(link.groupId).catch(() => null),
+      link.fileId ? getWorkspaceFile(link.groupId, link.fileId).catch(() => null) : null,
+    ]);
+    if (!group) {
+      pushToast('That workspace is no longer available to you.');
+      return;
+    }
+    setActiveWorkspaceId(link.groupId);
+    setSelectedGroup(link.groupId);
+    setGroupMeta(group);
+    if (link.view === 'submitted') {
+      setOpenFile(null);
+      setActiveTab('storage');
+      return;
+    }
+    setOpenFile(file || null);
+    setActiveTab(file ? 'editor' : 'drive');
+  }, [pushToast]);
 
   const openWorkspace = useCallback((ws) => {
     if (!ws?.id) return;
@@ -955,143 +944,8 @@ const PeerlyticsDashboard = () => {
             {darkMode ? 'Light' : 'Dark'}
           </button>
 
-          {/* Notification bell */}
-          <div ref={notifRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => setShowNotifications(v => !v)}
-              style={{
-                background: darkMode ? '#1c1c1c' : '#e8ecf1',
-                border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
-                color: darkMode ? '#ededed' : '#0d0d0d',
-                padding: '8px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s',
-              }}
-              title="Notifications"
-            >
-              <NavIconBell width={18} height={18} />
-              {allNotifications.filter(n => !n.read).length > 0 && (
-                <span style={{
-                  position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  background: '#e74c3c',
-                  color: '#fff',
-                  borderRadius: '50%',
-                  width: 16,
-                  height: 16,
-                  fontSize: 9,
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                  {Math.min(9, allNotifications.filter(n => !n.read).length)}
-                </span>
-              )}
-            </button>
-
-            {showNotifications && (
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 'calc(100% + 8px)',
-                  width: 320,
-                  background: darkMode ? '#1a1a1a' : '#fff',
-                  border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`,
-                  borderRadius: 10,
-                  boxShadow: '0 8px 32px rgba(0,0,0,0.25)',
-                  zIndex: 200,
-                  overflow: 'hidden',
-                }}
-              >
-                <div style={{ padding: '12px 16px', borderBottom: `1px solid ${darkMode ? '#2e2e2e' : '#eee'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: 14, color: darkMode ? '#ededed' : '#222' }}>Notifications</span>
-                  <button type="button" onClick={() => setShowNotifications(false)} style={{ background: 'none', border: 'none', color: darkMode ? '#9a9a9a' : '#999', cursor: 'pointer', fontSize: 16 }}>✕</button>
-                </div>
-                <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                  {allNotifications.length === 0 ? (
-                    <div style={{ padding: '20px 16px', textAlign: 'center', fontSize: 13, color: darkMode ? '#9a9a9a' : '#999' }}>No notifications yet</div>
-                  ) : (
-                    allNotifications.map(n => (
-                      <div
-                        key={`${n.id}-${n.groupId || 'u'}`}
-                        onClick={async () => {
-                          if (!n.read) {
-                            if (n.groupId && activeGroupId === n.groupId) {
-                              await markNotificationRead(n.groupId, n.id).catch(() => {});
-                            } else if (currentUser?.uid) {
-                              await markUserNotificationRead(currentUser.uid, n.id).catch(() => {});
-                            }
-                          }
-                          if (n.type === 'invite' && n.groupId) {
-                            setActiveWorkspaceId(n.groupId);
-                            setSelectedGroup(n.groupId);
-                            setShowNotifications(false);
-                          }
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 8,
-                          padding: '12px 16px',
-                          borderBottom: `1px solid ${darkMode ? '#262626' : '#f0f0f0'}`,
-                          background: n.read ? 'transparent' : (darkMode ? 'rgba(29,158,117,0.08)' : 'rgba(29,158,117,0.04)'),
-                          cursor: n.read ? 'default' : 'pointer',
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 12, color: darkMode ? '#d4d4d4' : '#333', lineHeight: 1.5 }}>{n.message}</div>
-                          {n.invitedByName && (
-                            <div style={{ fontSize: 10, color: darkMode ? '#9a9a9a' : '#888', marginTop: 4 }}>
-                              Invited by {n.invitedByName}
-                            </div>
-                          )}
-                          {!n.read && (
-                            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#1D9E75', display: 'inline-block', marginTop: 4 }} />
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          title="Delete notification"
-                          onClick={async (e) => {
-                            e.stopPropagation(); // don't trigger the item's mark-read/open handler
-                            if (n.groupId) {
-                              await deleteNotification(n.groupId, n.id).catch(() => {});
-                            } else if (currentUser?.uid) {
-                              await deleteUserNotification(currentUser.uid, n.id).catch(() => {});
-                            }
-                          }}
-                          style={{
-                            flexShrink: 0,
-                            background: 'none',
-                            border: 'none',
-                            color: darkMode ? '#777' : '#aaa',
-                            cursor: 'pointer',
-                            fontSize: 14,
-                            lineHeight: 1,
-                            padding: '2px 4px',
-                            borderRadius: 4,
-                          }}
-                          onMouseEnter={(e) => { e.currentTarget.style.color = '#e5484d'; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.color = darkMode ? '#777' : '#aaa'; }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Notifications (PEER-38) */}
+          {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} />}
 
           <UserAvatar
             user={currentUser}

@@ -158,6 +158,16 @@ A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NO
 
 Deleting a module, an assignment, a group or a plan writes an `auditLog` entry in the same transaction. The college's admin sees the lecturer's entries in their activity log.
 
+### Notifications (PEER-38)
+
+Only the server writes notifications; `firestore.rules` refuse every client create, and an owner may only set `read: true` or delete theirs. The server writes them when a lecturer moves a student, when work is handed in (to each lecturer of the workspace), when a payment or registration is answered, and to every super admin when a payment or a registration request comes in.
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `POST /api/groups/:groupId/invite-notice` | student or lecturer in the workspace | `{ uid }` | Tells `uid` they were added to the workspace (`users/{uid}/notifications/invite_{groupId}`, so asking again replaces it). `404 NOT_FOUND` unless the caller is in the workspace, `409 NOT_A_MEMBER` unless `uid` is too, `429` past 20 a minute |
+
+A notification's `link` is never an address: it is `{ view: 'workspace', groupId, fileId? }`, `{ view: 'submitted', groupId }` or `{ view: 'admin', screen }`, checked by `cleanLink` when written and again when shown.
+
 ### Editing and deleting accounts (PEER-35)
 
 | Route | Who | Body |

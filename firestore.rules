@@ -202,11 +202,14 @@
         );
         allow delete: if false;
 
+        // PEER-38: only the server writes notifications (backend/src/notifications/notice.js), so
+        // nobody can send another person a message or a link. The owner marks theirs read or deletes them.
         match /notifications/{notificationId} {
-          allow read, update: if signedIn() && request.auth.uid == userId;
-          allow create: if signedIn();
-          // The owner may dismiss (delete) their own notifications.
-          allow delete: if signedIn() && request.auth.uid == userId;
+          allow read, delete: if signedIn() && request.auth.uid == userId;
+          allow create: if false;
+          allow update: if signedIn() && request.auth.uid == userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+            request.resource.data.read == true;
         }
 
         // Push tokens, one document per device (id = the FCM token). Only the owner reads or
@@ -357,10 +360,12 @@
           allow delete: if submissionUnlockedForLecturer(groupId) && resource.data.lecturerId == request.auth.uid;
         }
 
+        // Older hand-in notices; new ones go to each lecturer's own inbox (PEER-38). Only read and dismissed.
         match /notifications/{notificationId} {
           allow read: if isMemberOfGroup(groupId);
-          allow create: if isMemberOfGroup(groupId);
-          allow update: if isMemberOfGroup(groupId);
+          allow create: if false;
+          allow update: if isMemberOfGroup(groupId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
           // A lecturer of the group, or the recipient the notification targets, may delete it.
           allow delete: if isLecturerOfGroup(groupId) || (
             isMemberOfGroup(groupId) && (

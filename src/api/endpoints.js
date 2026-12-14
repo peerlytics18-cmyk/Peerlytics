@@ -61,6 +61,9 @@ export function createApi(client) {
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),
 
+    /** PEER-38: tell someone they were added to a workspace (the server checks both are in it). */
+    sendInviteNotice: (groupId, uid) => client.request(`/api/groups/${seg(groupId)}/invite-notice`, { method: 'POST', body: { uid } }),
+
     // Classes (1IT, 4EE) and modules: backend/src/courses/routes.js.
     listClasses: async () => (await client.request('/api/classes')).classes,
     createClass: (body) => client.request('/api/classes', { method: 'POST', body }),

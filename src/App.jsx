@@ -13,6 +13,7 @@ import EmailAction from './components/EmailAction';
 import JoinLink from './components/JoinLink';
 import RegisterInstitution from './components/RegisterInstitution';
 import PrivacyNotice from './components/PrivacyNotice';
+import AboutPage from './components/AboutPage';
 import PeerlyticsDashboard from './components/peerlytics-app';
 import VersionFooter from './components/VersionFooter';
 
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="/join/:code" element={<JoinLink />} />
             <Route path="/register-institution" element={<RegisterInstitution />} />
             <Route path="/privacy" element={<PrivacyNotice />} />
+            <Route path="/about" element={<AboutPage />} />
             <Route
               path="/dashboard"
               element={

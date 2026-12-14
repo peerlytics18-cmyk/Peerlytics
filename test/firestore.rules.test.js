@@ -925,3 +925,35 @@ test('a new file or folder belongs to whoever makes it, never to someone else', 
   await assertSucceeds(setDoc(doc(b, 'groups/own-g/folders/db'), { name: 'B\'s folder', ownerId: 'own-b' }));
   await assertFails(setDoc(doc(b, 'groups/own-g/folders/dc'), { name: '', ownerId: 'own-b' }));
 });
+
+test('PEER-38: only the server sends notifications; the owner marks them read or deletes them', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users/student-1/notifications/n1'), { type: 'moved', message: 'put you in Group 2', link: { view: 'workspace', groupId: 'group-1' }, read: false });
+    await setDoc(doc(db, 'users/student-1/notifications/n2'), { type: 'info', message: 'x', read: false });
+    await setDoc(doc(db, 'groups/group-1/notifications/g1'), { lecturerId: 'lecturer-1', message: 'old', read: false });
+  });
+  const me = testEnvironment.authenticatedContext('student-1').firestore();
+  const other = testEnvironment.authenticatedContext('outsider').firestore();
+  const lecturer = testEnvironment.authenticatedContext('lecturer-1').firestore();
+
+  // Nobody writes into someone else's inbox, or their own, or a group's.
+  await assertFails(setDoc(doc(other, 'users/student-1/notifications/fake'), { message: 'Click here', link: { view: 'url', href: 'https://evil.example' }, read: false }));
+  await assertFails(setDoc(doc(me, 'users/student-1/notifications/mine'), { message: 'hi', read: false }));
+  await assertFails(setDoc(doc(lecturer, 'users/student-1/notifications/l1'), { message: 'hi', read: false }));
+  await assertFails(setDoc(doc(me, 'groups/group-1/notifications/fake'), { message: 'hi', read: false }));
+
+  // The owner reads and marks read, but can't rewrite the message or the link.
+  await assertSucceeds(getDoc(doc(me, 'users/student-1/notifications/n1')));
+  await assertFails(getDoc(doc(other, 'users/student-1/notifications/n1')));
+  await assertFails(updateDoc(doc(me, 'users/student-1/notifications/n1'), { link: { view: 'admin', screen: 'sa-queue' } }));
+  await assertFails(updateDoc(doc(me, 'users/student-1/notifications/n1'), { read: true, message: 'changed' }));
+  await assertFails(updateDoc(doc(other, 'users/student-1/notifications/n1'), { read: true }));
+  await assertSucceeds(updateDoc(doc(me, 'users/student-1/notifications/n1'), { read: true }));
+  await assertFails(deleteDoc(doc(other, 'users/student-1/notifications/n2')));
+  await assertSucceeds(deleteDoc(doc(me, 'users/student-1/notifications/n2')));
+
+  // An old group notice can only be marked read.
+  await assertFails(updateDoc(doc(me, 'groups/group-1/notifications/g1'), { message: 'changed' }));
+  await assertSucceeds(updateDoc(doc(me, 'groups/group-1/notifications/g1'), { read: true }));
+});

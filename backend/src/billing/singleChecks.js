@@ -48,7 +48,7 @@ export async function settlePaidCheck({ db, groupId, fileId, used, now }) {
     .catch((err) => console.warn('[checks] could not settle a paid check:', err.message)); // the lease frees it
 }
 
-export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
+export function singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSuperAdmins = () => {}, superAdminIds = async () => [] }) {
   const groupOf = (id) => db.collection('groups').doc(id);
   const settingsRef = db.collection('paymentSettings').doc('current');
   const priceOf = (snap) => (snap.exists && Number(snap.get('checkPrice'))) || CHECK_PRICE;
@@ -99,6 +99,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
       if (await planHasChecks(db, memberGroup(await groupOf(groupId).get(), user.uid), at)) fail(409, 'PLAN_COVERS');
 
       const ref = db.collection('payments').doc();
+      const admins = await superAdminIds();
       await db.runTransaction(async (tx) => {
         const [snap, file, settings, sameJournal] = await Promise.all([
           tx.get(groupOf(groupId)),
@@ -137,6 +138,9 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         });
         tx.update(groupOf(groupId), checkPath(fileId), { status: 'pending', paymentId: ref.id, by: user.uid, sentAtMs: at }, 'openChecks', FieldValue.increment(1));
         tx.set(auditRef(), auditEntry(user, 'Payment sent for checking', { target: `${fileName} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount, groupId, fileId } }));
+        tellSuperAdmins(tx, admins, `sent payment ${body.journalNo} for one AI check of "${fileName}".`, {
+          type: 'request', actor: { uid: user.uid, name: user.name || user.email }, screen: 'sa-queue',
+        });
       });
       return { id: ref.id, status: 'pending' };
     },

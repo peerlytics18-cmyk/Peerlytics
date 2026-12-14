@@ -28,6 +28,7 @@ import {
 import { applyRole, claimsToRole } from '../auth/roles.js';
 import { graceDays as readGraceDays } from './coverage.js';
 import { singleCheckMethods } from './singleChecks.js';
+import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
 
@@ -93,14 +94,14 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     return snap.exists ? { uid, ...snap.data() } : null;
   }
 
-  async function notify(tx, uid, message) {
-    tx.set(col('users').doc(uid).collection('notifications').doc(), {
-      type: 'billing',
-      message,
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+  /** One notification (PEER-38: with its kind, who did it and where it leads). */
+  async function notify(tx, uid, message, { type = 'payment', actor = null, link = null } = {}) {
+    tx.set(inbox(db, uid).doc(), notice({ type, message, actor, link }));
   }
+
+  /** Tell every super admin about something waiting for them. Their ids are read before the writes. */
+  const tellSuperAdmins = (writer, ids, message, { type, actor, screen }) =>
+    ids.forEach((uid) => writer.set(inbox(db, uid).doc(), notice({ type, message, actor, link: { view: 'admin', screen } })));
 
   /** The account behind uid, if this actor may edit or delete it (PEER-35). */
   async function manageable(uid, actor) {
@@ -190,11 +191,11 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     tx.create(auditRef(), auditEntry(actor, 'College added', { target: emailDomain ? `${name} · @${emailDomain}` : name, details: { collegeId: ref.id, type } }));
   }
 
-  const checks = singleCheckMethods({ db, fail, auditRef, auditEntry, now });
+  const checks = singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSuperAdmins, superAdminIds: () => superAdminIds(db) });
 
   return {
     auditEntry,
-    ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege }),
+    ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds: () => superAdminIds(db) }),
     ...checks,
 
     /** Write one auditLog entry on its own (role changes in auth/routes.js). */
@@ -216,7 +217,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
           (await checks.reviewCheck(tx, payment, paymentId, { approved: true }))();
           tx.update(payRef, { status: 'approved', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: actor.uid, reviewerName: actor.name || actor.email || '' });
           tx.set(auditRef(), auditEntry(actor, 'Payment approved', { target: `${payment.collegeName} · ${payment.journalNo}`, reason: 'Matched in the bank statement', details: { paymentId, amount: payment.amount, groupId: payment.groupId, fileId: payment.fileId } }));
-          await notify(tx, payment.payerUid, `Payment ${payment.journalNo} approved. "${payment.fileName || payment.groupName}" can now be checked once for writing and AI.`);
+          await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. "${payment.fileName || payment.groupName}" can now be checked once for writing and AI.`, {
+            actor, link: { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId },
+          });
           return { status: 'approved' };
         }
         const subRef = col('subscriptions').doc(payment.collegeId);
@@ -256,7 +259,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
             collegeId: payment.collegeId,
           })
         );
-        await notify(tx, payment.payerUid, `Payment ${payment.journalNo} approved. ${payment.plan.name} runs until ${new Date(period.endsAt).toISOString().slice(0, 10)}.`);
+        await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. ${payment.plan.name} runs until ${new Date(period.endsAt).toISOString().slice(0, 10)}.`, {
+          actor, link: { view: 'admin', screen: 'ca-plan' },
+        });
         return { status: 'approved', startsAt: period.startsAt, endsAt: period.endsAt };
       });
     },
@@ -277,7 +282,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
           reviewerName: actor.name || actor.email || '',
         });
         tx.set(auditRef(), auditEntry(actor, 'Payment rejected', { target: `${payment.collegeName} · ${payment.journalNo}`, reason, details: { paymentId }, collegeId: payment.collegeId }));
-        await notify(tx, payment.payerUid, `Payment ${payment.journalNo} was not approved: ${reason}`);
+        await notify(tx, payment.payerUid, `did not approve payment ${payment.journalNo}: ${reason}`, {
+          actor,
+          link: payment.kind === 'check' ? { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId } : { view: 'admin', screen: 'ca-plan' },
+        });
         return { status: 'rejected' };
       });
     },
@@ -882,6 +890,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         submittedAt: FieldValue.serverTimestamp(),
       });
       batch.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount }, collegeId }));
+      tellSuperAdmins(batch, await superAdminIds(db), `sent payment ${body.journalNo} for ${plan.name} (${college.name}).`, {
+        type: 'request', actor: { uid: payer.uid, name: payer.name || payer.email }, screen: 'sa-queue',
+      });
       await batch.commit();
       return { id: ref.id, status: 'pending' };
     },

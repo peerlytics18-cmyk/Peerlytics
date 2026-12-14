@@ -127,6 +127,14 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
 
   // ── The student writes in Group 3 and hands it in; the server takes it from there ──
   await student.reload();
+  // PEER-38: the bell says who moved them, and when.
+  await student.getByRole('button', { name: 'Notifications, 1 unread' }).click();
+  const studentBell = student.getByRole('dialog', { name: 'Notifications' });
+  await expect(studentBell.getByText(/Lecturer One\s*put you in "Group 3"/)).toBeVisible();
+  await expect(studentBell.getByText(/Group · Just now|Group · \d+ min ago/)).toBeVisible();
+  await shot(student, 'notifications');
+  await student.keyboard.press('Escape');
+  await expect(studentBell).toHaveCount(0);
   await student.getByText('Group 3').first().click();
   await student.getByRole('button', { name: '+ New file' }).click();
   await student.locator('input[placeholder]').last().fill('Group essay');
@@ -147,8 +155,16 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await student.getByRole('button', { name: '← Close' }).click();
   await shot(student, 'submitted');
 
-  await lecturer.getByRole('button', { name: /Submitted Work/ }).click();
-  await lecturer.getByText('Group essay').first().click();
+  // PEER-38: the hand-in reaches the lecturer's bell; pressing it opens Submitted Work.
+  await lecturer.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+  const lecturerBell = lecturer.getByRole('dialog', { name: 'Notifications' });
+  await lecturerBell.getByRole('tab', { name: /Unread/ }).click();
+  await expect(lecturerBell.getByText(/New Student\s*handed in "Group essay" for review\./)).toBeVisible({ timeout: 15_000 });
+  await shot(lecturer, 'notifications');
+  await lecturerBell.getByText(/handed in "Group essay"/).click();
+  await expect(lecturerBell).toHaveCount(0);
+  // The workspace is open now too, and its hidden file list also says "Group essay".
+  await lecturer.getByText('Group essay').filter({ visible: true }).first().click();
   await lecturer.getByRole('button', { name: 'AI Report' }).first().click();
   await expect(lecturer.getByText('AI Evaluation Unavailable').or(lecturer.getByText(/AI evaluation unavailable/i)).first()).toBeVisible();
   await shot(lecturer, 'report');
