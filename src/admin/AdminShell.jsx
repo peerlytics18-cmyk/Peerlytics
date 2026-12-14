@@ -1,10 +1,11 @@
 // The layout for college admins and super admins:
-// white header with the app logo, a 300px sidebar and the mint canvas. Each role has its own
+// the same header, 220px sidebar and page padding as the student and lecturer dashboard (PEER-39), and the mint canvas and the mint canvas. Each role has its own
 // sidebar and home screen; access is enforced by firestore.rules and the backend, the sidebar
 // only shows what the role can use.
 import NotificationBell from '../notifications/NotificationBell';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
+import UserAvatar from '../components/UserAvatar';
 import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
@@ -35,89 +36,6 @@ const SCREENS = {
 
 const ROLE_LABEL = { collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
 const VIEW_KEY = 'peerlytics-admin-view';
-
-function initials(name = '') {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '?';
-}
-
-/**
- * The menu under the person's name (PEER-36): Profile settings, light or dark, and Log out.
- * A WAI-ARIA menu button: Escape or a click outside closes it, arrow keys move between items.
- */
-function AccountMenu({ user, roleLabel, darkMode, onProfile, onToggleDark, onLogout }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef(null);
-  const button = useRef(null);
-  const items = useRef([]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    items.current[0]?.focus();
-    const onDown = (e) => {
-      if (!wrap.current?.contains(e.target)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
-
-  const close = (refocus = true) => {
-    setOpen(false);
-    if (refocus) button.current?.focus();
-  };
-  const onKeyDown = (e) => {
-    const list = items.current.filter(Boolean);
-    const at = list.indexOf(document.activeElement);
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const step = e.key === 'ArrowDown' ? 1 : -1;
-      list[(at + step + list.length) % list.length]?.focus();
-    } else if (e.key === 'Tab') {
-      close(false);
-    }
-  };
-  const choose = (action) => () => {
-    close();
-    action();
-  };
-
-  return (
-    <div className="acct" ref={wrap}>
-      <button
-        ref={button}
-        type="button"
-        className="who"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Account menu for ${user?.name || user?.email || 'you'}`}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="av" aria-hidden="true">{initials(user?.name)}</span>
-        <span className="nm">
-          <span>{user?.name || user?.email}</span>
-          <small>{roleLabel}</small>
-        </span>
-        <span className="caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div className="acct-menu" role="menu" aria-label="Account" onKeyDown={onKeyDown}>
-          <div className="acct-head" aria-hidden="true">
-            <strong>{user?.name || 'Your account'}</strong>
-            <span>{user?.email}</span>
-          </div>
-          <button ref={(el) => { items.current[0] = el; }} type="button" role="menuitem" onClick={choose(onProfile)}>Profile settings</button>
-          <button ref={(el) => { items.current[1] = el; }} type="button" role="menuitem" onClick={choose(onToggleDark)}>
-            {darkMode ? 'Light mode' : 'Dark mode'} <span aria-hidden="true">{darkMode ? '☀' : '☾'}</span>
-          </button>
-          <button ref={(el) => { items.current[2] = el; }} type="button" role="menuitem" className="out" onClick={choose(onLogout)}>Log out</button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** How many documents a live list has, for the badges. */
 function useCount(subscribe, enabled) {
@@ -165,18 +83,14 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onTo
           <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
           <span className="role-tag">{ROLE_LABEL[role]}</span>
           <span className="spacer" />
+          {/* PEER-39: the same buttons, sizes and order as the student and lecturer header. */}
+          <button type="button" className="hbtn" onClick={onToggleDark}>{darkMode ? 'Light' : 'Dark'}</button>
           {/* PEER-38: payments and registrations to check, answers to theirs. */}
           {user?.uid && (
             <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} />
           )}
-          <AccountMenu
-            user={user}
-            roleLabel={ROLE_LABEL[role]}
-            darkMode={darkMode}
-            onProfile={() => setProfileOpen(true)}
-            onToggleDark={onToggleDark}
-            onLogout={() => confirmLeave(leaveGuard) && onLogout()}
-          />
+          <UserAvatar user={{ ...user, role: ROLE_LABEL[role] }} darkMode={darkMode} onProfileClick={() => setProfileOpen(true)} />
+          <button type="button" className="hbtn" onClick={() => confirmLeave(leaveGuard) && onLogout()}>Logout</button>
         </header>
         {profileOpen && (
           <AdminProfile user={user} roleLabel={ROLE_LABEL[role]} theme={theme} setTheme={setTheme} darkMode={darkMode} onClose={() => setProfileOpen(false)} />
