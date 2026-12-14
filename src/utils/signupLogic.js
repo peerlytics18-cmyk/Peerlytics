@@ -60,6 +60,25 @@ export function changePasswordErrors({ current, next, confirm }) {
   return e;
 }
 
+/** PEER-42: what to say when deleting your own account fails. */
+export function deleteAccountMessage(error) {
+  const byCode = {
+    HAND_OVER_REQUIRED: 'You own classes or modules. Ask your institution admin to delete your account, so they can choose who takes them over.',
+    RECENT_SIGN_IN_REQUIRED: 'Type your password again, then try once more.',
+    ADMIN_SELF_DELETE: 'An administrator account is deleted by another administrator.',
+    'auth/popup-closed-by-user': 'Google sign-in was closed. Your account was not deleted.',
+  };
+  return byCode[error?.code] || mapChangePasswordError(error);
+}
+
+/** PEER-42: the checks before deleting your own account. */
+export function deleteAccountErrors({ password, confirm, hasPassword }) {
+  const e = {};
+  if (hasPassword && !String(password || '')) e.password = 'Type your password.';
+  if (String(confirm || '').trim() !== 'DELETE') e.confirm = 'Type DELETE in capital letters.';
+  return e;
+}
+
 export function mapChangePasswordError(error) {
   const code = error?.code || '';
   const messages = {

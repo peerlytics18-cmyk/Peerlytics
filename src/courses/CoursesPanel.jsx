@@ -80,6 +80,8 @@ function Upcoming({ courses, t, ui, onOpen }) {
 
 export default function CoursesPanel({
   api = null, language = 'en', darkMode = false, isLecturer = false, uid = null, pushToast = () => {}, onOpenWorkspace, onClassJoined,
+  // PEER-42: the dashboard keeps the open module in the address, so Back returns to it.
+  openCourseId: shownCourseId, onOpenCourse,
 }) {
   const t = courseText(language);
   const ui = courseTheme(darkMode);
@@ -89,7 +91,9 @@ export default function CoursesPanel({
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(ready);
   const [error, setError] = useState(null);
-  const [openCourseId, setOpenCourseId] = useState(null);
+  const [ownCourseId, setOwnCourseId] = useState(null);
+  const openCourseId = onOpenCourse ? shownCourseId : ownCourseId;
+  const setOpenCourseId = onOpenCourse || setOwnCourseId;
   const [classId, setClassId] = useState('');
   const [search, setSearch] = useState('');
   const [opened, setOpened] = useState(null); // { code, assignment } after an assignment code

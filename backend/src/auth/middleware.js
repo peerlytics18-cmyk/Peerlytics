@@ -33,7 +33,14 @@ export function createRequireAuth(getAuthClient) {
     } catch (err) {
       return sendError(res, 401, TOKEN_ERRORS[err?.code] || 'TOKEN_INVALID');
     }
-    req.user = { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified === true, ...claimsToRole(decoded) };
+    req.user = {
+      uid: decoded.uid,
+      email: decoded.email ?? null,
+      emailVerified: decoded.email_verified === true,
+      // When they last typed their password (seconds); PEER-42 asks for a fresh one to delete an account.
+      authTime: typeof decoded.auth_time === 'number' ? decoded.auth_time : null,
+      ...claimsToRole(decoded),
+    };
     req[AUTHENTICATED] = true;
     return next();
   };

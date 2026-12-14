@@ -12,6 +12,7 @@ import {
   accountEditBody,
   collegeEditBody,
   deleteAccountBody,
+  deleteOwnAccountBody,
   handOverBody,
   removeLecturerBody,
   appointBody,
@@ -246,6 +247,15 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     if (!body) return undefined;
     return res.json(await req.store.deleteAccount(uid, body, req.actor));
   });
+  // PEER-42: a student or lecturer deletes their own account, after typing their password again.
+  const RECENT_SIGN_IN_S = 5 * 60;
+  router.post('/account/delete', requireAuth, requireRole('student', 'lecturer'), withActor, wrap(async (req, res) => {
+    const body = parse(deleteOwnAccountBody, req.body, res);
+    if (!body) return undefined;
+    if (!req.user.authTime || Date.now() / 1000 - req.user.authTime > RECENT_SIGN_IN_S) return sendError(res, 401, 'RECENT_SIGN_IN_REQUIRED');
+    return res.json(await req.store.deleteOwnAccount(req.user));
+  }));
+
   router.patch('/billing/users/:id', superAdmin, editAccount);
   router.post('/billing/users/:id/delete', superAdmin, deleteAccount);
   router.patch('/college/lecturers/:id', collegeAdmin, editAccount);
