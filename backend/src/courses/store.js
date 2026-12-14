@@ -389,6 +389,9 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         .filter((g) => teaches || !g.individual || g.memberIds.includes(uid));
       return {
         ...view,
+        // PEER-41: the page shows lecturer controls only to the module's own lecturers.
+        teaches,
+        isOwner: course.ownerId === uid,
         announcements: announcements.docs.map((d) => ({
           id: d.id,
           body: d.get('body'),

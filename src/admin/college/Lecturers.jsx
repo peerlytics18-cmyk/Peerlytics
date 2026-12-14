@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { collegeApi } from '../../api';
 import { emailMatchesDomain } from '../../utils/billing.js';
-import { accountNameError, deleteAccountErrors } from '../adminLogic';
-import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Meter, Modal, Page, Pill, formatDate, useAction, useApi } from '../ui';
+import { accountNameError, deleteAccountErrors, successorError, successorOptions } from '../adminLogic';
+import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Meter, Modal, Page, Pill, SuccessorField, formatDate, useAction, useApi } from '../ui';
 import { useCollegePlan } from './useCollegePlan';
 
 export default function Lecturers({ user }) {
@@ -15,7 +15,7 @@ export default function Lecturers({ user }) {
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [removing, setRemoving] = useState(null);
-  const [leaving, setLeaving] = useState(null); // the lecturer being taken off the college
+  const [leaving, setLeaving] = useState(null); // { lecturer, successorId, error }: taken off the college
   const [editing, setEditing] = useState(null); // { lecturer, name, error }
   const [deleting, setDeleting] = useState(null); // { lecturer, reason, confirm, errors }
 
@@ -53,8 +53,15 @@ export default function Lecturers({ user }) {
     if (r.ok) list.reload();
   };
 
+  const successors = (l) => successorOptions(lecturers, { uid: l.uid });
+
   const removeLecturer = async () => {
-    const r = await run(() => collegeApi.removeLecturer(leaving.uid), `${leaving.name} is no longer a lecturer here.`);
+    const error = successorError(leaving.lecturer.mustHandOver, leaving.successorId);
+    if (error) return setLeaving((d) => ({ ...d, error }));
+    const r = await run(
+      () => collegeApi.removeLecturer(leaving.lecturer.uid, { successorId: leaving.successorId || undefined }),
+      `${leaving.lecturer.name} is no longer a lecturer here.`
+    );
     if (r.ok) {
       setLeaving(null);
       list.reload();
@@ -87,9 +94,11 @@ export default function Lecturers({ user }) {
 
   const deleteAccount = async () => {
     const errors = deleteAccountErrors({ reason: deleting.reason, confirm: deleting.confirm, email: deleting.lecturer.email });
+    const handOver = successorError(deleting.lecturer.mustHandOver, deleting.successorId);
+    if (handOver) errors.successor = handOver;
     if (Object.keys(errors).length) return setDeleting((d) => ({ ...d, errors }));
     const r = await run(
-      () => collegeApi.deleteLecturer(deleting.lecturer.uid, { reason: deleting.reason.trim() }),
+      () => collegeApi.deleteLecturer(deleting.lecturer.uid, { reason: deleting.reason.trim(), successorId: deleting.successorId || undefined }),
       `${deleting.lecturer.name}’s account is deleted.`
     );
     if (r.ok) {
@@ -140,8 +149,8 @@ export default function Lecturers({ user }) {
                             </Button>
                           )}
                           <Button size="sm" variant="secondary" onClick={() => setEditing({ lecturer: l, name: l.name || '', error: '' })} disabled={busy}>Edit</Button>
-                          <Button size="sm" variant="ghostDanger" onClick={() => setLeaving(l)} disabled={busy}>Remove</Button>
-                          <Button size="sm" variant="ghostDanger" onClick={() => setDeleting({ lecturer: l, reason: '', confirm: '', errors: {} })} disabled={busy}>Delete account</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => setLeaving({ lecturer: l, successorId: '', error: '' })} disabled={busy}>Remove</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => setDeleting({ lecturer: l, reason: '', confirm: '', successorId: '', errors: {} })} disabled={busy}>Delete account</Button>
                         </div>
                       </td>
                     </tr>
@@ -200,7 +209,7 @@ export default function Lecturers({ user }) {
 
       {leaving && (
         <Modal
-          title={`Remove ${leaving.name} as a lecturer?`}
+          title={`Remove ${leaving.lecturer.name} as a lecturer?`}
           onClose={() => setLeaving(null)}
           footer={
             <>
@@ -210,6 +219,13 @@ export default function Lecturers({ user }) {
           }
         >
           <p>They lose their seat and go back to a free account. They must sign in again. Nothing they or their students made is deleted.</p>
+          <SuccessorField
+            options={successors(leaving.lecturer)}
+            value={leaving.successorId}
+            required={leaving.lecturer.mustHandOver}
+            error={leaving.error}
+            onChange={(successorId) => setLeaving((d) => ({ ...d, successorId, error: '' }))}
+          />
         </Modal>
       )}
 
@@ -234,6 +250,13 @@ export default function Lecturers({ user }) {
           <Banner tone="warn" title="This can’t be undone.">
             They can no longer sign in, and their seat becomes free. To keep the account as a free one, use Remove instead. Work already handed in is kept.
           </Banner>
+          <SuccessorField
+            options={successors(deleting.lecturer)}
+            value={deleting.successorId}
+            required={deleting.lecturer.mustHandOver}
+            error={deleting.errors.successor}
+            onChange={(successorId) => setDeleting((d) => ({ ...d, successorId, errors: { ...d.errors, successor: '' } }))}
+          />
           <Field label="Reason (written to the audit log)" error={deleting.errors.reason}>
             <textarea value={deleting.reason} onChange={(e) => setDeleting((d) => ({ ...d, reason: e.target.value }))} />
           </Field>

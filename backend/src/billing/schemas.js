@@ -18,6 +18,11 @@ const email = z.string().trim().toLowerCase().email().max(254).refine((v) => !v.
 export const emailBody = z.object({ email }).strict();
 
 export const reasonBody = z.object({ reason }).strict();
+// PEER-41: who takes over a lecturer's classes and modules.
+const successorId = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
+export const deleteAccountBody = z.object({ reason, successorId: successorId.optional() }).strict();
+export const removeLecturerBody = z.object({ successorId: successorId.optional() }).strict();
+export const handOverBody = z.object({ reason, successorId }).strict();
 export const extendBody = z.object({ reason: optionalReason }).strict();
 
 export const planBody = z

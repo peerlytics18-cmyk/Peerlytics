@@ -224,6 +224,40 @@ describe('POST /api/admin/users/:uid/role', () => {
     assert.equal(clients.db.store.has('colleges/cst/seats/lec-1'), true);
   });
 
+  test('PEER-41: a lecturer who stops teaching at the college hands over their classes and modules', async () => {
+    const setup = () => standardSetup({
+      users: { 'lec-1': { customClaims: { role: 'lecturer', collegeId: 'cst' } } },
+      docs: {
+        'colleges/cst': {},
+        'users/lec-1': { name: 'One', role: 'lecturer', collegeId: 'cst' },
+        'users/lec-2': { name: 'Two', email: 'two@cst.edu.bt', role: 'lecturer', collegeId: 'cst' },
+        'users/lec-9': { name: 'Elsewhere', role: 'lecturer', collegeId: 'gcit' },
+        'classes/c1': { name: '4IT', collegeId: 'cst', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturers: [{ uid: 'lec-1', name: 'One' }] },
+        'courses/m1': { classId: 'c1', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturerName: 'One' },
+        'groups/g1': { collegeId: 'cst', lecturerIds: ['lec-1'], submittedToLecturers: ['lec-1'] },
+      },
+    });
+    const role = (body) => call('POST', '/api/admin/users/lec-1/role', { token: 'adminTok', body: { role: 'student', ...body } });
+
+    setup();
+    assert.deepEqual([(await role({})).status, (await role({})).body.code], [409, 'HAND_OVER_REQUIRED']);
+    assert.equal(clients.auth.users['lec-1'].customClaims.role, 'lecturer', 'nothing changed');
+    for (const successorId of ['lec-1', 'lec-9', 'nobody']) assert.equal((await role({ successorId })).body.code, 'SUCCESSOR_INVALID', successorId);
+
+    const r = await role({ successorId: 'lec-2', reason: 'Now a student' });
+    assert.equal(r.status, 200);
+    const [c, m, g] = ['classes/c1', 'courses/m1', 'groups/g1'].map((k) => clients.db.store.get(k));
+    assert.deepEqual([c.ownerId, c.lecturerIds, m.ownerId, m.lecturerName, g.lecturerIds, g.submittedToLecturers], ['lec-2', ['lec-2'], 'lec-2', 'Two', ['lec-2'], ['lec-2']]);
+    assert.equal(clients.db.store.has('classes/c1/members/lec-2'), true);
+    const audit = [...clients.db.store.entries()].find(([k]) => k.startsWith('auditLog/'))[1];
+    assert.deepEqual([audit.details.handedTo, audit.details.modules], ['lec-2', 1]);
+
+    // Staying a lecturer at the same college hands over nothing.
+    setup();
+    assert.equal((await role({ role: 'lecturer', collegeId: 'cst' })).status, 200);
+    assert.equal(clients.db.store.get('courses/m1').ownerId, 'lec-1');
+  });
+
   test('403 CANNOT_CHANGE_OWN_ROLE for a superAdmin on themselves', async () => {
     const r = await call('POST', '/api/admin/users/sa-1/role', { token: 'adminTok', body: { role: 'student' } });
     assert.deepEqual([r.status, r.body.code], [403, 'CANNOT_CHANGE_OWN_ROLE']);

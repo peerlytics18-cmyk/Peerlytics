@@ -275,6 +275,20 @@ export function accountNameError(name, current) {
 }
 
 /** Errors for deleting an account: a reason, and the person's email typed back exactly (any case). */
+/**
+ * PEER-41: the lecturers who can take over a leaving lecturer's classes and modules: active
+ * lecturers of the same college, not the leaving one, by name.
+ */
+export function successorOptions(people, { uid, collegeId }) {
+  return (people || [])
+    .filter((p) => p.uid !== uid && (p.role === undefined || p.role === 'lecturer') && !p.suspended && (collegeId === undefined || p.collegeId === collegeId))
+    .map((p) => ({ uid: p.uid, name: p.name || p.email || 'Lecturer', email: p.email || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** PEER-41: a hand-over is chosen when it is required. */
+export const successorError = (required, successorId) => (required && !successorId ? 'Choose who takes over their classes and modules.' : '');
+
 export function deleteAccountErrors({ reason, confirm, email }) {
   const e = {};
   const r = reasonError(reason);

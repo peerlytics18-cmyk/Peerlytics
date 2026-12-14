@@ -463,6 +463,10 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
   }
 
   const Panel = PANELS[tab];
+  // PEER-41: lecturer controls only for this module's own lecturers, never for every lecturer
+  // account; only the one who made it may delete it (the server checks both again).
+  const teaching = isLecturer && course.teaches === true;
+  const owns = teaching && course.isOwner === true;
   // White on the coloured banner (every banner colour passes 4.5:1 with white, see courseTheme.js).
   const onBanner = {
     ...ui,
@@ -480,11 +484,11 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         <p className="m-0 mt-1 text-[13px]">
           {t('lecturer')}: {course.lecturerName || t('noLecturer')}
         </p>
-        {isLecturer && !editingCourse && (
+        {teaching && !editingCourse && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={onBanner.ghostBtn} disabled={courseAction.busy} onClick={() => setEditingCourse(true)}>{t('editCourse')}</button>
             {/* Only a module without assignments can go (the server checks again). */}
-            {(course.assignments || []).length === 0 && (
+            {owns && (course.assignments || []).length === 0 && (
               <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} onConfirm={deleteCourse} />
             )}
           </div>
@@ -539,7 +543,7 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
       </div>
 
       <div role="tabpanel" id={`course-panel-${tab}`} aria-labelledby={`course-tab-${tab}`} tabIndex={0} className={`rounded-xl ${ui.focus}`}>
-        <Panel course={course} t={t} ui={ui} uid={uid} isLecturer={isLecturer} onPost={onPost} onCreate={onCreate} actions={actions} onOpenWorkspace={onOpenWorkspace} pushToast={pushToast} />
+        <Panel course={course} t={t} ui={ui} uid={uid} isLecturer={teaching} onPost={onPost} onCreate={onCreate} actions={actions} onOpenWorkspace={onOpenWorkspace} pushToast={pushToast} />
       </div>
     </div>
   );
