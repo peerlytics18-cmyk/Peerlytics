@@ -97,6 +97,8 @@
 .pl-admin .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pl-admin .field label, .pl-admin .field .label { font-size: 12.5px; font-weight: 600; }
 .pl-admin .field .hint { font-size: 11.5px; color: var(--muted); }
+.pl-admin p.hint { font-size: 12px; color: var(--muted); }
+.pl-admin .linkish { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; font-size: 12px; text-decoration: underline; }
 .pl-admin .err { font-size: 12px; color: var(--danger); font-weight: 600; }
 .pl-admin .in { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; min-height: 36px; }
 .pl-admin .in:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }

@@ -71,7 +71,7 @@ for (const dark of [false, true]) {
 }
 
 const ADMIN_SCREENS = {
-  collegeAdmin: { email: 'cadmin@college.test', screens: ['Overview', 'Lecturers', 'Classes', 'Plan', 'Courses', 'Usage', 'Activity log'] },
+  collegeAdmin: { email: 'cadmin@college.test', screens: ['Overview', 'Lecturers', 'Classes', 'Modules', 'Plan', 'Usage', 'Activity log'] },
   superAdmin: {
     email: 'sadmin@visual.test',
     screens: ['Overview', 'Verify payments', 'Subscriptions', 'Plans', 'Payment settings', 'Institutions', 'Users', 'Reports', 'Audit log', 'Grading oversight'],

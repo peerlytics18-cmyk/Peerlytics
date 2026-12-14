@@ -307,7 +307,7 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   }));
 
   router.get('/college/courses', collegeAdmin, wrap(async (req, res) => {
-    res.json({ courses: await req.store.courses(req.user.collegeId) });
+    res.json(await req.store.courses(req.user.collegeId));
   }));
 
   router.get('/college/usage', collegeAdmin, wrap(async (req, res) => {
