@@ -147,6 +147,14 @@ export default function CoursesPanel({
     onClassJoined?.();
     load();
   };
+  // PEER-43: a student leaves their class.
+  const onLeave = async (klass) => {
+    await api.leaveClass(klass.id);
+    setClasses((list) => list.filter((c) => c.id !== klass.id));
+    pushToast(t('leftClass', { name: klass.name }));
+    onClassJoined?.();
+    load();
+  };
   const onPickGroup = async (groupId) => {
     const { code, assignment } = opened;
     try {
@@ -294,6 +302,7 @@ export default function CoursesPanel({
               <div className={`text-xs font-semibold ${ui.sub}`}>{t('yourClass')}</div>
               <div className="text-2xl font-extrabold">{myClass.name}</div>
               <p className={`m-0 mt-1 text-xs ${ui.sub}`}>{t('classLecturers', { names: myClass.lecturerNames.join(', ') })}</p>
+              <LeaveClass klass={myClass} t={t} ui={ui} onLeave={onLeave} />
             </section>
           )}
           {myClass && <section className={ui.card}><JoinClassForm t={t} ui={ui} title={t('haveCode')} initialCode={pendingCode} onSubmit={onJoin} /></section>}
@@ -306,6 +315,37 @@ export default function CoursesPanel({
             </>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** PEER-43: "Leave class", with one confirming step. */
+function LeaveClass({ klass, t, ui, onLeave }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  if (!asking) {
+    return <button type="button" className={`${ui.ghostBtn} mt-3`} onClick={() => setAsking(true)}>{t('leaveClass')}</button>;
+  }
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onLeave(klass);
+    } catch (err) {
+      setError(errorText(t, err));
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="group" aria-label={t('leaveClass')} className={`mt-3 rounded-lg border p-3 ${ui.notice}`}>
+      <p className="m-0 text-sm font-semibold">{t('leaveClassSure', { name: klass.name })}</p>
+      <p className="m-0 mt-1 text-xs">{t('leaveClassHelp')}</p>
+      {error && <p role="alert" className={`m-0 mt-2 text-xs font-medium ${ui.error}`}>{error}</p>}
+      <div className="mt-2 flex gap-2">
+        <button type="button" className={ui.primaryBtn} disabled={busy} onClick={go}>{t('leaveClassConfirm')}</button>
+        <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => setAsking(false)}>{t('cancel')}</button>
       </div>
     </div>
   );

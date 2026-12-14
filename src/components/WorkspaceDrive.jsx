@@ -14,8 +14,10 @@ import {
   inviteMemberByEmail,
 } from '../firebase/firestoreService';
 import FileTypeBadge from './FileTypeBadge';
+import DeadlineInput from '../courses/DeadlineInput';
+import TasksPanel from './TasksPanel';
 import { logger } from '../utils/logger';
-import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
+import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME, workspaceClosed } from '../utils/ownership';
 
 
 // Convert a stored deadline into the value a datetime-local input expects.
@@ -39,7 +41,7 @@ export default function WorkspaceDrive({
 }) {
   const [tree, setTree] = useState([]); // array of folders, with .folders and .rootFiles props
   const [members, setMembers] = useState([]);
-  const [tab, setTab] = useState('files'); // 'files' | 'members' | 'settings'
+  const [tab, setTab] = useState('files'); // 'files' | 'tasks' | 'members' | 'settings'
   const [currentFolderId, setCurrentFolderId] = useState(null); // null = root (desktop)
 
   const [createFile, setCreateFile] = useState(null); // { type } when the New-file modal is open
@@ -83,8 +85,8 @@ export default function WorkspaceDrive({
     return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
   }, [contextMenu]);
 
-  const folders = tree.folders || tree || [];
-  const rootFiles = tree.rootFiles || [];
+  const folders = useMemo(() => tree.folders || tree || [], [tree]);
+  const rootFiles = useMemo(() => tree.rootFiles || [], [tree]);
   const currentFolder = currentFolderId ? folders.find((f) => f.id === currentFolderId) : null;
 
   // Desktop items in view: at root → folders + root files; inside a folder → that folder's files.
@@ -180,6 +182,10 @@ export default function WorkspaceDrive({
   }, [isReadOnly, workspaceId, pushToast, currentUser?.uid, currentUser?.name]);
 
   const doSaveDeadline = useCallback(async () => {
+    if (deadlineInput === null) {
+      pushToast?.('Check the deadline: a date as dd/mm/yyyy and a time as hh:mm.');
+      return;
+    }
     setSavingDeadline(true);
     try {
       await updateWorkspace(workspaceId, { deadline: deadlineInput ? new Date(deadlineInput).toISOString() : null });
@@ -218,14 +224,14 @@ export default function WorkspaceDrive({
           {workspace?.name || 'Workspace'}
         </div>
         <div style={{ display: 'flex', gap: 4, background: panel, borderRadius: 8, padding: 3 }}>
-          {['files', 'members', 'settings'].map((t) => (
+          {['files', 'tasks', 'members', 'settings'].map((t) => (
             <button key={t} type="button" onClick={() => setTab(t)}
               style={{
                 background: tab === t ? 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)' : 'transparent',
                 color: tab === t ? '#fff' : sub, border: 'none', borderRadius: 6, padding: '6px 12px',
                 cursor: 'pointer', fontSize: 12, fontWeight: 600, textTransform: 'capitalize',
               }}>
-              {t === 'members' ? `Members (${members.length})` : t === 'settings' ? 'Settings' : 'Files'}
+              {t === 'members' ? `Members (${members.length})` : t === 'settings' ? 'Settings' : t === 'tasks' ? 'Tasks' : 'Files'}
             </button>
           ))}
         </div>
@@ -301,6 +307,12 @@ export default function WorkspaceDrive({
         </div>
       )}
 
+      {/* TASKS (PEER-43) */}
+      {tab === 'tasks' && (
+        <TasksPanel groupId={workspaceId} workspace={workspace} members={members} currentUser={currentUser} darkMode={darkMode}
+          readOnly={isReadOnly || workspaceClosed(workspace)} pushToast={pushToast} />
+      )}
+
       {/* MEMBERS */}
       {tab === 'members' && (
         <div style={{ flex: 1, overflowY: 'auto', padding: 22 }}>
@@ -354,14 +366,11 @@ export default function WorkspaceDrive({
               )}
             </div>
             <label style={{ display: 'block', fontSize: 12, color: sub, marginBottom: 6 }}>Submission deadline</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input
-                type="datetime-local"
-                value={deadlineInput}
-                disabled={isReadOnly || Boolean(workspace?.assignmentId)}
-                onChange={(e) => setDeadlineInput(e.target.value)}
-                style={{ padding: '8px 10px', borderRadius: 6, border: `1px solid ${border}`, background: bg, color: txt, fontSize: 13 }}
-              />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
+                <DeadlineInput id="workspace-deadline" value={deadlineInput} onChange={setDeadlineInput} darkMode={darkMode}
+                  disabled={isReadOnly || Boolean(workspace?.assignmentId)} />
+              </div>
               {!isReadOnly && !workspace?.assignmentId && (
                 <>
                   <button type="button" onClick={doSaveDeadline} disabled={savingDeadline}

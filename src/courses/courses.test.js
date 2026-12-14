@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { COURSE_API_METHODS, isCourseApiReady } from './courseApi.js';
 import { COURSE_TABS, parseCourseTab, tabIndexAfterKey } from './tabs.js';
 import { DEFAULT_RUBRIC, RUBRIC_CRITERIA, rubricFromPercents, toPercentInputs } from './rubric.js';
-import { buildDeadline, parseDate } from './deadline.js';
+import { buildDeadline, joinLocalValue, parseDate, splitLocalValue } from './deadline.js';
 import { errorKey, errorText, listViewState } from './viewState.js';
 import { joinLink, normalizeJoinCode, readPendingJoinCode, savePendingJoinCode, validateJoinCode } from './joinCode.js';
 import { COURSE_STRINGS, courseText } from './strings.js';
@@ -194,4 +194,17 @@ test('courseText fills placeholders and falls back to English', () => {
   assert.equal(courseText('fr')('title'), 'Modules');
   assert.equal(courseText('en')('openCourse', {}), 'Open {title}');
   assert.equal(courseText('en')('missingKey'), 'missingKey');
+});
+
+test('PEER-43: workspace deadlines go between dd/mm/yyyy fields and a local date-time value', () => {
+  assert.deepEqual(splitLocalValue('2027-01-15T17:05'), { date: '15/01/2027', time: '17:05' });
+  assert.deepEqual(splitLocalValue('2027-01-15'), { date: '15/01/2027', time: '' });
+  assert.deepEqual(splitLocalValue(''), { date: '', time: '' });
+  assert.equal(joinLocalValue('15/01/2027', '17:05'), '2027-01-15T17:05');
+  assert.equal(joinLocalValue('5/1/2027', '9:30'), '2027-01-05T09:30');
+  assert.equal(joinLocalValue('15/01/2027', ''), '2027-01-15T23:59');
+  assert.equal(joinLocalValue('', ''), '');
+  assert.equal(joinLocalValue('31/02/2027', '10:00'), null);
+  assert.equal(joinLocalValue('15/01/2027', '25:00'), null);
+  assert.equal(joinLocalValue('', '10:00'), null);
 });

@@ -29,7 +29,7 @@ When a record says "backend only", the rules refuse every client write, and the 
 
 | Record | Student | Lecturer | College admin | Super admin |
 |---|---|---|---|---|
-| Class | Join with a code (`POST /join`), R own | C, R, U, D own (`/classes`); remove a student (`DELETE /classes/:id/members/:uid`) | R (`/college/classes`), hand over orphaned ones | — |
+| Class | Join with a code (`POST /join`), R own, leave (`POST /classes/:id/leave`, PEER-43) | C, R, U, D own (`/classes`); remove a student (`DELETE /classes/:id/members/:uid`) | R (`/college/classes`), hand over orphaned ones | — |
 | Module (`courses`) | R in own class | C, R, U, D own (`/courses`) | R (`/college/courses`) | — |
 | Announcement | R | C, U, D in own module | — | — |
 | Assignment | R; take a group place (`POST /assignments/:id/join`) | C, U, D (D only before any student starts); move a student | — | — |
@@ -48,6 +48,8 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Grades | R own | C, U, D after hand-in | — | R |
 | Overrides | R own | C after hand-in; never U or D | — | R |
 | Feedback | R | C, U, D own after hand-in | — | — |
+| Tasks (`groups/{g}/tasks`, PEER-43) | C, R, U as member until the deadline; tick only own tasks (server time); D own open tasks | R after hand-in | — | — |
+| Push tokens (`users/{uid}/fcmTokens`, PEER-43) | C, R, D own | C, R, D own | C, R, D own | C, R, D own |
 
 ## Deleting your own account (PEER-42)
 
@@ -80,7 +82,6 @@ These records outlive the person who made them, because others depend on them.
 
 ## Gaps that are known
 
-- A student cannot leave a class by themselves. The class's lecturer removes them (`DELETE /classes/:id/members/:uid`), or they delete their account.
 - A college admin cannot delete their own account. A super admin does it, or first gives the college another admin.
 
 ## Where this is tested

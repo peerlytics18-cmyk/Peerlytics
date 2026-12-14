@@ -34,7 +34,7 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Graceful degradation is deliberate.** Every provider returns `{ available:false, reason }` instead of throwing, and `write.js` falls back to an "AI evaluation unavailable" report. A submission must never fail because analysis failed. Keep this contract when touching analysis code.
 
-**Grading.** `utils/behaviorGrade.js` is the single source of the grade (0-10 writing base minus time/edit/paste/AI penalties; AI is a weak signal, max -4). `utils/scoring.js` only keeps roster helpers (effort score, ranks, badges, free-rider detection) used by the dashboard and analytics; do not add a second grading path there.
+**Grading.** `utils/behaviorGrade.js` is the single source of the grade (0-10 writing base minus time/edit/paste/AI penalties; AI is a weak signal, max -4). PEER-43: when the student has group tasks, the base is `(1 - w) × writing + w × tasks` (w = `groups/{id}.rubric.tasks`, copied from the assignment, else 0.25), and the penalties come off after the blend. `utils/scoring.js` only keeps roster helpers (effort score, ranks, badges, free-rider detection) used by the dashboard and analytics; do not add a second grading path there.
 
 **Backend.** `backend/server.js` is a small Express app: `/api/health`, the routers in `backend/src/*/routes.js`, per-user limits on joining and submitting (`auth/limitPerUser.js`), an optional node-cron deadline-reminder emailer (`services/reminderService.js`, Firebase Admin + SMTP) that stays dormant without credentials, and live editing at `/collab` (`src/collab/attach.js` runs `collab/src` on the same server; off without Admin credentials or with `COLLAB_ENABLED=false`). Every `/api` route except `/api/health` needs a Firebase ID token and a role. `server.js` loads `backend/app.js`.
 
@@ -56,13 +56,15 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Who wrote what (PEER-40).** The collab server records which account wrote with each Yjs client id (`collab/src/authors.js`, `collabAuthors`); at hand-in `src/collab/authorship.js` freezes per text block who wrote it on the report and submissions (`authorship`), and lecturers see it in `src/review/ContributionReview.jsx` ("Who wrote what" on the AI Report). A section's owner is never assumed to be its author. See `docs/editor.md`.
 
+**Polish and gaps (PEER-43).** Group tasks are `groups/{g}/tasks` (`src/utils/tasks.js`, `TasksPanel.jsx`, a tab in `WorkspaceDrive`); `firestore.rules` let only the assignee tick a task, and lecturers read them only after hand-in. The lecturer's "Why this grade?" lists the student's paste events (`src/review/PasteEventList.jsx`). A student leaves their class with `POST /api/classes/:id/leave`. The workspaces page is `WorkspacesScreen.jsx`, grouped by `utils/workspaceSections.js`; deadlines are typed with `courses/DeadlineInput.jsx`. Below 768px the dashboard sidebar is a slide-over opened from the header's menu button (`.pl-sidebar` in `peerlytics-theme.css`). The app pings `/api/health` once on load (`src/api/wake.js`), and `keep-awake.yml` runs when the repo variable `KEEP_API_AWAKE` is true. Web push sits behind `push_enabled`: browsers save tokens in `users/{uid}/fcmTokens` (`src/notifications/push.js`, `public/push-sw.js`, needs `VITE_FIREBASE_VAPID_KEY`), and `backend/src/notifications/push.js` relays new inbox notifications with the Admin SDK.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.
 
 ## Peerlytics rules
 
-The rules below describe the target system for the team project. Parts of it (for example push notifications and the task share of the grade) do not exist in the code yet.
+The rules below describe the target system for the team project. Parts of it (for example offline editing and CSV invites) do not exist in the code yet.
 
 Peerlytics is a working prototype: students co-write in the Peerlytics editor (ProseMirror),
 the app tracks each student's typing, edits and pastes, and on submission

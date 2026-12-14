@@ -17,7 +17,9 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState({}); // { [class]: true } when collapsed
 
-  const lecturerGroupIds = useMemo(() => groups.map((g) => g.id), [groups]);
+  // The same ids in a new array don't reload: keyed by the joined ids.
+  const groupKey = groups.map((g) => g.id).join(',');
+  const lecturerGroupIds = useMemo(() => (groupKey ? groupKey.split(',') : []), [groupKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +37,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
       }
     })();
     return () => { cancelled = true; };
-  }, [submissions, lecturerGroupIds.join(',')]);
+  }, [submissions, lecturerGroupIds]);
 
   // Build one row per (student, workspace) submission with class + grade joined in.
   const rows = useMemo(() => {

@@ -50,7 +50,7 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
       >
         {initials}
       </div>
-      <div style={{ textAlign: 'left', fontSize: 12 }}>
+      <div className="pl-hide-phone" style={{ textAlign: 'left', fontSize: 12 }}>
         <div style={{ fontWeight: 600, color: darkMode ? '#ededed' : '#222' }}>
           {displayName.split(' ')[0]}
         </div>

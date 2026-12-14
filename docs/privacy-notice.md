@@ -23,6 +23,12 @@ records, what it never records, and who can see it. The same text is shown in th
 - **Presence:** which document you have open and when you were last seen, so your group can see
   who is online.
 - **Submissions:** the submitted document, its analysis report and the suggested grade.
+- **Tasks:** the tasks your group makes (what, for whom, who added it and when, and when the
+  person it was given to marked it done). Your share of your own tasks done by the deadline is part
+  of the suggested grade.
+- **Push notifications (only if you turn them on):** a token for each device you turned them on
+  for, with the browser name, so a copy of each notification can be sent there. Turning them off
+  deletes the token.
 
 ## What we never record
 

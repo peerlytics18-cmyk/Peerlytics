@@ -112,6 +112,15 @@ test('removing a student clears the class on their profile', async () => {
   assert.equal(fs.store.get('users/stu').classSection, '');
 });
 
+test('PEER-43: a student leaves their own class; lecturers use removal instead', async () => {
+  await fs.doc('users/stu').set({ classSection: '1IT' }, { merge: true });
+  store.leaveClass = record('leaveClass', { ok: true });
+  assert.equal((await call('POST', `/api/classes/${ID}/leave`, 'stu', {})).status, 200);
+  assert.equal(fs.store.get('users/stu').classSection, '');
+  assert.equal((await call('POST', `/api/classes/${ID}/leave`, 'lec', {})).status, 403);
+  assert.equal((await call('POST', `/api/classes/${ID}/leave`, 'stu', { extra: 1 })).status, 400);
+});
+
 test('bodies are checked; bad ids are 404', async () => {
   assert.equal((await call('POST', '/api/classes', 'lec', { name: '1IT!' })).body.details[0].path, 'name');
   assert.equal((await call('GET', '/api/courses/nope', 'stu')).status, 404);

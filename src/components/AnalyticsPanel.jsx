@@ -213,6 +213,12 @@ export default function AnalyticsPanel({
     return { days: heatmapDates.length, max, dates: heatmapDates };
   }, [contributionData, timelineData, heatmapDates]);
 
+  // PEER-43: before the early return below; a hook after it broke the rules of hooks when data arrived.
+  const rosterWithStatus = useMemo(
+    () => studentMembers.map((m) => ({ ...m, status: m.status || detectFreeRider(m, studentMembers) })),
+    [studentMembers]
+  );
+
   const sub = darkMode ? 'text-ink-400' : 'text-slate-500';
 
   if (!reports.length && !contributionData.length) {
@@ -238,10 +244,6 @@ export default function AnalyticsPanel({
   const gridStroke = darkMode ? '#2e2e2e' : '#e8ecf1';
   const referenceReport = currentSubmissionReport || reports[0] || null;
 
-  const rosterWithStatus = useMemo(
-    () => studentMembers.map((m) => ({ ...m, status: m.status || detectFreeRider(m, studentMembers) })),
-    [studentMembers]
-  );
   const freeRiders = rosterWithStatus.filter((m) => m.status === 'low-contributor');
   const topContributors = rosterWithStatus.filter((m) => m.status === 'top-contributor');
 

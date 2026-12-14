@@ -52,7 +52,7 @@ export function searchFor({ tab = null, courseId = null, workspaceId = null, fil
 /** "Back to …" for a jump from one area to another; null where no button is needed. */
 export function backLabel(tab, { courseId = null } = {}) {
   switch (tab) {
-    case 'projects': return 'Back to Projects';
+    case 'projects': return 'Back to Workspaces';
     case 'courses': return courseId ? 'Back to the module' : 'Back to Modules';
     case 'calendar': return 'Back to Calendar';
     case 'storage': return 'Back to Submitted Work';

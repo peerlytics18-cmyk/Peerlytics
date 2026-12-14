@@ -204,7 +204,6 @@
   color: #4b5b53;
 }
 .pe-strip strong { color: var(--pl-text, #1a2e24); font-weight: 650; }
-.pe-strip-state { display: inline-flex; align-items: center; gap: 7px; }
 .pe-strip-end { margin-left: auto; }
 .pe-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 20px 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
 .pe-banner-error { background: #fde8e8; color: #8f1f1f; }
@@ -216,6 +215,7 @@
 @media (max-width: 760px) {
   .pe-head { padding: 8px 12px; gap: 8px; }
   .pe-head-icon { display: none; }
+  .pe-head-logo { display: none !important; } /* the Logo sets display inline */
   .pe-head-title { font-size: 15px; }
   .pe-pill { max-width: 130px; padding: 5px 9px; }
   .pe-docbar { padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; }

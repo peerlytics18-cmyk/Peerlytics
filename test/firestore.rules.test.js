@@ -975,3 +975,91 @@ test('PEER-38: only the server sends notifications; the owner marks them read or
   await assertFails(updateDoc(doc(me, 'groups/group-1/notifications/g1'), { message: 'changed' }));
   await assertSucceeds(updateDoc(doc(me, 'groups/group-1/notifications/g1'), { read: true }));
 });
+
+// ——— Group tasks (PEER-43) ———
+
+async function seedTaskGroup({ locked = false } = {}) {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'groups/task-g'), {
+      memberIds: ['task-a', 'task-b'], lecturerIds: ['lecturer-1'], submittedToLecturers: [],
+      ...(locked ? { locked: true, lockedBy: 'deadline' } : {}),
+    });
+    await setDoc(doc(db, 'users/task-a'), { role: 'student' });
+    await setDoc(doc(db, 'users/task-b'), { role: 'student' });
+    await setDoc(doc(db, 'groups/task-g/tasks/t1'), {
+      title: 'Intro', assigneeId: 'task-a', assigneeName: 'A', createdBy: 'task-b', createdByName: 'B',
+      createdAt: Timestamp.now(), done: false, doneAt: null, doneBy: null,
+    });
+  });
+}
+const taskDb = (uid) => testEnvironment.authenticatedContext(uid).firestore();
+const newTask = (uid, extra = {}) => ({
+  title: 'Method', assigneeId: 'task-a', assigneeName: 'A', createdBy: uid, createdByName: 'X',
+  createdAt: serverTimestamp(), done: false, doneAt: null, doneBy: null, ...extra,
+});
+
+test('PEER-43: a member adds a task for a member, made by them at the server time', async () => {
+  await seedTaskGroup();
+  await assertSucceeds(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n1'), newTask('task-b')));
+  // Not for an outsider, not in someone else's name, not already done, not for a non-member.
+  await assertFails(setDoc(doc(taskDb('outsider'), 'groups/task-g/tasks/n2'), newTask('outsider')));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n3'), newTask('task-a')));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n4'), newTask('task-b', { done: true, doneAt: serverTimestamp(), doneBy: 'task-b' })));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n5'), newTask('task-b', { assigneeId: 'outsider' })));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n6'), newTask('task-b', { title: '   ' })));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n7'), newTask('task-b', { createdAt: Timestamp.fromMillis(0) })));
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n8'), newTask('task-b', { extra: 1 })));
+});
+
+test('only the person given a task marks it done, at the server time', async () => {
+  await seedTaskGroup();
+  const done = { done: true, doneAt: serverTimestamp(), doneBy: 'task-b' };
+  await assertFails(updateDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/t1'), done));
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { done: true, doneAt: Timestamp.fromMillis(0), doneBy: 'task-a' }));
+  await assertSucceeds(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { done: true, doneAt: serverTimestamp(), doneBy: 'task-a' }));
+  // A done task keeps its title and person, and its creator can't delete it.
+  await assertFails(updateDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/t1'), { title: 'Other' }));
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { assigneeId: 'task-b', assigneeName: 'B' }));
+  await assertFails(deleteDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/t1')));
+  // Undoing it clears the time.
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { done: false }));
+  await assertSucceeds(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { done: false, doneAt: null, doneBy: null }));
+});
+
+test('members rename and pass on open tasks; only the creator deletes one', async () => {
+  await seedTaskGroup();
+  await assertSucceeds(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { title: 'Introduction', assigneeId: 'task-b', assigneeName: 'B' }));
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { createdBy: 'task-a' }));
+  await assertFails(deleteDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1')));
+  await assertSucceeds(deleteDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/t1')));
+});
+
+test('after the deadline nobody changes tasks; lecturers read them only after hand-in', async () => {
+  await seedTaskGroup({ locked: true });
+  await assertFails(setDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/n9'), newTask('task-b')));
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1'), { done: true, doneAt: serverTimestamp(), doneBy: 'task-a' }));
+  await assertFails(deleteDoc(doc(taskDb('task-b'), 'groups/task-g/tasks/t1')));
+  await assertSucceeds(getDoc(doc(taskDb('task-a'), 'groups/task-g/tasks/t1')));
+  await assertFails(getDoc(doc(taskDb('lecturer-1'), 'groups/task-g/tasks/t1')));
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'groups/task-g'), { submittedToLecturers: ['lecturer-1'] });
+  });
+  await assertSucceeds(getDoc(doc(taskDb('lecturer-1'), 'groups/task-g/tasks/t1')));
+  await assertFails(updateDoc(doc(taskDb('lecturer-1'), 'groups/task-g/tasks/t1'), { title: 'x' }));
+});
+
+test('nobody sets an assignment group\'s rubric from the browser', async () => {
+  await seedTaskGroup();
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g'), { rubric: { time: 0, edits: 0, writing: 0, tasks: 1 } }));
+});
+
+test('PEER-43: a push token is written and read only by its owner', async () => {
+  const mine = doc(testEnvironment.authenticatedContext('push-a').firestore(), 'users/push-a/fcmTokens/tok-1');
+  await assertSucceeds(setDoc(mine, { token: 'tok-1', createdAt: serverTimestamp(), device: 'test' }));
+  await assertSucceeds(getDoc(mine));
+  const theirs = doc(testEnvironment.authenticatedContext('push-b').firestore(), 'users/push-a/fcmTokens/tok-1');
+  await assertFails(getDoc(theirs));
+  await assertFails(setDoc(theirs, { token: 'x' }));
+  await assertSucceeds(deleteDoc(mine));
+});
