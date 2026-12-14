@@ -15,6 +15,11 @@ records, what it never records, and who can see it. The same text is shown in th
 - **Pastes:** when you paste text into a document: when it happened, how long the pasted text
   was, where it went in the document and the pasted text itself (up to 20,000 characters), so the
   lecturer can see what was pasted.
+- **Who wrote which text:** with live editing, which of your editing sessions wrote which part of
+  a shared document, when each session started and last changed something, how many characters it
+  added and how often it added 200 or more at once. No keys or letters are logged; the text is the
+  document itself. When work is handed in, this is saved with it so the lecturer can see who
+  actually wrote each paragraph, not only who owned the section.
 - **Presence:** which document you have open and when you were last seen, so your group can see
   who is online.
 - **Submissions:** the submitted document, its analysis report and the suggested grade.

@@ -29,6 +29,7 @@ Firestore is the only database of Peerlytics. PostgreSQL was removed on purpose,
 | `remindersSent/{group_student_deadline}` | Used | which reminder emails were sent, so nobody gets one twice | backend |
 | `documents/{fileId}` | Used | document text | student members |
 | `groups/{id}/files/{fileId}/sections/{sectionId}` | Used | a document's sections (PEER-32): `title`, `parentId`, `order`, `ownerId`, `ownerName`, `editorIds`, `status`, `updatedBy`, `updatedAt`. Who owns a section decides who may write in its live document | backend only (`backend/src/sections`); members read |
+| `collabAuthors/{name}` | Used | per live document, which account wrote with which editor session: `clients.{clientId} = { uid, from, to, chars, bulk, seededBelow?, disputed? }` (PEER-40, `collab/src/authors.js`) | collab server only; no client reads it |
 | `collabDocs/{name}` | Used | live-editing state: `group:<g>:file:<f>` for a whole file, `…:section:<id>` for one section | collab server; the backend deletes a deleted section's |
 | `submissions`, `reports` | Used | handed-in work and its report (create-once): the text built from the live documents (`documentContent`) and each section's title, owner, editors, status and words as handed in (`sections`) | backend; a lecturer marks a submission as reviewed |
 | `analytics/{groupId}/members` | Used | activity totals | members |

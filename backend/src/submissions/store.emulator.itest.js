@@ -259,6 +259,7 @@ function watchedSource() {
   return {
     events,
     read: real.read,
+    authors: real.authors,
     freezeFile: (g, f) => {
       events.push(`freeze ${f}`);
       return { thaw: () => events.push(`thaw ${f}`), seal: () => events.push(`seal ${f}`) };
@@ -276,6 +277,22 @@ test('the live text is handed in, not the copy a browser saved', async () => {
   assert.equal((await read('submissions/sub_g1_f1')).documentContent.text, LIVE);
   assert.equal(report.tabs, undefined, 'tabs sent by the browser are ignored');
   assert.deepEqual(source.events, ['freeze f1', 'seal f1']);
+});
+
+test('PEER-40: who wrote which text is frozen on the report and the submission, from collabAuthors', async () => {
+  const doc = new Y.Doc();
+  doc.clientID = 4242;
+  const para = new Y.XmlElement('paragraph');
+  doc.getXmlFragment('default').insert(0, [para]);
+  para.insert(0, [new Y.XmlText(LIVE)]);
+  await db.doc('collabDocs/group:g1:file:f1').set({ state: Buffer.from(Y.encodeStateAsUpdate(doc)), updatedAt: new Date() });
+  await db.doc('collabAuthors/group:g1:file:f1').set({ clients: { 4242: { uid: 'stu-2', from: 1000, to: 2000, chars: LIVE.length, bulk: 0 } } });
+  await db.doc('users/stu-2').set({ name: 'Dorji', role: 'student' }, { merge: true });
+  const { report } = await store(watchedSource()).submit(pema, 'g1', { type: 'file', id: 'f1' });
+  // Pema handed it in, but Dorji wrote it.
+  assert.deepEqual(report.authorship.authors.map((a) => [a.uid, a.name, a.chars]), [['stu-2', 'Dorji', LIVE.length]]);
+  assert.deepEqual(report.authorship.blocks, [{ n: LIVE.length, section: 0, runs: [0, LIVE.length], from: 1000, to: 2000, origin: 0 }]);
+  assert.deepEqual((await read('submissions/sub_g1_f1')).authorship, report.authorship);
 });
 
 test('sections are handed in from their own documents, with who wrote what frozen on the report', async () => {

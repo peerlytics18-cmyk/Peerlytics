@@ -538,6 +538,12 @@
         allow read, write: if false;
       }
 
+      // Which account wrote with which editor session in each live document (PEER-40,
+      // collab/src/authors.js). Only the collab server reads or writes it.
+      match /collabAuthors/{docName} {
+        allow read, write: if false;
+      }
+
       match /submissions/{submissionId} {
         allow read: if signedIn() && !isCollegeAdmin() && (
           resource.data.submittedBy == request.auth.uid ||

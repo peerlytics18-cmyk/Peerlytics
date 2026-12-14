@@ -430,6 +430,16 @@ test('no client reads or writes collabDocs, not even a member of the group', asy
   await assertFails(setDoc(doc(student(), 'collabDocs/group:acc-g:file:acc-new'), { state: 'y' }));
 });
 
+test('no client reads or writes collabAuthors, not even a member or a lecturer (PEER-40)', async () => {
+  await seedAccess({ unlocked: true });
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'collabAuthors/group:acc-g:file:acc-open'), { clients: { 1: { uid: 'x' } } });
+  });
+  await assertFails(getDoc(doc(student(), 'collabAuthors/group:acc-g:file:acc-open')));
+  await assertFails(setDoc(doc(student(), 'collabAuthors/group:acc-g:file:acc-open'), { clients: {} }));
+  await assertFails(getDoc(doc(lecturer(), 'collabAuthors/group:acc-g:file:acc-open')));
+});
+
 // ——— Step 4.6: extensions are the server's; inline feedback on submitted files ———
 
 test('clients cannot write an extension or read the audit log', async () => {

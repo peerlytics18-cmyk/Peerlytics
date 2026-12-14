@@ -11,6 +11,7 @@ const WorkspaceDrive = lazy(() => import('./WorkspaceDrive'));
 const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
 const ProfilePanel = lazy(() => import('./ProfilePanel'));
+const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const StoragePanel = lazy(() => import('./StoragePanel'));
 const CalendarPanel = lazy(() => import('./CalendarPanel'));
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
@@ -58,6 +59,7 @@ import { FREE_PEOPLE, FREE_WORKSPACES } from '../utils/billing';
 import InviteBanner from './InviteBanner';
 import { logOut } from '../firebase/authService';
 import { createActivityEntry, formatRelativeTime, formatDuration, formatDate, formatDateTime } from '../utils/workspaceHelpers';
+import { isUsable as isAuthorshipUsable } from '../review/contribution';
 import { effectiveDeadline, isExtended } from '../deadlines/effectiveDeadline';
 import ExtensionForm from '../deadlines/ExtensionForm';
 
@@ -242,6 +244,7 @@ const PeerlyticsDashboard = () => {
   }, [wsContextMenu]);
   // Read-only viewer for a submitted file (lecturer), shown workspace-style.
   const [fileViewer, setFileViewer] = useState(null); // { name, html, text } | null
+  const [authorView, setAuthorView] = useState(false); // PEER-40: "Who wrote what" open
   // Workspace-centric state
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(null);
   // Defined here (after activeWorkspaceId) so it can reference it without a TDZ error.
@@ -581,9 +584,15 @@ const PeerlyticsDashboard = () => {
     ) || null;
     const fileId = sub?.fileId || r0?.fileId || r0?.documentId;
     const fb = fileId ? docContentFallback[fileId] : null;
+    // PEER-40: who wrote what is only shown with the HTML it was counted on, from the same copy.
+    const frozen = [stored, sub, r0].find((x) => x?.documentContent?.html);
     return {
       html: stored?.documentContent?.html || sub?.documentContent?.html || r0?.documentContent?.html || fb?.html || '',
       text: stored?.documentContent?.text || sub?.documentContent?.text || r0?.documentContent?.text || fb?.text || '',
+      authorship: isAuthorshipUsable(frozen?.authorship) ? frozen.authorship : null,
+      authorHtml: frozen?.documentContent?.html || '',
+      sections: frozen?.sections || [],
+      pasteEvents: frozen?.pasteEvents || r0?.pasteEvents || [],
     };
   }, [effectiveLecturerSubmission, displayReports, workspaceReports, docContentFallback, workspaceSubmissions]);
 
@@ -1093,6 +1102,21 @@ const PeerlyticsDashboard = () => {
       )}
 
       {/* READ-ONLY FILE VIEWER (workspace-style) */}
+      {authorView && isLecturer && lecturerDocContent.authorship && (
+        <Suspense fallback={null}>
+          <ContributionReview
+            authorship={lecturerDocContent.authorship}
+            html={lecturerDocContent.authorHtml}
+            sections={lecturerDocContent.sections}
+            pasteEvents={lecturerDocContent.pasteEvents}
+            title={effectiveLecturerSubmission?.fileName || effectiveLecturerSubmission?.folderName || 'Submission'}
+            subtitle={effectiveLecturerSubmission?.submittedAt ? `Handed in ${formatDateTime(effectiveLecturerSubmission.submittedAt)}` : null}
+            darkMode={darkMode}
+            onClose={() => setAuthorView(false)}
+          />
+        </Suspense>
+      )}
+
       {fileViewer && (
         <div
           onClick={() => setFileViewer(null)}
@@ -1759,6 +1783,19 @@ const PeerlyticsDashboard = () => {
                     >
                       View submitted file
                     </button>
+                    {lecturerDocContent.authorship && (
+                      <button
+                        type="button"
+                        onClick={() => setAuthorView(true)}
+                        title="The whole document, coloured by the student who wrote each part"
+                        style={{
+                          padding: '8px 16px', borderRadius: 8, border: '1px solid #1D9E75',
+                          background: '#1D9E75', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >
+                        Who wrote what
+                      </button>
+                    )}
                     {(displayReports[0] || workspaceReports[0]) && groupMeta?.recheck?.status !== 'done' && (
                       <button
                         type="button"

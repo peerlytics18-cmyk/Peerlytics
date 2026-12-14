@@ -245,6 +245,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       const view = viewRef.current;
       if (!html || !view || !isDocEmpty(view.state.doc)) return;
       const doc = htmlToDoc(html);
+      collab.announceSeed?.(); // so the server credits this copy to nobody (PEER-40)
       view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta(SEED, true));
     });
   }, [collab]);

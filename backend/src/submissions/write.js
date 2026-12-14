@@ -51,7 +51,7 @@ async function readFile(db, groupRef, file, { source, log }) {
     readLive(db, groupRef, file, source, log),
   ]);
   const common = { name: file.name, versions: docsOf(versions), pasteEvents: docsOf(pastes) };
-  if (live) return { ...common, html: live.html, text: live.text, tabs: live.tabs };
+  if (live) return { ...common, html: live.html, text: live.text, tabs: live.tabs, authorship: live.authorship || null };
   const stored = body.exists ? body.data() : {};
   const html = stored.html || file.contentHtml || '';
   return { ...common, html, text: stored.text || file.content || stripHtml(html), tabs: null };
@@ -70,6 +70,8 @@ export async function readItem(db, groupRef, item, { source, log = () => {} } = 
     text: item.type === 'file' ? parts[0].text : parts.map((p) => `# ${p.name}\n${p.text}`).join('\n\n').trim(),
     html: item.type === 'file' ? parts[0].html : parts.map((p) => `<h3>${escapeHtml(p.name)}</h3>${p.html}`).join('<hr/>'),
     tabs: item.type === 'file' ? parts[0].tabs : null,
+    // Who wrote which text (PEER-40): only for one file with live text, not for folders.
+    authorship: item.type === 'file' ? parts[0].authorship || null : null,
     versions: parts.flatMap((p) => p.versions).sort(newestFirst).slice(0, 25),
     // Paste events keep each author's userId, so per-student penalties still apply.
     pasteEvents: parts.flatMap((p) => p.pasteEvents),
@@ -144,7 +146,7 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
     db.collection('analytics').doc(groupId).collection('members').get(),
   ]);
   if (!content.written) return { skipped: 'too-short' };
-  const { text, html, versions, pasteEvents, tabs } = content;
+  const { text, html, versions, pasteEvents, tabs, authorship } = content;
   const analytics = docsOf(analyticsSnap);
 
   const submittedAt = new Date(nowMs).toISOString();
@@ -170,6 +172,8 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
     documentContent: { html, text },
     // Who wrote which part, as it was when handed in (title, owner, editors, status, words).
     sections: tabs || null,
+    // Who wrote which text, from the live editing server's records (src/collab/authorship.js).
+    authorship: authorship || null,
     versionHistory: fit(versions),
     pasteEvents: fit(pasteEvents.slice(0, 30)),
     analytics,
