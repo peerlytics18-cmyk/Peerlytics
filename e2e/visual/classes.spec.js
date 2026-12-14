@@ -262,10 +262,9 @@ for (const [who, email] of [['student', 'student@visual.test'], ['admin', 'sadmi
       await page.getByRole('button', { name: /^Profile settings for / }).first().click();
       await page.getByRole('button', { name: 'Change password' }).first().click();
     } else {
-      // Admins open Profile settings from the menu under their name (PEER-36), which shows the
-      // password form straight away (PEER-35).
-      await page.getByRole('button', { name: /^Account menu for / }).click();
-      await page.getByRole('menuitem', { name: 'Profile settings' }).click();
+      // Admins open Profile settings from the same name chip as everyone else (PEER-39), which
+      // shows the password form straight away (PEER-35).
+      await page.getByRole('button', { name: /^Profile settings for / }).click();
     }
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password', { exact: true }).fill('wrong-one');
