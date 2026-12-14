@@ -269,3 +269,100 @@ describe('classes and modules on Firestore', () => {
     assert.deepEqual((await store.listClassMembers('lec1', it1.id)).map((m) => [m.uid, m.role]), [['lec1', 'lecturer'], ['stu2', 'student']]);
   });
 });
+
+describe('PEER-37: editing and deleting modules, announcements, assignments and groups', () => {
+  const lec = person('lec9', 'lecturer');
+  const other = person('lec8', 'lecturer');
+  const noCollege = { ...person('lec7', 'lecturer'), collegeId: null }; // no plan places to count
+  const stu = { ...person('stu9', 'student'), collegeId: null };
+  const work = (extra = {}) => ({ title: 'Lab', brief: 'Do it', deadline: new Date(clock + DAY).toISOString(), rubric: RUBRIC, ...GROUPS, ...extra });
+  const auditOf = async (action) => (await db.collection('auditLog').where('action', '==', action).get()).docs.map((d) => d.data());
+  const page = () => store.getCourse('lec9', mod.id);
+  let cls;
+  let mod;
+
+  test('a module is edited, and its code follows onto its assignments and groups', async () => {
+    cls = await store.createClass(lec, { name: '5IT', collegeRef: 'cst' });
+    mod = await store.createCourse(lec, { classId: cls.id, code: 'net101', title: 'Networks' });
+    const a = await store.createAssignment(lec, mod.id, work());
+    const changed = await store.updateCourse(lec, mod.id, { code: 'net102', description: 'Layers' });
+    assert.deepEqual([changed.code, changed.title, changed.description], ['NET102', 'Networks', 'Layers']);
+    assert.equal((await db.doc(`assignments/${a.id}`).get()).get('courseCode'), 'NET102');
+    const { groups } = await page();
+    assert.equal(groups.length, 2);
+    for (const g of groups) assert.equal((await db.doc(`groups/${g.id}`).get()).get('courseCode'), 'NET102');
+    await assert.rejects(store.updateCourse(other, mod.id, { title: 'Mine now' }), code('COURSE_NOT_FOUND'));
+  });
+
+  test('announcements are edited and deleted by the module lecturer only', async () => {
+    const ann = await store.postAnnouncement(lec, mod.id, { body: 'Room 3' });
+    await assert.rejects(store.editAnnouncement(other, mod.id, ann.id, { body: 'x' }), code('COURSE_NOT_FOUND'));
+    await assert.rejects(store.deleteAnnouncement(other, mod.id, ann.id), code('COURSE_NOT_FOUND'));
+    const edited = await store.editAnnouncement(lec, mod.id, ann.id, { body: 'Room 4' });
+    assert.equal(edited.body, 'Room 4');
+    const [shown] = (await page()).announcements;
+    assert.deepEqual([shown.body, shown.editedAt, shown.authorName], ['Room 4', edited.editedAt, 'LEC9']);
+    await store.deleteAnnouncement(lec, mod.id, ann.id);
+    assert.deepEqual((await page()).announcements, []);
+    await assert.rejects(store.deleteAnnouncement(lec, mod.id, ann.id), code('ANNOUNCEMENT_NOT_FOUND'));
+  });
+
+  test('a new title reaches every group; an empty group goes and its number is used again', async () => {
+    const [a] = (await page()).assignments;
+    const updated = await store.updateAssignment('lec9', a.id, { title: 'Lab 1', brief: 'New brief' });
+    assert.deepEqual([updated.title, updated.brief], ['Lab 1', 'New brief']);
+    let { groups } = await page();
+    assert.deepEqual(groups.map((g) => g.assignmentTitle), ['Lab 1', 'Lab 1']);
+    await assert.rejects(store.deleteGroup(other, a.id, groups[0].id), code('ASSIGNMENT_NOT_FOUND'));
+    await store.deleteGroup(lec, a.id, groups[0].id);
+    await assert.rejects(store.deleteGroup(lec, a.id, groups[1].id), code('LAST_GROUP'));
+    await assert.rejects(store.deleteGroup(lec, a.id, groups[0].id), code('GROUP_NOT_FOUND'));
+    assert.equal((await store.addGroup(lec, a.id)).name, 'Group 1');
+    ({ groups } = await page());
+    assert.deepEqual(groups.map((g) => g.name), ['Group 1', 'Group 2']);
+    assert.equal((await db.doc(`assignments/${a.id}`).get()).get('groupCount'), 2);
+    const [entry] = await auditOf('Group removed');
+    assert.deepEqual([entry.collegeIds, entry.actorUid, entry.target], [['cst'], 'lec9', 'NET102 · Lab 1 · Group 1']);
+  });
+
+  test('a module with an assignment stays; an assignment nobody started goes with its groups', async () => {
+    await assert.rejects(store.deleteCourse(lec, mod.id), code('COURSE_NOT_EMPTY'));
+    const { assignments: [a], groups } = await page();
+    const joinCode = (await db.doc(`assignments/${a.id}`).get()).get('joinCode');
+    await db.doc(`groups/${groups[0].id}/notifications/n1`).set({ message: 'left over' });
+    await assert.rejects(store.deleteAssignment(other, a.id), code('ASSIGNMENT_NOT_FOUND'));
+    await store.deleteAssignment(lec, a.id);
+    assert.equal((await db.doc(`assignments/${a.id}`).get()).exists, false);
+    assert.equal((await db.doc(`joinCodes/${joinCode}`).get()).exists, false);
+    for (const g of groups) assert.equal((await db.doc(`groups/${g.id}`).get()).exists, false);
+    assert.equal((await db.doc(`groups/${groups[0].id}/notifications/n1`).get()).exists, false);
+    const [entry] = await auditOf('Assignment deleted');
+    assert.deepEqual([entry.collegeIds, entry.details.groups], [['cst'], 2]);
+  });
+
+  test('only the lecturer who made a module deletes it, with its announcements', async () => {
+    await store.postAnnouncement(lec, mod.id, { body: 'Bye' });
+    await assert.rejects(store.deleteCourse(other, mod.id), code('COURSE_NOT_FOUND'));
+    await store.deleteCourse(lec, mod.id);
+    assert.equal((await db.doc(`courses/${mod.id}`).get()).exists, false);
+    assert.equal((await db.collection(`courses/${mod.id}/announcements`).get()).size, 0);
+    assert.equal((await auditOf('Module deleted'))[0].target, '5IT · NET102 Networks');
+    await store.deleteClass('lec9', cls.id); // the class is empty again
+  });
+
+  test('work a student started is never deleted', async () => {
+    const c = await store.createClass(noCollege, { name: '6IT', collegeRef: null });
+    const m = await store.createCourse(noCollege, { classId: c.id, code: 'x2', title: 'Other' });
+    const a = await store.createAssignment(noCollege, m.id, work());
+    const [g1] = (await store.getCourse('lec7', m.id)).groups;
+    await store.joinGroup(stu, a.id, { groupId: g1.id, code: a.joinCode });
+    await assert.rejects(store.deleteGroup(noCollege, a.id, g1.id), code('GROUP_NOT_EMPTY'));
+    await assert.rejects(store.deleteAssignment(noCollege, a.id), code('STUDENTS_STARTED'));
+    await db.doc(`groups/${g1.id}`).update({ submittedToLecturers: ['lec7'] });
+    await assert.rejects(store.deleteAssignment(noCollege, a.id), code('WORK_HANDED_IN'));
+    const own = await store.createAssignment(noCollege, m.id, work({ individual: true }));
+    await assert.rejects(store.deleteGroup(noCollege, own.id, g1.id), code('INDIVIDUAL_ASSIGNMENT'));
+    await store.deleteAssignment(noCollege, own.id); // nobody started it yet
+    assert.equal((await db.doc(`groups/${g1.id}`).get()).exists, true);
+  });
+});

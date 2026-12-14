@@ -370,6 +370,26 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       return { id: planId, changed };
     },
 
+    /**
+     * PEER-37: a plan made by mistake. Once anyone paid for it or had it, it is hidden instead
+     * (updatePlan), so the payments and subscriptions keep pointing at it.
+     */
+    async deletePlan(planId, actor) {
+      const ref = col('plans').doc(planId);
+      return db.runTransaction(async (tx) => {
+        const [snap, paid, held] = await Promise.all([
+          tx.get(ref),
+          tx.get(col('payments').where('plan.id', '==', planId).limit(1)),
+          tx.get(col('subscriptions').where('planId', '==', planId).limit(1)),
+        ]);
+        if (!snap.exists) fail(404, 'NOT_FOUND');
+        if (!paid.empty || !held.empty) fail(409, 'PLAN_IN_USE');
+        tx.delete(ref);
+        tx.set(auditRef(), auditEntry(actor, 'Plan deleted', { target: snap.get('name'), details: { planId } }));
+        return { id: planId };
+      });
+    },
+
     async saveSettings({ reason, ...settings }, actor) {
       const ref = col('paymentSettings').doc('current');
       const snap = await ref.get();

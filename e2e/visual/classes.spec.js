@@ -28,6 +28,21 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByLabel('Module title').fill('Programming');
   await lecturer.getByRole('button', { name: 'Add module' }).click();
   await lecturer.getByRole('button', { name: 'Open Programming (1IT)' }).click();
+  // PEER-37: the module and its announcements are edited and deleted in place.
+  await lecturer.getByRole('button', { name: 'Edit module' }).click();
+  await lecturer.getByRole('textbox', { name: 'Description (optional)' }).fill('Programming in pairs.');
+  await lecturer.getByRole('button', { name: 'Save changes' }).click();
+  await expect(lecturer.getByText('Programming in pairs.')).toBeVisible();
+  await lecturer.getByRole('textbox', { name: 'New announcement' }).fill('Lab in room 3');
+  await lecturer.getByRole('button', { name: 'Post announcement' }).click();
+  await lecturer.getByRole('button', { name: 'Edit', exact: true }).click();
+  await lecturer.locator('textarea').last().fill('Lab in room 4');
+  await lecturer.getByRole('button', { name: 'Save changes' }).click();
+  await expect(lecturer.getByText(/edited/)).toBeVisible();
+  await shot(lecturer, 'lecturer-module-overview');
+  await lecturer.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lecturer.getByRole('button', { name: 'Delete for sure?' }).click();
+  await expect(lecturer.getByText('Announcement deleted.')).toBeVisible();
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
   await lecturer.getByLabel('Assignment title').fill('Group report');
   await lecturer.getByLabel('Instructions').fill('Write a report together.');
@@ -86,6 +101,10 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
 
   // The lecturer sees the place taken and moves the student, but has no way into the workspace.
   await lecturer.reload();
+  // PEER-37: the lecturer's home starts with their classes, work to review and deadlines.
+  await expect(lecturer.getByRole('heading', { name: 'Your teaching' })).toBeVisible();
+  await expect(lecturer.getByText('Group report').first()).toBeVisible();
+  await shot(lecturer, 'lecturer-home');
   await lecturer.getByRole('button', { name: 'Modules' }).click();
   await lecturer.getByRole('button', { name: 'Open Programming (1IT)' }).click();
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
@@ -96,6 +115,14 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   const group3 = lecturer.getByRole('listitem').filter({ hasText: 'Group 3' }).first();
   await expect(group3.getByText('New Student')).toBeVisible();
   await shot(lecturer, 'lecturer-groups');
+  // An empty group can be removed; an assignment a student started cannot be deleted.
+  await lecturer.getByRole('button', { name: 'Remove group Group 12' }).click();
+  await lecturer.getByRole('button', { name: 'Remove for sure?' }).click();
+  await expect(lecturer.getByText('Group 12 was removed.')).toBeVisible();
+  await lecturer.getByRole('tab', { name: 'Assignments' }).click();
+  await expect(lecturer.getByText('1 of 22 places taken')).toBeVisible();
+  await expect(lecturer.getByRole('button', { name: 'Delete assignment' })).toHaveCount(0);
+  await lecturer.getByRole('tab', { name: 'Groups' }).click();
   await expect(lecturer.getByRole('button', { name: 'Open workspace' })).toHaveCount(0);
 
   // ── The student writes in Group 3 and hands it in; the server takes it from there ──

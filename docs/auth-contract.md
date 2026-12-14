@@ -143,6 +143,21 @@ Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "colleg
 
 A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NOT_ACCEPTED`).
 
+### Editing and deleting modules, assignments, groups and plans (PEER-37)
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `PATCH /api/courses/:id` | a lecturer of the module | `{ code?, title?, description? }` | Changes the module. A new code is also written on its assignments and groups in the same transaction (`409 TOO_MANY_TO_UPDATE` past 450 of them) |
+| `DELETE /api/courses/:id` | the lecturer who made it | – | Only without assignments (`409 COURSE_NOT_EMPTY`); its announcements go too |
+| `PATCH /api/courses/:id/announcements/:aid` | a lecturer of the module | `{ body }` | Saves the new text with `editedAt` |
+| `DELETE /api/courses/:id/announcements/:aid` | a lecturer of the module | – | `404 ANNOUNCEMENT_NOT_FOUND` if it is gone |
+| `PATCH /api/assignments/:id` | a lecturer of the module | also `{ title?, brief? }` | A new title is written on every workspace of the assignment. Deadlines still change through extensions |
+| `DELETE /api/assignments/:id` | a lecturer of the module | – | Only before any student starts: `409 WORK_HANDED_IN` or `409 STUDENTS_STARTED` otherwise. Its empty workspaces and its code go |
+| `DELETE /api/assignments/:id/groups/:gid` | a lecturer of the module | – | One empty group of group work (`409 GROUP_NOT_EMPTY`), never the last (`409 LAST_GROUP`). The next group added takes the lowest free number |
+| `DELETE /api/billing/plans/:id` | superAdmin | – | Only a plan nobody paid for or held (`409 PLAN_IN_USE`); otherwise hide it |
+
+Deleting a module, an assignment, a group or a plan writes an `auditLog` entry in the same transaction. The college's admin sees the lecturer's entries in their activity log.
+
 ### Editing and deleting accounts (PEER-35)
 
 | Route | Who | Body |

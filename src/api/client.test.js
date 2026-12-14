@@ -181,6 +181,7 @@ test('the billing and college calls use the right paths, methods and bodies', as
   await api.revokeSubscription('cst', 'Refund');
   await api.createPlan({ name: 'X' });
   await api.updatePlan('p1', { name: 'X' });
+  await api.deletePlan('p1');
   await api.savePaymentSettings({ bank: 'BoB' });
   await api.addCollege({ name: 'CST', emailDomain: 'cst.edu.bt' });
   await api.appointCollegeAdmin('cst', { email: 'a@cst.edu.bt', reason: 'Head' });
@@ -202,6 +203,7 @@ test('the billing and college calls use the right paths, methods and bodies', as
     ['POST', '/api/billing/subscriptions/cst/revoke'],
     ['POST', '/api/billing/plans'],
     ['PUT', '/api/billing/plans/p1'],
+    ['DELETE', '/api/billing/plans/p1'],
     ['PUT', '/api/billing/settings'],
     ['POST', '/api/billing/colleges'],
     ['POST', '/api/billing/colleges/cst/admins'],
@@ -307,4 +309,24 @@ test('every billingApi and collegeApi call in the admin screens exists (PEER-36)
   }
   // The check really read the screens.
   for (const m of ['editUser', 'deleteUser', 'editLecturer', 'deleteLecturer', 'getCollegeClasses']) assert.ok(used.includes(m), m);
+});
+
+test('PEER-37: module, announcement, assignment and group edit and delete calls', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.updateCourse('c1', { title: 'Networks' });
+  await api.deleteCourse('c1');
+  await api.editAnnouncement('c1', 'a/1', { body: 'Room 4' });
+  await api.deleteAnnouncement('c1', 'a1');
+  await api.deleteAssignment('as1');
+  await api.deleteGroup('as1', 'group-1');
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['PATCH', '/api/courses/c1'],
+    ['DELETE', '/api/courses/c1'],
+    ['PATCH', '/api/courses/c1/announcements/a%2F1'],
+    ['DELETE', '/api/courses/c1/announcements/a1'],
+    ['DELETE', '/api/assignments/as1'],
+    ['DELETE', '/api/assignments/as1/groups/group-1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'Room 4' });
 });

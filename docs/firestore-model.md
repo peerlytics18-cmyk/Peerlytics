@@ -67,7 +67,7 @@ No client reads these directly. Everything goes through `/api`.
 | `classes/{id}` | Used | `name`, `collegeId`, `ownerId`, `joinCode`, `lecturerCode`, `joinEnabled`, `lecturerIds`, `lecturers` (uid and name), `studentCount`, `createdAt` |
 | `classes/{id}/members/{uid}` | Used | `name`, `email`, `role`, `joinedAt` |
 | `courses/{id}` | Used | a module: `classId`, `className`, `code`, `title`, `description`, `ownerId`, `lecturerIds`, `lecturerName`, `createdAt` |
-| `courses/{id}/announcements/{id}` | Used | `body`, `authorId`, `authorName`, `createdAt` |
+| `courses/{id}/announcements/{id}` | Used | `body`, `authorId`, `authorName`, `createdAt`, and after an edit `editedAt`, `editedBy` (PEER-37) |
 | `assignments/{id}` | Used | `courseId`, `courseCode`, `classId`, `title`, `brief`, `deadline`, `rubric`, `individual`, `groupCount` (0 for individual work), `groupSize` (1 for individual work), `joinCode`, `joinOpen`, `collegeId`, `createdBy` |
 
 | "Taken" record | Status | Makes sure that |
@@ -76,6 +76,8 @@ No client reads these directly. Everything goes through `/api`.
 | `joinCodes/{code}` | Used | a code opens one thing: a class (for students or for lecturers) or an assignment's groups (students) |
 | `studentClasses/{uid}` | Used | a student is in one class |
 | `assignments/{id}/members/{uid}` | Used | a student is in one group per assignment, or has one own workspace in individual work |
+
+PEER-37: lecturers edit and delete modules, announcements, assignments and empty groups through the routes in `docs/auth-contract.md`. Nothing a student wrote is deleted: an assignment goes only before any student starts it, and a group only while it is empty. A group's number is `groupNumber`; `groupCount` counts the groups there are, and a new group takes the lowest free number.
 
 ## Colleges and billing
 

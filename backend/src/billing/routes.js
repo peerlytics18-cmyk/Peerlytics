@@ -135,6 +135,12 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.updatePlan(planId, body, req.actor));
   }));
 
+  router.delete('/billing/plans/:id', superAdmin, wrap(async (req, res) => {
+    const planId = id(req, res);
+    if (!planId) return undefined;
+    return res.json(await req.store.deletePlan(planId, req.actor));
+  }));
+
   router.put('/billing/settings', superAdmin, wrap(async (req, res) => {
     const body = parse(settingsBody, req.body, res);
     if (!body) return undefined;

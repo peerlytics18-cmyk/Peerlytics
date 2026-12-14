@@ -112,6 +112,16 @@ describe('payments', () => {
     await assert.rejects(pendingPayment(), { code: 'DUPLICATE_JOURNAL' });
   });
 
+  test('PEER-37: a plan nobody used can be deleted; one that was paid for stays', async () => {
+    const { id } = await store.createPlan({ name: 'Typo plan', price: 1, days: 30, seats: 1, students: 1, aiPerMonth: 0, hidden: true }, actor);
+    await store.deletePlan(id, actor);
+    assert.equal((await db.doc(`plans/${id}`).get()).exists, false);
+    await assert.rejects(store.deletePlan(id, actor), { code: 'NOT_FOUND' });
+    await pendingPayment();
+    await assert.rejects(store.deletePlan('college20', actor), { code: 'PLAN_IN_USE' });
+    assert.deepEqual((await auditActions()).filter((a) => a.startsWith('Plan')), ['Plan created', 'Plan deleted']);
+  });
+
   test('a hidden plan cannot be bought', async () => {
     await db.doc('plans/college20').update({ hidden: true });
     await assert.rejects(pendingPayment(), { code: 'PLAN_NOT_FOUND' });

@@ -15,6 +15,7 @@ const StoragePanel = lazy(() => import('./StoragePanel'));
 const CalendarPanel = lazy(() => import('./CalendarPanel'));
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
+const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -2351,6 +2352,11 @@ const PeerlyticsDashboard = () => {
           {/* WORKSPACES — drive-style list */}
           {activeTab === 'projects' && (
             <div style={{ padding: 32, overflow: 'auto' }}>
+              {isLecturer && isCourseApiReady(courseApi) && (
+                <Suspense fallback={null}>
+                  <LecturerHome api={courseApi} language={language} darkMode={darkMode} submissions={submissions} onGo={setActiveTab} />
+                </Suspense>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
                 <div>
                   <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>

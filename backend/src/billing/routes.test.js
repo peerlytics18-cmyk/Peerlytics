@@ -67,6 +67,7 @@ const SUPER_ROUTES = [
   ['POST', '/api/billing/subscriptions/cst/revoke', { reason: 'Refunded' }],
   ['POST', '/api/billing/plans', { name: 'College', price: 25000, days: 365, seats: 20, students: 400, aiPerMonth: 4000 }],
   ['PUT', '/api/billing/plans/p1', { name: 'College', price: 26000, days: 365, seats: 20, students: 400, aiPerMonth: 4000, hidden: true }],
+  ['DELETE', '/api/billing/plans/p1', undefined],
   ['PUT', '/api/billing/settings', { accountName: 'Peerlytics', accountNumber: '200 123 456', bank: 'Bank of Bhutan', verificationMessage: 'Within 1 working day', graceDays: 7, refundPolicy: 'Within 7 days.' }],
   ['POST', '/api/billing/colleges', { name: 'College of Science and Technology', emailDomain: 'cst.edu.bt' }],
   ['POST', '/api/billing/college-requests/u1/approve', {}],
