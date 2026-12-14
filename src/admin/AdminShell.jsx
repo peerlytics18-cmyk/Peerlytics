@@ -2,13 +2,14 @@
 // white header with the app logo, a 300px sidebar and the mint canvas. Each role has its own
 // sidebar and home screen; access is enforced by firestore.rules and the backend, the sidebar
 // only shows what the role can use.
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import NotificationBell from '../notifications/NotificationBell';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
-import { Loading, Modal, ToastProvider } from './ui';
-import ChangePasswordForm from '../components/ChangePasswordForm';
+import { LeaveGuardContext, Loading, ToastProvider, confirmLeave } from './ui';
+import AdminProfile from './AdminProfile';
 import './admin.css';
 
 const SCREENS = {
@@ -18,6 +19,9 @@ const SCREENS = {
   'ca-renew': lazy(() => import('./college/RenewPlan')),
   'ca-courses': lazy(() => import('./college/Courses')),
   'ca-usage': lazy(() => import('./college/Usage')),
+  'ca-classes': lazy(() => import('./college/Classes')),
+  'ca-activity': lazy(() => import('./college/Activity')),
+  'sa-home': lazy(() => import('./super/Overview')),
   'sa-queue': lazy(() => import('./super/VerifyPayments')),
   'sa-subs': lazy(() => import('./super/Subscriptions')),
   'sa-plans': lazy(() => import('./super/Plans')),
@@ -37,6 +41,84 @@ function initials(name = '') {
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '?';
 }
 
+/**
+ * The menu under the person's name (PEER-36): Profile settings, light or dark, and Log out.
+ * A WAI-ARIA menu button: Escape or a click outside closes it, arrow keys move between items.
+ */
+function AccountMenu({ user, roleLabel, darkMode, onProfile, onToggleDark, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const button = useRef(null);
+  const items = useRef([]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    items.current[0]?.focus();
+    const onDown = (e) => {
+      if (!wrap.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  const onKeyDown = (e) => {
+    const list = items.current.filter(Boolean);
+    const at = list.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      list[(at + step + list.length) % list.length]?.focus();
+    } else if (e.key === 'Tab') {
+      close(false);
+    }
+  };
+  const choose = (action) => () => {
+    close();
+    action();
+  };
+
+  return (
+    <div className="acct" ref={wrap}>
+      <button
+        ref={button}
+        type="button"
+        className="who"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Account menu for ${user?.name || user?.email || 'you'}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="av" aria-hidden="true">{initials(user?.name)}</span>
+        <span className="nm">
+          <span>{user?.name || user?.email}</span>
+          <small>{roleLabel}</small>
+        </span>
+        <span className="caret" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="acct-menu" role="menu" aria-label="Account" onKeyDown={onKeyDown}>
+          <div className="acct-head" aria-hidden="true">
+            <strong>{user?.name || 'Your account'}</strong>
+            <span>{user?.email}</span>
+          </div>
+          <button ref={(el) => { items.current[0] = el; }} type="button" role="menuitem" onClick={choose(onProfile)}>Profile settings</button>
+          <button ref={(el) => { items.current[1] = el; }} type="button" role="menuitem" onClick={choose(onToggleDark)}>
+            {darkMode ? 'Light mode' : 'Dark mode'} <span aria-hidden="true">{darkMode ? '☀' : '☾'}</span>
+          </button>
+          <button ref={(el) => { items.current[2] = el; }} type="button" role="menuitem" className="out" onClick={choose(onLogout)}>Log out</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** How many documents a live list has, for the badges. */
 function useCount(subscribe, enabled) {
   const [count, setCount] = useState(0);
@@ -47,7 +129,7 @@ function useCount(subscribe, enabled) {
   return count;
 }
 
-export default function AdminShell({ role, user, darkMode, onToggleDark, onLogout }) {
+export default function AdminShell({ role, user, darkMode, theme, setTheme, onToggleDark, onLogout }) {
   const [view, setView] = useState(() => {
     try {
       return resolveAdminView(role, sessionStorage.getItem(VIEW_KEY)) || ADMIN_HOME[role];
@@ -57,9 +139,11 @@ export default function AdminShell({ role, user, darkMode, onToggleDark, onLogou
   });
   const isSuper = role === 'superAdmin';
   const badges = { pending: useCount(subscribePendingPayments, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
-  const [changingPassword, setChangingPassword] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
+  const leaveGuard = useRef(null);
   const go = (next) => {
+    if (!confirmLeave(leaveGuard)) return;
     const resolved = resolveAdminView(role, next);
     setView(resolved);
     try {
@@ -75,29 +159,27 @@ export default function AdminShell({ role, user, darkMode, onToggleDark, onLogou
 
   return (
     <div className="pl-admin" data-theme={darkMode ? 'dark' : 'light'}>
+      <LeaveGuardContext.Provider value={leaveGuard}>
       <ToastProvider>
         <header className="top">
           <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
           <span className="role-tag">{ROLE_LABEL[role]}</span>
           <span className="spacer" />
-          <button type="button" className="hbtn" onClick={onToggleDark} aria-pressed={darkMode}>
-            <span className="lbl">{darkMode ? 'Light mode' : 'Dark mode'}</span>
-            <span aria-hidden="true">{darkMode ? '☀' : '☾'}</span>
-          </button>
-          <div className="who">
-            <span className="av" aria-hidden="true">{initials(user?.name)}</span>
-            <div className="nm">
-              <span>{user?.name || user?.email}</span>
-              <small>{ROLE_LABEL[role]}</small>
-            </div>
-          </div>
-          <button type="button" className="hbtn" onClick={() => setChangingPassword(true)}>Change password</button>
-          <button type="button" className="hbtn" onClick={onLogout}>Log out</button>
+          {/* PEER-38: payments and registrations to check, answers to theirs. */}
+          {user?.uid && (
+            <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} />
+          )}
+          <AccountMenu
+            user={user}
+            roleLabel={ROLE_LABEL[role]}
+            darkMode={darkMode}
+            onProfile={() => setProfileOpen(true)}
+            onToggleDark={onToggleDark}
+            onLogout={() => confirmLeave(leaveGuard) && onLogout()}
+          />
         </header>
-        {changingPassword && (
-          <Modal title="Change password" onClose={() => setChangingPassword(false)}>
-            <ChangePasswordForm user={user} darkMode={darkMode} />
-          </Modal>
+        {profileOpen && (
+          <AdminProfile user={user} roleLabel={ROLE_LABEL[role]} theme={theme} setTheme={setTheme} darkMode={darkMode} onClose={() => setProfileOpen(false)} />
         )}
 
         <div className="shell">
@@ -131,6 +213,7 @@ export default function AdminShell({ role, user, darkMode, onToggleDark, onLogou
           </main>
         </div>
       </ToastProvider>
+      </LeaveGuardContext.Provider>
     </div>
   );
 }

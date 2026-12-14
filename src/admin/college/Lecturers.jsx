@@ -1,7 +1,9 @@
-// College admin: invite lecturers by exact email address, and give or take back seats.
+// College admin: invite lecturers by exact email address, give or take back seats, rename a
+// lecturer, or delete their account (PEER-35). The backend checks the lecturer is in this college.
 import React, { useState } from 'react';
 import { collegeApi } from '../../api';
 import { emailMatchesDomain } from '../../utils/billing.js';
+import { accountNameError, deleteAccountErrors } from '../adminLogic';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Meter, Modal, Page, Pill, formatDate, useAction, useApi } from '../ui';
 import { useCollegePlan } from './useCollegePlan';
 
@@ -14,6 +16,8 @@ export default function Lecturers({ user }) {
   const [emailError, setEmailError] = useState('');
   const [removing, setRemoving] = useState(null);
   const [leaving, setLeaving] = useState(null); // the lecturer being taken off the college
+  const [editing, setEditing] = useState(null); // { lecturer, name, error }
+  const [deleting, setDeleting] = useState(null); // { lecturer, reason, confirm, errors }
 
   if (plan.loading || list.loading) return <Loading />;
 
@@ -39,6 +43,11 @@ export default function Lecturers({ user }) {
     }
   };
 
+  const resend = async (address) => {
+    const r = await run(() => collegeApi.resendInvite(address), `Invitation emailed to ${address} again.`);
+    if (r.ok) list.reload();
+  };
+
   const withdraw = async (address) => {
     const r = await run(() => collegeApi.withdrawInvite(address), `Invitation to ${address} withdrawn.`);
     if (r.ok) list.reload();
@@ -61,6 +70,30 @@ export default function Lecturers({ user }) {
     const r = await run(() => collegeApi.removeSeat(removing.uid), `Seat taken back from ${removing.name}.`);
     if (r.ok) {
       setRemoving(null);
+      list.reload();
+    }
+  };
+
+  const saveEdit = async () => {
+    const name = editing.name.trim();
+    const error = accountNameError(name, editing.lecturer.name);
+    if (error) return setEditing((d) => ({ ...d, error }));
+    const r = await run(() => collegeApi.editLecturer(editing.lecturer.uid, { name }), `${name} is saved.`);
+    if (r.ok) {
+      setEditing(null);
+      list.reload();
+    }
+  };
+
+  const deleteAccount = async () => {
+    const errors = deleteAccountErrors({ reason: deleting.reason, confirm: deleting.confirm, email: deleting.lecturer.email });
+    if (Object.keys(errors).length) return setDeleting((d) => ({ ...d, errors }));
+    const r = await run(
+      () => collegeApi.deleteLecturer(deleting.lecturer.uid, { reason: deleting.reason.trim() }),
+      `${deleting.lecturer.name}’s account is deleted.`
+    );
+    if (r.ok) {
+      setDeleting(null);
       list.reload();
     }
   };
@@ -93,7 +126,7 @@ export default function Lecturers({ user }) {
                 <tbody>
                   {lecturers.map((l) => (
                     <tr key={l.uid}>
-                      <td><strong>{l.name}</strong></td>
+                      <td><strong>{l.name}</strong>{l.accountSince ? <span className="s">Account since {formatDate(l.accountSince)}</span> : null}</td>
                       <td>{l.email}</td>
                       <td className="num">{l.courses}</td>
                       <td>{l.hasSeat ? <Pill tone="ok">Has seat</Pill> : <Pill tone="mute">No seat</Pill>}</td>
@@ -106,7 +139,9 @@ export default function Lecturers({ user }) {
                               Assign seat
                             </Button>
                           )}
+                          <Button size="sm" variant="secondary" onClick={() => setEditing({ lecturer: l, name: l.name || '', error: '' })} disabled={busy}>Edit</Button>
                           <Button size="sm" variant="ghostDanger" onClick={() => setLeaving(l)} disabled={busy}>Remove</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => setDeleting({ lecturer: l, reason: '', confirm: '', errors: {} })} disabled={busy}>Delete account</Button>
                         </div>
                       </td>
                     </tr>
@@ -129,8 +164,13 @@ export default function Lecturers({ user }) {
                     <tr key={i.email}>
                       <td>{i.email}</td>
                       <td>{formatDate(i.invitedAt)}</td>
-                      <td>{i.emailed ? <Pill tone="ok">Sent</Pill> : <Pill tone="warn">Not sent</Pill>}</td>
-                      <td><div className="acts"><Button size="sm" variant="ghostDanger" onClick={() => withdraw(i.email)} disabled={busy}>Withdraw</Button></div></td>
+                      <td>{i.emailed ? <Pill tone="ok">Sent</Pill> : <Pill tone="warn">Not sent</Pill>}{i.emailedAt ? <span className="s">Last sent {formatDate(i.emailedAt)}</span> : null}</td>
+                      <td>
+                        <div className="acts">
+                          <Button size="sm" variant="secondary" onClick={() => resend(i.email)} disabled={busy}>{i.emailed ? 'Send again' : 'Send email'}</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => withdraw(i.email)} disabled={busy}>Withdraw</Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -170,6 +210,36 @@ export default function Lecturers({ user }) {
           }
         >
           <p>They lose their seat and go back to a free account. They must sign in again. Nothing they or their students made is deleted.</p>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal
+          title={`Edit ${editing.lecturer.name}`}
+          onClose={() => setEditing(null)}
+          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button onClick={saveEdit} disabled={busy}>Save</Button></>}
+        >
+          <Field label="Name" error={editing.error}>
+            <input maxLength={100} value={editing.name} onChange={(e) => setEditing((d) => ({ ...d, name: e.target.value, error: '' }))} />
+          </Field>
+        </Modal>
+      )}
+
+      {deleting && (
+        <Modal
+          title={`Delete ${deleting.lecturer.name}’s account?`}
+          onClose={() => setDeleting(null)}
+          footer={<><Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button variant="danger" onClick={deleteAccount} disabled={busy}>Delete account</Button></>}
+        >
+          <Banner tone="warn" title="This can’t be undone.">
+            They can no longer sign in, and their seat becomes free. To keep the account as a free one, use Remove instead. Work already handed in is kept.
+          </Banner>
+          <Field label="Reason (written to the audit log)" error={deleting.errors.reason}>
+            <textarea value={deleting.reason} onChange={(e) => setDeleting((d) => ({ ...d, reason: e.target.value }))} />
+          </Field>
+          <Field label={`Type ${deleting.lecturer.email} to confirm`} error={deleting.errors.confirm}>
+            <input autoComplete="off" value={deleting.confirm} onChange={(e) => setDeleting((d) => ({ ...d, confirm: e.target.value }))} />
+          </Field>
         </Modal>
       )}
 

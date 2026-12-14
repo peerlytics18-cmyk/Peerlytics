@@ -20,14 +20,17 @@ Firestore is the only database of Peerlytics. PostgreSQL was removed on purpose,
 
 | Collection | Status | Holds | Who writes |
 |---|---|---|---|
-| `groups/{id}` | Used | name, `memberIds`, `lecturerIds`, `submittedToLecturers`, deadline fields; `ownerId` and `maxPeople`; for an assignment's group also `groupNumber`, `memberNames`, `assignmentId`, `assignmentTitle`, `courseId`, `courseCode`, `className`, `individual` (one student's own workspace, id `own-{assignmentId}-{uid}`) | the backend makes every workspace and decides who is in an assignment's group; members change the rest |
-| `groups/{id}/files`, `folders`, `versions`, `pasteEvents`, `activity`, `notifications`, `presence`, `feedback` | Used | workspace content and tracking | members, see `firestore.rules` |
+| `groups/{id}` | Used | name, `memberIds`, `lecturerIds`, `submittedToLecturers`, deadline fields; `ownerId` and `maxPeople`; for an assignment's group also `groupNumber`, `memberNames`, `assignmentId`, `assignmentTitle`, `courseId`, `courseCode`, `className`, `individual` (one student's own workspace, id `own-{assignmentId}-{uid}`) | the backend makes every workspace and decides who is in an assignment's group; members change the rest. Only the owner (or anyone, when there is no `ownerId`) renames or deletes a workspace, and an assignment's group can't be renamed (PEER-35) |
+| `groups/{id}/files`, `folders`, `versions`, `pasteEvents`, `activity`, `presence`, `feedback` | Used | workspace content and tracking. A new file or folder has `ownerId`, the person who made it; nobody can change it afterwards | members, see `firestore.rules`. Only a file's or folder's owner renames or deletes it (anyone, for older ones without `ownerId`) (PEER-35) |
+| `users/{uid}/notifications/{id}` | Used | the bell (PEER-38): `type` (`handin`, `moved`, `invite`, `payment`, `registration`, `request`, `info`), `message` (goes on from `actorName` when there is one), `actorName`, `actorUid`, `link` (only a screen in the app, see `src/utils/notificationLinks.js`), `read`, `createdAt` | **backend only** (`backend/src/notifications/notice.js`); the owner reads, marks read and deletes |
+| `groups/{id}/notifications` | Old | hand-in notices from before PEER-38, no longer written or shown | nobody writes; members may only mark read |
 | `groups/{id}/grades/{uid}` | Used | the current grade per student | lecturer, after submission |
 | `groups/{id}/overrides` | Used | who changed a grade, when and why. **Write-once** | lecturer, after submission |
 | `remindersSent/{group_student_deadline}` | Used | which reminder emails were sent, so nobody gets one twice | backend |
 | `documents/{fileId}` | Used | document text | student members |
-| `collabDocs/{name}` | Used | live-editing state | collab server |
-| `submissions`, `reports` | Used | handed-in work and its report (create-once) | backend; a lecturer marks a submission as reviewed |
+| `groups/{id}/files/{fileId}/sections/{sectionId}` | Used | a document's sections (PEER-32): `title`, `parentId`, `order`, `ownerId`, `ownerName`, `editorIds`, `status`, `updatedBy`, `updatedAt`. Who owns a section decides who may write in its live document | backend only (`backend/src/sections`); members read |
+| `collabDocs/{name}` | Used | live-editing state: `group:<g>:file:<f>` for a whole file, `…:section:<id>` for one section | collab server; the backend deletes a deleted section's |
+| `submissions`, `reports` | Used | handed-in work and its report (create-once): the text built from the live documents (`documentContent`) and each section's title, owner, editors, status and words as handed in (`sections`) | backend; a lecturer marks a submission as reviewed |
 | `analytics/{groupId}/members` | Used | activity totals | members |
 
 ### Handing in
@@ -66,7 +69,7 @@ No client reads these directly. Everything goes through `/api`.
 | `classes/{id}` | Used | `name`, `collegeId`, `ownerId`, `joinCode`, `lecturerCode`, `joinEnabled`, `lecturerIds`, `lecturers` (uid and name), `studentCount`, `createdAt` |
 | `classes/{id}/members/{uid}` | Used | `name`, `email`, `role`, `joinedAt` |
 | `courses/{id}` | Used | a module: `classId`, `className`, `code`, `title`, `description`, `ownerId`, `lecturerIds`, `lecturerName`, `createdAt` |
-| `courses/{id}/announcements/{id}` | Used | `body`, `authorId`, `authorName`, `createdAt` |
+| `courses/{id}/announcements/{id}` | Used | `body`, `authorId`, `authorName`, `createdAt`, and after an edit `editedAt`, `editedBy` (PEER-37) |
 | `assignments/{id}` | Used | `courseId`, `courseCode`, `classId`, `title`, `brief`, `deadline`, `rubric`, `individual`, `groupCount` (0 for individual work), `groupSize` (1 for individual work), `joinCode`, `joinOpen`, `collegeId`, `createdBy` |
 
 | "Taken" record | Status | Makes sure that |
@@ -75,6 +78,8 @@ No client reads these directly. Everything goes through `/api`.
 | `joinCodes/{code}` | Used | a code opens one thing: a class (for students or for lecturers) or an assignment's groups (students) |
 | `studentClasses/{uid}` | Used | a student is in one class |
 | `assignments/{id}/members/{uid}` | Used | a student is in one group per assignment, or has one own workspace in individual work |
+
+PEER-37: lecturers edit and delete modules, announcements, assignments and empty groups through the routes in `docs/auth-contract.md`. Nothing a student wrote is deleted: an assignment goes only before any student starts it, and a group only while it is empty. A group's number is `groupNumber`; `groupCount` counts the groups there are, and a new group takes the lowest free number.
 
 ## Colleges and billing
 
@@ -86,18 +91,18 @@ No client reads these directly. Everything goes through `/api`.
 | `collegeDomains/{domain}` | Used | which college an email domain belongs to | backend |
 | `colleges/{id}/seats/{uid}` | Used | lecturer seats, given in a transaction | super admin, that college's admin |
 | `collegeRequests/{uid}` | Used | someone asking to register their institution: `type`, `name`, `emailDomain`, `position`, `lecturers`, `students`, `note`, `status` (`pending`, `approved`, `rejected`), `reason`. One per person; approving it makes the institution and its admin | that person, super admin |
-| `lecturerInvites/{email}` | Used | `collegeId`, `collegeName`, `invitedBy`, `emailed`. One open invitation per address; deleted when accepted | super admin, that college's admin |
-| `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId` | see `firestore.rules` |
+| `lecturerInvites/{email}` | Used | `collegeId`, `collegeName`, `invitedBy`, `emailed`, `emailedAt` (last sent; the college admin can send it again, PEER-36). One open invitation per address; deleted when accepted | super admin, that college's admin |
+| `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId`. `paymentSettings/current` also has `paymentApps` (the apps payers may choose; a payment naming another is refused) and `updatedBy`, `updatedByName`, `updatedAt` (PEER-36) | see `firestore.rules` |
 | `usage/{collegeId}/months/{yyyy-mm}` | Used | AI checks taken (`checks`, `byLecturer`), and work handed in with and without a check (`checked`, `unchecked`). Checks are taken in a transaction before a paid service is called | super admin, that college's admin |
 | `usage/{collegeId}/periods/{start}-{n}` | Used | AI checks taken in one month of the plan, counted from the day it started. This is what the limit is compared with | nobody (backend only) |
 | `usage/{collegeId}/years/{yyyy}` and its `students/{uid}` | Used | how many students the plan covered this calendar year. Each counts once, when they first join an assignment | nobody (backend only) |
-| `auditLog/{id}` | Used | `at`, `actorUid`, `actorName`, `action`, `target`, `reason`, `details`. **Write-once**, backend only | super admin |
+| `auditLog/{id}` | Used | `at`, `actorUid`, `actorName`, `action`, `target`, `reason`, `details`, `collegeIds` (the institutions it is about, PEER-36; older entries have none). **Write-once**, backend only | super admin; a college admin reads its own entries through `GET /api/college/activity` |
 
 ## From the old PostgreSQL tables
 
 | Table | Firestore | Status |
 |---|---|---|
-| `users` | `users/{uid}` | Used |
+| `users` | `users/{uid}` (also `theme`: `light`, `dark` or `system`, and `language`: `en` or `dz`, saved from Profile settings, PEER-35) | Used |
 | `colleges`, `college_domains`, `licences` | `colleges`, `collegeDomains`, `colleges/{id}/licences` | Used |
 | `classes`, `class_members` | `classes`, `classes/{id}/members` | Used |
 | `courses`, `announcements`, `assignments` | the same names; announcements under their course | Used |
@@ -122,4 +127,5 @@ In `firestore.indexes.json`:
 | `assignments` | `courseId`, `deadline` | a module's assignments and the next one due |
 | `payments` | `status`, `reviewedAt`, `amount` | revenue per month |
 | `payments` | `status`, `amount` | the total waiting for checking |
+| `auditLog` | `collegeIds` (array-contains), `at` desc | a college admin's activity log (PEER-36) |
 | `submissions`, `reports` | unchanged | existing screens |

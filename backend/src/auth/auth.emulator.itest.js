@@ -135,6 +135,11 @@ test('superAdmin route: students are refused; a superAdmin can promote others bu
   const missing = await call('POST', '/api/admin/users/no-such-uid/role', saToken, { role: 'student' });
   assert.deepEqual([missing.status, missing.body.code], [404, 'USER_NOT_FOUND']);
 
+  // A role in a college needs a college that exists (PEER-35).
+  const noCollege = await call('POST', `/api/admin/users/${stu.uid}/role`, saToken, { role: 'collegeAdmin', collegeId: 'cst' });
+  assert.deepEqual([noCollege.status, noCollege.body.code], [404, 'COLLEGE_NOT_FOUND']);
+  await admin.db.collection('colleges').doc('cst').set({ name: 'CST' });
+
   await tick();
   const promote = await call('POST', `/api/admin/users/${stu.uid}/role`, saToken, { role: 'collegeAdmin', collegeId: 'cst' });
   assert.deepEqual(promote.body, { uid: stu.uid, role: 'collegeAdmin', collegeId: 'cst' });

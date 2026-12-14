@@ -5,11 +5,14 @@ export const ADMIN_NAV = {
   collegeAdmin: [
     { id: 'ca-overview', label: 'Overview', icon: 'grid' },
     { id: 'ca-lecturers', label: 'Lecturers', icon: 'users' },
+    { id: 'ca-classes', label: 'Classes', icon: 'building' },
     { id: 'ca-plan', label: 'Plan', icon: 'card' },
     { id: 'ca-courses', label: 'Courses', icon: 'book' },
     { id: 'ca-usage', label: 'Usage', icon: 'chart' },
+    { id: 'ca-activity', label: 'Activity log', icon: 'list' },
   ],
   superAdmin: [
+    { id: 'sa-home', label: 'Overview', icon: 'grid' },
     { section: 'Payments' },
     { id: 'sa-queue', label: 'Verify payments', icon: 'inbox', badge: 'pending' },
     { id: 'sa-subs', label: 'Subscriptions', icon: 'card' },
@@ -24,7 +27,7 @@ export const ADMIN_NAV = {
   ],
 };
 
-export const ADMIN_HOME = { collegeAdmin: 'ca-overview', superAdmin: 'sa-queue' };
+export const ADMIN_HOME = { collegeAdmin: 'ca-overview', superAdmin: 'sa-home' };
 
 // Screens reached from another screen rather than the sidebar, and the item they highlight.
 export const ADMIN_PARENT = { 'ca-renew': 'ca-plan' };

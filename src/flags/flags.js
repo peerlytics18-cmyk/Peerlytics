@@ -9,7 +9,6 @@ export const FLAG_DEFAULTS = Object.freeze({
   yjs_enabled: false,
   doc_tabs_enabled: false,
   offline_enabled: false,
-  blocknote_enabled: false,
   push_enabled: false,
   csv_invite_enabled: false,
   docx_export_enabled: false,
@@ -24,7 +23,7 @@ export const FLAG_NAMES = Object.freeze(Object.keys(FLAG_DEFAULTS));
 const STRING_CHOICES = { ai_provider: ['openai', 'legacy'] };
 
 // Features that only work on top of another one: off when what they need is off.
-const REQUIRES = { doc_tabs_enabled: 'yjs_enabled', offline_enabled: 'yjs_enabled', blocknote_enabled: 'yjs_enabled' };
+const REQUIRES = { doc_tabs_enabled: 'yjs_enabled', offline_enabled: 'yjs_enabled' };
 
 /** One raw value (Remote Config string, env string, boolean) -> a safe value for `name`. */
 export function parseFlagValue(name, raw) {

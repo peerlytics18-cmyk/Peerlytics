@@ -45,8 +45,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            collab/package-lock.json
       - run: npm ci
+      # The API runs live editing from collab/src (backend/src/collab/attach.js).
+      - run: npm ci
+        working-directory: collab
       - name: Lint
         run: npm run lint
       - name: Test

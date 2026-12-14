@@ -9,6 +9,8 @@ import { createRequireAuth, requireRole } from '../auth/middleware.js';
 import { limitPerUser } from '../auth/limitPerUser.js';
 import { createMailer } from './mailer.js';
 import {
+  accountEditBody,
+  collegeEditBody,
   appointBody,
   checkInfoQuery,
   checkPaymentBody,
@@ -133,6 +135,12 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.updatePlan(planId, body, req.actor));
   }));
 
+  router.delete('/billing/plans/:id', superAdmin, wrap(async (req, res) => {
+    const planId = id(req, res);
+    if (!planId) return undefined;
+    return res.json(await req.store.deletePlan(planId, req.actor));
+  }));
+
   router.put('/billing/settings', superAdmin, wrap(async (req, res) => {
     const body = parse(settingsBody, req.body, res);
     if (!body) return undefined;
@@ -143,6 +151,22 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     const body = parse(collegeBody, req.body, res);
     if (!body) return undefined;
     return res.status(201).json(await req.store.createCollege(body, req.actor));
+  }));
+
+  router.patch('/billing/colleges/:id', superAdmin, wrap(async (req, res) => {
+    const collegeId = id(req, res);
+    if (!collegeId) return undefined;
+    const body = parse(collegeEditBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.updateCollege(collegeId, body, req.actor));
+  }));
+
+  router.post('/billing/colleges/:id/remove', superAdmin, wrap(async (req, res) => {
+    const collegeId = id(req, res);
+    if (!collegeId) return undefined;
+    const body = parse(reasonBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.removeCollege(collegeId, body, req.actor));
   }));
 
   router.post('/billing/college-requests/:id/approve', superAdmin, wrap(async (req, res) => {
@@ -204,10 +228,44 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     res.json(await req.store.lecturers(req.user.collegeId));
   }));
 
+  // ── accounts (PEER-35): edit a name, or delete an account for good, with a reason ──
+  const editAccount = wrap(async (req, res) => {
+    const uid = id(req, res);
+    if (!uid) return undefined;
+    const body = parse(accountEditBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.editAccount(uid, body, req.actor));
+  });
+  const deleteAccount = wrap(async (req, res) => {
+    const uid = id(req, res);
+    if (!uid) return undefined;
+    const body = parse(reasonBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.deleteAccount(uid, body, req.actor));
+  });
+  router.patch('/billing/users/:id', superAdmin, editAccount);
+  router.post('/billing/users/:id/delete', superAdmin, deleteAccount);
+  router.patch('/college/lecturers/:id', collegeAdmin, editAccount);
+  router.post('/college/lecturers/:id/delete', collegeAdmin, deleteAccount);
+
   router.post('/college/invites', collegeAdmin, wrap(async (req, res) => {
     const body = parse(emailBody, req.body, res);
     if (!body) return undefined;
     return res.status(201).json(await req.store.invite(req.user.collegeId, body.email, req.actor));
+  }));
+
+  router.post('/college/invites/:email/resend', collegeAdmin, wrap(async (req, res) => {
+    const body = parse(emailBody, { email: req.params.email }, res);
+    if (!body) return undefined;
+    return res.json(await req.store.resendInvite(req.user.collegeId, body.email, req.actor));
+  }));
+
+  router.get('/college/classes', collegeAdmin, wrap(async (req, res) => {
+    res.json(await req.store.classes(req.user.collegeId));
+  }));
+
+  router.get('/college/activity', collegeAdmin, wrap(async (req, res) => {
+    res.json(await req.store.activity(req.user.collegeId));
   }));
 
   router.delete('/college/invites/:email', collegeAdmin, wrap(async (req, res) => {

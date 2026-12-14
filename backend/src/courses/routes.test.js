@@ -6,7 +6,7 @@ import express from 'express';
 import { fakeAuth } from '../auth/testFakes.js';
 import { fakeFirestore } from '../jobs/deadlines/fakeFirestore.js';
 import { JOIN_LIMIT, createCourseRouter } from './routes.js';
-import { assignmentBody, classBody, joinBody, newCode } from './schemas.js';
+import { assignmentBody, assignmentPatch, classBody, coursePatch, joinBody, newCode } from './schemas.js';
 import { CourseError } from './store.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -64,6 +64,9 @@ test('students cannot use the lecturer routes', async () => {
     ['POST', '/classes'], ['PATCH', `/classes/${ID}`], ['DELETE', `/classes/${ID}`], ['GET', `/classes/${ID}/members`],
     ['DELETE', `/classes/${ID}/members/x`], ['POST', '/courses'], ['POST', `/courses/${ID}/announcements`], ['POST', `/courses/${ID}/assignments`],
     ['PATCH', `/assignments/${ID}`], ['POST', `/assignments/${ID}/groups`], ['PUT', `/assignments/${ID}/students/stu2`],
+    // PEER-37
+    ['PATCH', `/courses/${ID}`], ['DELETE', `/courses/${ID}`], ['PATCH', `/courses/${ID}/announcements/${ID}`],
+    ['DELETE', `/courses/${ID}/announcements/${ID}`], ['DELETE', `/assignments/${ID}`], ['DELETE', `/assignments/${ID}/groups/group-1`],
   ]) assert.equal((await call(method, `/api${path}`, 'stu', method === 'GET' ? undefined : {})).status, 403, path);
 });
 
@@ -162,4 +165,41 @@ test('a student sees only their own grade; the lecturer sees the group', async (
   assert.deepEqual(own.grades.map((g) => [g.studentName, g.grade]), [['Pema', 8]]);
   const all = (await call('GET', `/api/courses/${ID}`, 'lec')).body;
   assert.deepEqual(all.grades.map((g) => g.grade), [8, 5]);
+});
+
+test('PEER-37: editing and deleting modules, announcements, assignments and groups', async () => {
+  store.updateCourse = record('updateCourse', { id: ID });
+  store.deleteCourse = record('deleteCourse');
+  store.editAnnouncement = record('editAnnouncement', { id: ID });
+  store.deleteAnnouncement = record('deleteAnnouncement');
+  store.deleteAssignment = record('deleteAssignment');
+  store.deleteGroup = record('deleteGroup', { id: 'group-1' });
+  assert.equal((await call('PATCH', `/api/courses/${ID}`, 'lec', { title: ' Networks ' })).status, 200);
+  assert.equal((await call('DELETE', `/api/courses/${ID}`, 'lec')).status, 200);
+  assert.equal((await call('PATCH', `/api/courses/${ID}/announcements/${ID}`, 'lec', { body: 'Room 4 instead' })).status, 200);
+  assert.equal((await call('DELETE', `/api/courses/${ID}/announcements/${ID}`, 'lec')).status, 200);
+  assert.equal((await call('DELETE', `/api/assignments/${ID}`, 'lec')).status, 200);
+  assert.equal((await call('DELETE', `/api/assignments/${ID}/groups/group-1`, 'lec')).status, 200);
+  assert.deepEqual(calls.map((c) => c[0]), ['updateCourse', 'deleteCourse', 'editAnnouncement', 'deleteAnnouncement', 'deleteAssignment', 'deleteGroup']);
+  // The acting lecturer comes from the profile; the bodies are cleaned.
+  assert.equal(calls[0][1].name, 'Karma');
+  assert.deepEqual(calls[0][3], { title: 'Networks' });
+  assert.deepEqual(calls[2].slice(2), [ID, ID, { body: 'Room 4 instead' }]);
+  assert.deepEqual(calls[5].slice(2), [ID, 'group-1']);
+  // Bad ids and bodies.
+  assert.equal((await call('DELETE', `/api/courses/${ID}/announcements/nope`, 'lec')).status, 404);
+  assert.equal((await call('DELETE', `/api/assignments/${ID}/groups/a.b`, 'lec')).status, 404);
+  assert.equal((await call('PATCH', `/api/courses/${ID}`, 'lec', {})).body.code, 'INVALID_BODY');
+  assert.equal((await call('PATCH', `/api/courses/${ID}/announcements/${ID}`, 'lec', { body: '  ' })).body.code, 'INVALID_BODY');
+  assert.equal(calls.length, 6);
+});
+
+test('PEER-37: what a module or assignment edit accepts', () => {
+  assert.equal(coursePatch.safeParse({ code: 'x' }).success, false);
+  assert.equal(coursePatch.safeParse({ description: '' }).success, true, 'a description can be cleared');
+  assert.equal(coursePatch.safeParse({ classId: ID }).success, false, 'a module stays in its class');
+  assert.equal(assignmentPatch.safeParse({ title: 'Final report' }).success, true);
+  assert.equal(assignmentPatch.safeParse({ brief: '' }).success, false);
+  assert.equal(assignmentPatch.safeParse({ deadline: new Date().toISOString() }).success, false, 'deadlines change through extensions');
+  assert.equal(assignmentPatch.safeParse({}).success, false);
 });

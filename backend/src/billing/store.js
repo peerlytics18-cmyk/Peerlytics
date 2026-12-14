@@ -20,6 +20,7 @@ import {
   isCovered,
   monthKey,
   nextPeriod,
+  paymentAppsOf,
   planMonth,
   subscriptionState,
   toMillis,
@@ -27,6 +28,8 @@ import {
 import { applyRole, claimsToRole } from '../auth/roles.js';
 import { graceDays as readGraceDays } from './coverage.js';
 import { singleCheckMethods } from './singleChecks.js';
+import { inbox, notice, superAdminIds } from '../notifications/notice.js';
+import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
 
 export class StoreError extends Error {
@@ -70,8 +73,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
   const auditRef = () => col('auditLog').doc();
 
   /** One auditLog entry. `actor` is req.user plus a display name. */
-  function auditEntry(actor, action, { target = '', reason = '', details = {} } = {}) {
+  function auditEntry(actor, action, { target = '', reason = '', details = {}, collegeId = null } = {}) {
     return {
+      // PEER-36: the institutions an entry is about, so a college admin can read their own.
+      collegeIds: collegeIdsOf(collegeId, details.collegeId, details.fromCollegeId),
       at: FieldValue.serverTimestamp(),
       actorUid: actor.uid,
       actorName: actor.name || actor.email || actor.uid,
@@ -89,13 +94,33 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     return snap.exists ? { uid, ...snap.data() } : null;
   }
 
-  async function notify(tx, uid, message) {
-    tx.set(col('users').doc(uid).collection('notifications').doc(), {
-      type: 'billing',
-      message,
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+  /** One notification (PEER-38: with its kind, who did it and where it leads). */
+  async function notify(tx, uid, message, { type = 'payment', actor = null, link = null } = {}) {
+    tx.set(inbox(db, uid).doc(), notice({ type, message, actor, link }));
+  }
+
+  /** Tell every super admin about something waiting for them. Their ids are read before the writes. */
+  const tellSuperAdmins = (writer, ids, message, { type, actor, screen }) =>
+    ids.forEach((uid) => writer.set(inbox(db, uid).doc(), notice({ type, message, actor, link: { view: 'admin', screen } })));
+
+  /** The account behind uid, if this actor may edit or delete it (PEER-35). */
+  async function manageable(uid, actor) {
+    if (uid === actor.uid) fail(403, 'CANNOT_CHANGE_SELF');
+    let record;
+    try {
+      record = await auth.getUser(uid);
+    } catch (err) {
+      if (err?.code === 'auth/user-not-found') fail(404, 'USER_NOT_FOUND');
+      throw err;
+    }
+    const claims = claimsToRole(record.customClaims);
+    const stored = await profile(uid);
+    const role = claims.role ?? stored?.role ?? null;
+    const collegeId = claims.collegeId ?? stored?.collegeId ?? null;
+    if (role === 'superAdmin') fail(403, 'SUPERADMIN_LOCKED');
+    // A college admin reaches only their own college's lecturers; anyone else looks absent.
+    if (actor.role !== 'superAdmin' && (role !== 'lecturer' || !actor.collegeId || collegeId !== actor.collegeId)) fail(404, 'LECTURER_NOT_FOUND');
+    return { uid, role, collegeId, email: record.email || stored?.email || null, name: stored?.name || record.displayName || null };
   }
 
   async function requireCollege(collegeId) {
@@ -108,6 +133,23 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
   async function collegeLecturerProfiles(college) {
     const snap = await col('users').where('collegeId', '==', college.id).get();
     return snap.docs.filter((d) => d.get('role') === 'lecturer').map((d) => ({ uid: d.id, ...d.data() }));
+  }
+
+  /** The invitation email; true when it was sent. Failures are logged, not thrown. */
+  async function sendInviteEmail(email, college, actor) {
+    if (!mailer) return false;
+    try {
+      await mailer.send(
+        email,
+        `You're invited to Peerlytics by ${college.name}`,
+        `${actor.name || 'Your college admin'} invited you to use Peerlytics at ${college.name}.\n\n` +
+          `Use this exact address (${email}): sign up, or sign in if you already have an account, and you will be a lecturer at ${college.name}.`
+      );
+      return true;
+    } catch (err) {
+      console.warn('[billing] invite email failed:', err.message);
+      return false;
+    }
   }
 
   async function accountByEmail(email) {
@@ -149,11 +191,11 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     tx.create(auditRef(), auditEntry(actor, 'College added', { target: emailDomain ? `${name} · @${emailDomain}` : name, details: { collegeId: ref.id, type } }));
   }
 
-  const checks = singleCheckMethods({ db, fail, auditRef, auditEntry, now });
+  const checks = singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSuperAdmins, superAdminIds: () => superAdminIds(db) });
 
   return {
     auditEntry,
-    ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege }),
+    ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds: () => superAdminIds(db) }),
     ...checks,
 
     /** Write one auditLog entry on its own (role changes in auth/routes.js). */
@@ -175,7 +217,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
           (await checks.reviewCheck(tx, payment, paymentId, { approved: true }))();
           tx.update(payRef, { status: 'approved', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: actor.uid, reviewerName: actor.name || actor.email || '' });
           tx.set(auditRef(), auditEntry(actor, 'Payment approved', { target: `${payment.collegeName} · ${payment.journalNo}`, reason: 'Matched in the bank statement', details: { paymentId, amount: payment.amount, groupId: payment.groupId, fileId: payment.fileId } }));
-          await notify(tx, payment.payerUid, `Payment ${payment.journalNo} approved. "${payment.fileName || payment.groupName}" can now be checked once for writing and AI.`);
+          await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. "${payment.fileName || payment.groupName}" can now be checked once for writing and AI.`, {
+            actor, link: { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId },
+          });
           return { status: 'approved' };
         }
         const subRef = col('subscriptions').doc(payment.collegeId);
@@ -212,9 +256,12 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
             target: `${payment.collegeName} · ${payment.journalNo}`,
             reason: 'Matched in the bank statement',
             details: { paymentId, amount: payment.amount, endsAt: period.endsAt },
+            collegeId: payment.collegeId,
           })
         );
-        await notify(tx, payment.payerUid, `Payment ${payment.journalNo} approved. ${payment.plan.name} runs until ${new Date(period.endsAt).toISOString().slice(0, 10)}.`);
+        await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. ${payment.plan.name} runs until ${new Date(period.endsAt).toISOString().slice(0, 10)}.`, {
+          actor, link: { view: 'admin', screen: 'ca-plan' },
+        });
         return { status: 'approved', startsAt: period.startsAt, endsAt: period.endsAt };
       });
     },
@@ -234,8 +281,11 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
           reviewedBy: actor.uid,
           reviewerName: actor.name || actor.email || '',
         });
-        tx.set(auditRef(), auditEntry(actor, 'Payment rejected', { target: `${payment.collegeName} · ${payment.journalNo}`, reason, details: { paymentId } }));
-        await notify(tx, payment.payerUid, `Payment ${payment.journalNo} was not approved: ${reason}`);
+        tx.set(auditRef(), auditEntry(actor, 'Payment rejected', { target: `${payment.collegeName} · ${payment.journalNo}`, reason, details: { paymentId }, collegeId: payment.collegeId }));
+        await notify(tx, payment.payerUid, `did not approve payment ${payment.journalNo}: ${reason}`, {
+          actor,
+          link: payment.kind === 'check' ? { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId } : { view: 'admin', screen: 'ca-plan' },
+        });
         return { status: 'rejected' };
       });
     },
@@ -328,13 +378,33 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       return { id: planId, changed };
     },
 
+    /**
+     * PEER-37: a plan made by mistake. Once anyone paid for it or had it, it is hidden instead
+     * (updatePlan), so the payments and subscriptions keep pointing at it.
+     */
+    async deletePlan(planId, actor) {
+      const ref = col('plans').doc(planId);
+      return db.runTransaction(async (tx) => {
+        const [snap, paid, held] = await Promise.all([
+          tx.get(ref),
+          tx.get(col('payments').where('plan.id', '==', planId).limit(1)),
+          tx.get(col('subscriptions').where('planId', '==', planId).limit(1)),
+        ]);
+        if (!snap.exists) fail(404, 'NOT_FOUND');
+        if (!paid.empty || !held.empty) fail(409, 'PLAN_IN_USE');
+        tx.delete(ref);
+        tx.set(auditRef(), auditEntry(actor, 'Plan deleted', { target: snap.get('name'), details: { planId } }));
+        return { id: planId };
+      });
+    },
+
     async saveSettings({ reason, ...settings }, actor) {
       const ref = col('paymentSettings').doc('current');
       const snap = await ref.get();
       const before = snap.exists ? snap.data() : {};
-      const changed = Object.keys(settings).filter((k) => before[k] !== settings[k]);
+      const changed = Object.keys(settings).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
       const batch = db.batch();
-      batch.set(ref, { ...settings, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid });
+      batch.set(ref, { ...settings, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name || actor.email || '' });
       batch.set(auditRef(), auditEntry(actor, 'Payment settings changed', { target: 'Payment settings', reason, details: { changed } }));
       await batch.commit();
       return { changed };
@@ -346,6 +416,102 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       const ref = col('colleges').doc();
       await db.runTransaction((tx) => makeCollege(tx, ref, college, actor));
       return { id: ref.id };
+    },
+
+    /**
+     * Change an institution's name, type or email domain (PEER-36). A new domain is claimed in the
+     * same transaction (collegeDomains/{domain}) and the old one is let go. The name is also
+     * changed on its subscription and open invitations; payments keep the name they were paid under.
+     */
+    async updateCollege(collegeId, { name, type, emailDomain, reason = '' }, actor) {
+      const ref = col('colleges').doc(collegeId);
+      const result = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) fail(404, 'COLLEGE_NOT_FOUND');
+        const before = snap.data();
+        const oldDomain = before.emailDomain || '';
+        const domainChanged = emailDomain !== oldDomain;
+        const newDomainRef = domainChanged && emailDomain ? col('collegeDomains').doc(emailDomain) : null;
+        const oldDomainRef = domainChanged && oldDomain ? col('collegeDomains').doc(oldDomain) : null;
+        const [held, taken, oldHeld, sub, invites] = await Promise.all([
+          newDomainRef ? tx.get(newDomainRef) : null,
+          newDomainRef ? tx.get(col('colleges').where('emailDomain', '==', emailDomain).limit(1)) : null,
+          oldDomainRef ? tx.get(oldDomainRef) : null,
+          tx.get(col('subscriptions').doc(collegeId)),
+          before.name !== name ? tx.get(col('lecturerInvites').where('collegeId', '==', collegeId)) : null,
+        ]);
+        if (held?.exists || (taken && !taken.empty)) fail(409, 'DOMAIN_TAKEN');
+        // Institutions made before types existed are colleges.
+        const was = { name: before.name, type: before.type || 'college', emailDomain: oldDomain };
+        const changed = ['name', 'type', 'emailDomain'].filter((k) => was[k] !== { name, type, emailDomain }[k]);
+        if (changed.length === 0) return { changed };
+        if (newDomainRef) tx.create(newDomainRef, { collegeId, name });
+        if (oldHeld?.exists && oldHeld.get('collegeId') === collegeId) tx.delete(oldDomainRef);
+        tx.update(ref, { name, type, emailDomain, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid });
+        if (before.name !== name) {
+          if (sub.exists) tx.update(sub.ref, { collegeName: name });
+          for (const d of invites.docs) tx.update(d.ref, { collegeName: name });
+        }
+        tx.set(auditRef(), auditEntry(actor, 'Institution edited', {
+          target: before.name === name ? name : `${before.name} → ${name}`,
+          reason,
+          details: { collegeId, changed, from: { name: before.name, type: before.type || 'college', emailDomain: oldDomain }, to: { name, type, emailDomain } },
+        }));
+        return { changed };
+      });
+      return { id: collegeId, ...result };
+    },
+
+    /**
+     * Remove an institution for good (PEER-36). Refused while it has a running plan, a payment
+     * waiting, lecturers, classes or workspaces, so nothing anyone made is lost: move or remove
+     * those first. Its admins become free (student) accounts and are signed out; its seats, open
+     * invitations, domain and subscription record go. Payments and the audit log are kept.
+     */
+    async removeCollege(collegeId, { reason }, actor) {
+      const college = await requireCollege(collegeId);
+      const [sub, grace, pending, people, classes, groups, seats, invites] = await Promise.all([
+        col('subscriptions').doc(collegeId).get(),
+        graceDays(),
+        col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1).get(),
+        col('users').where('collegeId', '==', collegeId).get(),
+        col('classes').where('collegeId', '==', collegeId).limit(1).get(),
+        col('groups').where('collegeId', '==', collegeId).limit(1).get(),
+        col('colleges').doc(collegeId).collection('seats').get(),
+        col('lecturerInvites').where('collegeId', '==', collegeId).get(),
+      ]);
+      if (isCovered(subscriptionState(subData(sub), { graceDays: grace, now: now() }))) fail(409, 'PLAN_RUNNING');
+      if (!pending.empty) fail(409, 'PAYMENT_PENDING');
+      if (people.docs.some((d) => d.get('role') === 'lecturer')) fail(409, 'LECTURERS_REMAIN');
+      if (!classes.empty) fail(409, 'CLASSES_REMAIN');
+      if (!groups.empty) fail(409, 'WORKSPACES_REMAIN');
+
+      // Admins first: if a later write fails, the college is still there and this can be run again.
+      const admins = new Set([...(college.adminUids || []), ...people.docs.filter((d) => d.get('role') === 'collegeAdmin').map((d) => d.id)]);
+      for (const uid of admins) {
+        try {
+          await applyRole({ auth, db, uid, role: 'student', collegeId: null, revoke: true });
+        } catch (err) {
+          if (err?.code !== 'auth/user-not-found') throw err;
+        }
+      }
+      const batch = db.batch();
+      for (const d of seats.docs) batch.delete(d.ref);
+      for (const d of invites.docs) batch.delete(d.ref);
+      if (college.emailDomain) {
+        const domainRef = col('collegeDomains').doc(college.emailDomain);
+        const held = await domainRef.get();
+        if (held.exists && held.get('collegeId') === collegeId) batch.delete(domainRef);
+      }
+      if (sub.exists) batch.delete(sub.ref);
+      batch.delete(col('colleges').doc(collegeId));
+      batch.set(auditRef(), auditEntry(actor, 'Institution removed', {
+        target: college.name,
+        reason,
+        details: { collegeId, admins: [...admins], seats: seats.size, invites: invites.size },
+      }));
+      await batch.commit();
+      return { id: collegeId, removed: true, adminsMadeStudents: admins.size };
     },
 
     async appointCollegeAdmin(collegeId, { email, reason }, actor) {
@@ -381,9 +547,68 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       if (suspended) await auth.revokeRefreshTokens(uid);
       const batch = db.batch();
       batch.set(col('users').doc(uid), { suspended }, { merge: true });
-      batch.set(auditRef(), auditEntry(actor, suspended ? 'Account suspended' : 'Account reactivated', { target: record.email || uid, reason, details: { uid } }));
+      batch.set(auditRef(), auditEntry(actor, suspended ? 'Account suspended' : 'Account reactivated', { target: record.email || uid, reason, details: { uid }, collegeId: record.customClaims?.collegeId }));
       await batch.commit();
       return { uid, suspended };
+    },
+
+    // ── accounts (PEER-35) ─────────────────────────────────────────────────────────────────
+    // A super admin edits or deletes anyone but super admins and themselves; a college admin
+    // only lecturers of their own college. Both are audited with who, what and why.
+
+    async editAccount(uid, { name }, actor) {
+      const who = await manageable(uid, actor);
+      await auth.updateUser(uid, { displayName: name });
+      const batch = db.batch();
+      batch.set(col('users').doc(uid), { name }, { merge: true });
+      if (who.collegeId && who.role === 'lecturer') {
+        const seat = col('colleges').doc(who.collegeId).collection('seats').doc(uid);
+        if ((await seat.get()).exists) batch.set(seat, { name }, { merge: true });
+      }
+      batch.set(auditRef(), auditEntry(actor, 'Account edited', { target: who.email || uid, details: { uid, from: who.name || null, to: name }, collegeId: who.collegeId }));
+      await batch.commit();
+      return { uid, name };
+    },
+
+    /**
+     * Delete an account for good: the person leaves every workspace's member and lecturer
+     * lists, gives back their seat and any open invitation, and their profile and sign-in go.
+     * Their handed-in work, reports and grades stay: they belong to the group and the lecturer.
+     * Groups made for an assignment keep their students, so the course's places stay right.
+     */
+    async deleteAccount(uid, { reason }, actor) {
+      const who = await manageable(uid, actor);
+      const groups = col('groups');
+      const [asLecturer, asMember] = await Promise.all([
+        groups.where('lecturerIds', 'array-contains', uid).get(),
+        groups.where('memberIds', 'array-contains', uid).get(),
+      ]);
+      const writes = [];
+      for (const g of asLecturer.docs) {
+        writes.push((b) => b.update(g.ref, { lecturerIds: FieldValue.arrayRemove(uid), submittedToLecturers: FieldValue.arrayRemove(uid) }));
+      }
+      for (const g of asMember.docs) {
+        if (g.get('assignmentId')) continue;
+        writes.push((b) => b.update(g.ref, { memberIds: FieldValue.arrayRemove(uid) }));
+      }
+      if (who.collegeId) writes.push((b) => b.delete(col('colleges').doc(who.collegeId).collection('seats').doc(uid)));
+      if (who.email) writes.push((b) => b.delete(col('lecturerInvites').doc(who.email.toLowerCase())));
+      writes.push((b) => b.delete(col('users').doc(uid)));
+      writes.push((b) =>
+        b.set(auditRef(), auditEntry(actor, 'Account deleted', {
+          target: `${who.name || who.email || uid}${who.role ? ` · ${who.role}` : ''}`,
+          reason,
+          details: { uid, role: who.role, collegeId: who.collegeId, workspaces: asLecturer.size + asMember.size },
+        }))
+      );
+      for (const part of chunks(writes, 450)) {
+        const batch = db.batch();
+        for (const write of part) write(batch);
+        await batch.commit();
+      }
+      // Last: if anything above failed, the account is still there and the delete can be tried again.
+      await auth.deleteUser(uid);
+      return { uid, deleted: true };
     },
 
     // ── college admin ──────────────────────────────────────────────────────────────────────
@@ -401,12 +626,13 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         name: p.name || p.email || 'Lecturer',
         email: p.email || '',
         hasSeat: seats.has(p.uid),
+        accountSince: toMillis(p.createdAt) ?? null, // PEER-36
         courses: groups.filter((g) => (g.lecturerIds || []).includes(p.uid)).length,
       }));
       rows.sort((a, b) => a.name.localeCompare(b.name));
       const joined = new Set(rows.map((r) => r.email.toLowerCase()));
       const invites = invitesSnap.docs
-        .map((d) => ({ email: d.id, invitedAt: toMillis(d.get('invitedAt')), emailed: Boolean(d.get('emailed')) }))
+        .map((d) => ({ email: d.id, invitedAt: toMillis(d.get('invitedAt')), emailed: Boolean(d.get('emailed')), emailedAt: toMillis(d.get('emailedAt')) ?? null }))
         .filter((i) => !joined.has(i.email))
         .sort((a, b) => (b.invitedAt || 0) - (a.invitedAt || 0));
       return { lecturers: rows, invites, seatsUsed: seats.size };
@@ -434,23 +660,25 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         });
         tx.set(auditRef(), auditEntry(actor, 'Lecturer invited', { target: `${email} · ${college.name}`, details: { collegeId } }));
       });
-      let emailed = false;
-      if (mailer) {
-        try {
-          await mailer.send(
-            email,
-            `You're invited to Peerlytics by ${college.name}`,
-            `${actor.name || 'Your college admin'} invited you to use Peerlytics at ${college.name}.\n\n` +
-              `Use this exact address (${email}): sign up, or sign in if you already have an account, and you will be a lecturer at ${college.name}.`
-          );
-          emailed = true;
-        } catch (err) {
-          console.warn('[billing] invite email failed:', err.message);
-        }
-      }
+      const emailed = await sendInviteEmail(email, college, actor);
       // The invitation may be gone already if the lecturer was very quick.
-      if (emailed) await inviteRef.update({ emailed: true }).catch(() => {});
+      if (emailed) await inviteRef.update({ emailed: true, emailedAt: FieldValue.serverTimestamp() }).catch(() => {});
       return { email, emailed };
+    },
+
+    /** Send an open invitation's email again (PEER-36), for example when it went to spam. */
+    async resendInvite(collegeId, email, actor) {
+      const college = await requireCollege(collegeId);
+      const ref = col('lecturerInvites').doc(email);
+      const open = await ref.get();
+      if (!open.exists || open.get('collegeId') !== collegeId) fail(404, 'NOT_FOUND');
+      if (!mailer) fail(503, 'EMAIL_OFF');
+      if (!(await sendInviteEmail(email, college, actor))) fail(502, 'EMAIL_FAILED');
+      const batch = db.batch();
+      batch.update(ref, { emailed: true, emailedAt: FieldValue.serverTimestamp() });
+      batch.set(auditRef(), auditEntry(actor, 'Invitation sent again', { target: `${email} · ${college.name}`, details: { collegeId } }));
+      await batch.commit();
+      return { email, emailed: true };
     },
 
     async withdrawInvite(collegeId, email, actor) {
@@ -515,6 +743,47 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     },
 
     /** Courses (workspaces) of the college's lecturers: names and counts only, never content or grades. */
+    /** The college's classes with their lecturers, student count and modules (PEER-36). */
+    async classes(collegeId) {
+      await requireCollege(collegeId);
+      const classSnap = await col('classes').where('collegeId', '==', collegeId).get();
+      const ids = classSnap.docs.map((d) => d.id);
+      const modules = new Map(ids.map((id) => [id, []]));
+      for (let i = 0; i < ids.length; i += 30) {
+        const snap = await col('courses').where('classId', 'in', ids.slice(i, i + 30)).get();
+        for (const d of snap.docs) {
+          modules.get(d.get('classId'))?.push({ id: d.id, code: d.get('code') || '', title: d.get('title') || 'Untitled', lecturer: d.get('lecturerName') || '' });
+        }
+      }
+      const classes = classSnap.docs
+        .map((d) => ({
+          id: d.id,
+          name: d.get('name') || 'Class',
+          lecturers: (d.get('lecturers') || []).map((l) => l.name || 'Lecturer'),
+          students: Number(d.get('studentCount')) || 0,
+          createdAt: toMillis(d.get('createdAt')) ?? null,
+          modules: modules.get(d.id).sort((a, b) => a.code.localeCompare(b.code) || a.title.localeCompare(b.title)),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return { classes, students: classes.reduce((n, c) => n + c.students, 0) };
+    },
+
+    /** Audit entries about this college only, newest first (PEER-36). */
+    async activity(collegeId, { max = 200 } = {}) {
+      await requireCollege(collegeId);
+      const snap = await col('auditLog').where('collegeIds', 'array-contains', collegeId).orderBy('at', 'desc').limit(max).get();
+      return {
+        entries: snap.docs.map((d) => ({
+          id: d.id,
+          at: toMillis(d.get('at')) ?? null,
+          action: d.get('action') || '',
+          target: d.get('target') || '',
+          actorName: d.get('actorName') || 'Peerlytics',
+          reason: d.get('reason') || '',
+        })),
+      };
+    },
+
     async courses(collegeId) {
       const college = await requireCollege(collegeId);
       const [profiles, seats, subSnap, grace] = await Promise.all([
@@ -594,10 +863,12 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       if (body.amount !== plan.price) fail(400, 'AMOUNT_MISMATCH');
       if (body.paidOn > new Date(now()).toISOString().slice(0, 10)) fail(400, 'DATE_IN_FUTURE');
 
-      const [pending, sameJournal] = await Promise.all([
+      const [pending, sameJournal, settings] = await Promise.all([
         col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1).get(),
         col('payments').where('journalNo', '==', body.journalNo).limit(1).get(),
+        col('paymentSettings').doc('current').get(),
       ]);
+      if (!paymentAppsOf(settings.exists ? settings.data() : null).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
       if (!pending.empty) fail(409, 'PAYMENT_PENDING');
       if (!sameJournal.empty) fail(409, 'DUPLICATE_JOURNAL');
 
@@ -618,7 +889,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         status: 'pending',
         submittedAt: FieldValue.serverTimestamp(),
       });
-      batch.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount } }));
+      batch.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount }, collegeId }));
+      tellSuperAdmins(batch, await superAdminIds(db), `sent payment ${body.journalNo} for ${plan.name} (${college.name}).`, {
+        type: 'request', actor: { uid: payer.uid, name: payer.name || payer.email }, screen: 'sa-queue',
+      });
       await batch.commit();
       return { id: ref.id, status: 'pending' };
     },

@@ -7,7 +7,8 @@ import { RUBRIC_CRITERIA } from './rubric';
 import { errorText } from './viewState';
 import { bannerStyle } from './courseTheme';
 import { groupOf } from './courseList';
-import { AnnouncementForm, AssignmentForm } from './CourseForms';
+import { AnnouncementForm, AssignmentForm, EditForm } from './CourseForms';
+import { ConfirmButton } from './formParts';
 import AssignmentPlaces from './AssignmentPlaces';
 import GroupPicker from './GroupPicker';
 
@@ -17,7 +18,64 @@ function Empty({ ui, children }) {
   return <p className={`m-0 text-sm ${ui.sub}`}>{children}</p>;
 }
 
-function Overview({ course, t, ui, isLecturer, onPost }) {
+/** Runs one action at a time and keeps its error to show (PEER-37 edit and delete buttons). */
+function useAction(t) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(errorText(t, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
+
+function ActionError({ ui, error }) {
+  return error ? <p role="alert" className={`m-0 mt-2 text-xs font-medium ${ui.error}`}>{error}</p> : null;
+}
+
+function Announcement({ a, t, ui, isLecturer, actions }) {
+  const [editing, setEditing] = useState(false);
+  const { busy, error, run } = useAction(t);
+  if (editing) {
+    return (
+      <li className="border-l-4 border-l-brand-500 pl-3">
+        <EditForm
+          t={t}
+          ui={ui}
+          fields={[{ key: 'body', label: t('announcementText'), min: 1, max: 5000, rows: 3 }]}
+          initial={a}
+          onSubmit={(body) => actions.editAnnouncement(a.id, body)}
+          onCancel={() => setEditing(false)}
+        />
+      </li>
+    );
+  }
+  return (
+    <li className="border-l-4 border-l-brand-500 pl-3">
+      <p className="m-0 text-sm whitespace-pre-wrap">{a.body}</p>
+      <p className={`m-0 mt-1 text-xs ${ui.sub}`}>
+        {t('postedBy', { name: a.authorName || t('lecturer'), date: formatDateTime(a.createdAt) })}
+        {a.editedAt && <> · {t('editedOn', { date: formatDateTime(a.editedAt) })}</>}
+      </p>
+      {isLecturer && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => setEditing(true)}>{t('edit')}</button>
+          <ConfirmButton ui={ui} disabled={busy} label={t('delete')} confirmLabel={t('deleteConfirm')} onConfirm={() => run(() => actions.deleteAnnouncement(a.id))} />
+        </div>
+      )}
+      <ActionError ui={ui} error={error} />
+    </li>
+  );
+}
+
+function Overview({ course, t, ui, isLecturer, onPost, actions }) {
   const announcements = course.announcements || [];
   return (
     <div className="grid gap-5">
@@ -34,14 +92,7 @@ function Overview({ course, t, ui, isLecturer, onPost }) {
           ? <Empty ui={ui}>{t('noAnnouncements')}</Empty>
           : (
             <ul className="m-0 p-0 list-none grid gap-3">
-              {announcements.map((a) => (
-                <li key={a.id} className={`border-l-4 border-l-brand-500 pl-3`}>
-                  <p className="m-0 text-sm whitespace-pre-wrap">{a.body}</p>
-                  <p className={`m-0 mt-1 text-xs ${ui.sub}`}>
-                    {t('postedBy', { name: a.authorName || t('lecturer'), date: formatDateTime(a.createdAt) })}
-                  </p>
-                </li>
-              ))}
+              {announcements.map((a) => <Announcement key={a.id} a={a} t={t} ui={ui} isLecturer={isLecturer} actions={actions} />)}
             </ul>
           )}
       </section>
@@ -53,6 +104,28 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
   const closed = Date.parse(a.deadline) <= Date.now();
   const mine = isLecturer ? null : groupOf(course, a.id, uid);
   const groups = (course.groups || []).filter((g) => g.assignmentId === a.id);
+  const [editing, setEditing] = useState(false);
+  const { busy, error, run } = useAction(t);
+  // The server refuses once a student has started; the button is only offered before that.
+  const started = groups.some((g) => g.members.length > 0 || g.status === 'submitted');
+  if (editing) {
+    return (
+      <li className={ui.card}>
+        <EditForm
+          t={t}
+          ui={ui}
+          title={t('editAssignment')}
+          fields={[
+            { key: 'title', label: t('assignmentTitle'), min: 2, max: 200 },
+            { key: 'brief', label: t('instructions'), min: 1, max: 20000, rows: 5 },
+          ]}
+          initial={a}
+          onSubmit={(body) => actions.update(a.id, body)}
+          onCancel={() => setEditing(false)}
+        />
+      </li>
+    );
+  }
   return (
     <li className={ui.card}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -65,6 +138,21 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
         </span>
       </div>
       <p className="m-0 mt-2 text-sm whitespace-pre-wrap break-words">{a.brief}</p>
+      {isLecturer && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => setEditing(true)}>{t('edit')}</button>
+          {!started && (
+            <ConfirmButton
+              ui={ui}
+              disabled={busy}
+              label={t('deleteAssignment')}
+              confirmLabel={t('deleteAssignmentConfirm')}
+              onConfirm={() => run(() => actions.deleteAssignment(a))}
+            />
+          )}
+        </div>
+      )}
+      <ActionError ui={ui} error={error} />
       <p className={`m-0 mt-2 text-xs ${ui.sub}`}>
         {RUBRIC_CRITERIA.map((k) => `${t(`criterion${capitalise(k)}`)} ${Math.round((a.rubric[k] ?? 0) * 100)}%`).join(' · ')}
       </p>
@@ -113,14 +201,15 @@ function Assignments({ course, t, ui, uid, isLecturer, onCreate, actions, onOpen
   );
 }
 
-function GroupCard({ g, others, t, ui, uid, isLecturer, onMove, onOpenWorkspace }) {
+function GroupCard({ g, others, t, ui, uid, isLecturer, canRemove, onRemove, onMove, onOpenWorkspace }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const move = async (member, value) => {
     setBusy(true);
     setError(null);
     try {
-      await onMove(member, value === 'out' ? null : value);
+      if (typeof value === 'function') await value();
+      else await onMove(member, value === 'out' ? null : value);
     } catch (err) {
       setError(errorText(t, err));
     } finally {
@@ -156,6 +245,11 @@ function GroupCard({ g, others, t, ui, uid, isLecturer, onMove, onOpenWorkspace 
         ))}
       </ul>
       {error && <p role="alert" className={`m-0 mt-2 text-xs font-medium ${ui.error}`}>{error}</p>}
+      {isLecturer && canRemove && (
+        <div className="mt-3">
+          <ConfirmButton ui={ui} disabled={busy} label={t('removeGroup')} aria-label={`${t('removeGroup')} ${g.name}`} confirmLabel={t('removeConfirm')} onConfirm={() => move(null, onRemove)} />
+        </div>
+      )}
       {g.members.some((m) => m.uid === uid) && (
         <button type="button" className={`${ui.ghostBtn} mt-3`} onClick={() => onOpenWorkspace(g.id)}>{t('openWorkspace')}</button>
       )}
@@ -167,6 +261,7 @@ function Groups({ course, t, ui, uid, isLecturer, actions, onOpenWorkspace }) {
   const groups = course.groups || [];
   if (groups.length === 0) return <section className={ui.card}><Empty ui={ui}>{t('noGroups')}</Empty></section>;
   const sizes = new Map((course.assignments || []).map((a) => [a.id, a.groupSize]));
+  const count = (assignmentId) => groups.filter((o) => o.assignmentId === assignmentId).length;
   return (
     <ul className="m-0 p-0 list-none grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {groups.map((g) => (
@@ -179,6 +274,9 @@ function Groups({ course, t, ui, uid, isLecturer, actions, onOpenWorkspace }) {
           ui={ui}
           uid={uid}
           isLecturer={isLecturer}
+          // An empty, open group of group work, and never the assignment's last one.
+          canRemove={!g.individual && g.status === 'open' && g.members.length === 0 && count(g.assignmentId) > 1}
+          onRemove={() => actions.removeGroup(g)}
           onMove={(member, groupId) => actions.move(g.assignmentId, member, groupId)}
           onOpenWorkspace={onOpenWorkspace}
         />
@@ -241,6 +339,8 @@ const PANELS = { overview: Overview, assignments: Assignments, groups: Groups, m
 export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBack, onOpenWorkspace = () => {}, pushToast }) {
   const [course, setCourse] = useState(null);
   const [error, setError] = useState(null);
+  const [editingCourse, setEditingCourse] = useState(false);
+  const courseAction = useAction(t);
   const [tab, setTab] = useState(() => parseCourseTab());
   const tabRefs = useRef([]);
 
@@ -278,7 +378,36 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
   const actions = {
     update: async (assignmentId, body) => {
       const next = await api.updateAssignment(assignmentId, body);
-      setCourse((c) => ({ ...c, assignments: c.assignments.map((a) => (a.id === next.id ? next : a)) }));
+      setCourse((c) => ({
+        ...c,
+        assignments: c.assignments.map((a) => (a.id === next.id ? next : a)),
+        groups: c.groups.map((g) => (g.assignmentId === next.id ? { ...g, assignmentTitle: next.title } : g)),
+      }));
+      if (body.title !== undefined || body.brief !== undefined) pushToast(t('changesSaved'));
+    },
+    deleteAssignment: async (a) => {
+      await api.deleteAssignment(a.id);
+      setCourse((c) => ({ ...c, assignments: c.assignments.filter((x) => x.id !== a.id), groups: c.groups.filter((g) => g.assignmentId !== a.id) }));
+      pushToast(t('assignmentDeleted', { title: a.title }));
+    },
+    removeGroup: async (g) => {
+      await api.deleteGroup(g.assignmentId, g.id);
+      setCourse((c) => ({
+        ...c,
+        groups: c.groups.filter((x) => x.id !== g.id),
+        assignments: c.assignments.map((a) => (a.id === g.assignmentId ? { ...a, groupCount: a.groupCount - 1 } : a)),
+      }));
+      pushToast(t('groupRemoved', { name: g.name }));
+    },
+    editAnnouncement: async (id, body) => {
+      const next = await api.editAnnouncement(courseId, id, body);
+      setCourse((c) => ({ ...c, announcements: c.announcements.map((a) => (a.id === id ? next : a)) }));
+      pushToast(t('changesSaved'));
+    },
+    deleteAnnouncement: async (id) => {
+      await api.deleteAnnouncement(courseId, id);
+      setCourse((c) => ({ ...c, announcements: c.announcements.filter((a) => a.id !== id) }));
+      pushToast(t('announcementDeleted'));
     },
     addGroup: async (assignmentId) => {
       const group = await api.addGroup(assignmentId);
@@ -299,6 +428,17 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
       await load();
     },
   };
+
+  const saveCourse = async (body) => {
+    const next = await api.updateCourse(courseId, body);
+    setCourse((c) => ({ ...c, ...next }));
+    pushToast(t('changesSaved'));
+  };
+  const deleteCourse = () => courseAction.run(async () => {
+    await api.deleteCourse(courseId);
+    pushToast(t('courseDeleted', { title: course.title }));
+    onBack();
+  });
 
   const backButton = (
     <button type="button" onClick={onBack} className={`${ui.ghostBtn} mb-4`}>
@@ -323,6 +463,12 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
   }
 
   const Panel = PANELS[tab];
+  // White on the coloured banner (every banner colour passes 4.5:1 with white, see courseTheme.js).
+  const onBanner = {
+    ...ui,
+    ghostBtn: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-white/60 text-white hover:bg-white/10 transition active:scale-[0.98] disabled:opacity-60 ${ui.focus}`,
+    error: '!bg-rose-700 !border-rose-700',
+  };
   return (
     <div className={`p-4 sm:p-8 overflow-auto ${ui.txt}`}>
       {backButton}
@@ -334,7 +480,34 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         <p className="m-0 mt-1 text-[13px]">
           {t('lecturer')}: {course.lecturerName || t('noLecturer')}
         </p>
+        {isLecturer && !editingCourse && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={onBanner.ghostBtn} disabled={courseAction.busy} onClick={() => setEditingCourse(true)}>{t('editCourse')}</button>
+            {/* Only a module without assignments can go (the server checks again). */}
+            {(course.assignments || []).length === 0 && (
+              <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} onConfirm={deleteCourse} />
+            )}
+          </div>
+        )}
       </header>
+      {courseAction.error && <p role="alert" className={`m-0 -mt-3 mb-4 text-sm font-medium ${ui.error}`}>{courseAction.error}</p>}
+      {editingCourse && (
+        <section className={`${ui.card} mb-5`}>
+          <EditForm
+            t={t}
+            ui={ui}
+            title={t('editCourse')}
+            fields={[
+              { key: 'code', label: t('courseCode'), min: 2, max: 20, upper: true },
+              { key: 'title', label: t('courseTitle'), min: 2, max: 200 },
+              { key: 'description', label: t('courseDescription'), min: 0, max: 5000, rows: 3 },
+            ]}
+            initial={course}
+            onSubmit={saveCourse}
+            onCancel={() => setEditingCourse(false)}
+          />
+        </section>
+      )}
 
       <div
         role="tablist"

@@ -7,7 +7,8 @@ import { getAdmin } from '../auth/firebaseAdmin.js';
 import { limitPerUser } from '../auth/limitPerUser.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
 import {
-  announcementBody, assignmentBody, assignmentPatch, classBody, classPatch, courseBody, joinBody, joinGroupBody, moveBody, uidParam, uuidParam,
+  announcementBody, assignmentBody, assignmentPatch, classBody, classPatch, courseBody, coursePatch, groupId, joinBody, joinGroupBody, moveBody,
+  uidParam, uuidParam,
 } from './schemas.js';
 import { CourseError, createCourseStore } from './store.js';
 import { mirrorClass, readGrades } from './workspaces.js';
@@ -116,6 +117,26 @@ export function createCourseRouter({ getClients = getAdmin, store, now = Date.no
     res.json({ ...course, grades: await readGrades(firestore(), course.groups, req.user) });
   }));
 
+  router.patch('/courses/:id', lecturer, wrap(async (req, res) => {
+    const courseId = idOf(req);
+    res.json(await courses.updateCourse(await person(req), courseId, parse(coursePatch, req.body)));
+  }));
+
+  router.delete('/courses/:id', lecturer, wrap(async (req, res) => {
+    await courses.deleteCourse(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+
+  router.patch('/courses/:id/announcements/:aid', lecturer, wrap(async (req, res) => {
+    const [courseId, announcementId] = [idOf(req), idOf(req, 'aid')];
+    res.json(await courses.editAnnouncement(await person(req), courseId, announcementId, parse(announcementBody, req.body)));
+  }));
+
+  router.delete('/courses/:id/announcements/:aid', lecturer, wrap(async (req, res) => {
+    await courses.deleteAnnouncement(await person(req), idOf(req), idOf(req, 'aid'));
+    res.json({ ok: true });
+  }));
+
   router.post('/courses/:id/announcements', lecturer, wrap(async (req, res) => {
     const body = parse(announcementBody, req.body);
     res.status(201).json(await courses.postAnnouncement(await person(req), idOf(req), body));
@@ -130,6 +151,18 @@ export function createCourseRouter({ getClients = getAdmin, store, now = Date.no
   // ── Groups: one live workspace per group, made with the assignment ──
   router.patch('/assignments/:id', lecturer, wrap(async (req, res) => {
     res.json(await courses.updateAssignment(req.user.uid, idOf(req), parse(assignmentPatch, req.body)));
+  }));
+
+  router.delete('/assignments/:id', lecturer, wrap(async (req, res) => {
+    await courses.deleteAssignment(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+
+  router.delete('/assignments/:id/groups/:gid', lecturer, wrap(async (req, res) => {
+    const assignmentId = idOf(req);
+    const out = groupId.safeParse(req.params.gid);
+    if (!out.success) throw new CourseError(404, 'NOT_FOUND');
+    res.json(await courses.deleteGroup(await person(req), assignmentId, out.data));
   }));
 
   router.post('/assignments/:id/groups', lecturer, wrap(async (req, res) => {

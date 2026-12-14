@@ -91,7 +91,9 @@ describe('runDeadlineSweep', () => {
     assert.equal(get(db, 'groups/g1/files/f1').autoSubmitted, true);
     assert.equal(get(db, 'groups/g1/files/f3').submitted, false);
     assert.equal(get(db, 'groups/g1/files/f2').autoSubmitted, undefined);
-    assert.equal(get(db, 'groups/g1/notifications/auto_f1_lec1').lecturerId, 'lec1');
+    // PEER-38: in the lecturer's own inbox, leading to Submitted Work.
+    const note = get(db, 'users/lec1/notifications/auto_g1_f1');
+    assert.deepEqual([note.type, note.actorName, note.link, note.read], ['handin', null, { view: 'submitted', groupId: 'g1' }, false]);
     assert.match(get(db, 'groups/g1/activity/auto_f1').action, /at the deadline/);
 
     const group = get(db, 'groups/g1');

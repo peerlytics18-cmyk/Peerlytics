@@ -44,6 +44,8 @@ for (const dark of [false, true]) {
     await page.getByText('Project report').first().dblclick();
     await page.waitForTimeout(1500);
     await shot(page, `student-editor-${theme}`);
+    // An open document covers the whole app (docs/editor.md); close it to use the menu.
+    await page.getByRole('button', { name: '← Close' }).click();
     for (const [label, name] of [['Submitted Work', 'submitted'], ['AI Report', 'ai-report'], ['Calendar', 'calendar'], ['Modules', 'courses']]) {
       await clickNav(page, label);
       await shot(page, `student-${name}-${theme}`);
@@ -69,10 +71,10 @@ for (const dark of [false, true]) {
 }
 
 const ADMIN_SCREENS = {
-  collegeAdmin: { email: 'cadmin@college.test', screens: ['Overview', 'Lecturers', 'Plan', 'Courses', 'Usage'] },
+  collegeAdmin: { email: 'cadmin@college.test', screens: ['Overview', 'Lecturers', 'Classes', 'Plan', 'Courses', 'Usage', 'Activity log'] },
   superAdmin: {
     email: 'sadmin@visual.test',
-    screens: ['Verify payments', 'Subscriptions', 'Plans', 'Payment settings', 'Institutions', 'Users', 'Reports', 'Audit log', 'Grading oversight'],
+    screens: ['Overview', 'Verify payments', 'Subscriptions', 'Plans', 'Payment settings', 'Institutions', 'Users', 'Reports', 'Audit log', 'Grading oversight'],
   },
 };
 
@@ -89,7 +91,33 @@ for (const [role, { email, screens }] of Object.entries(ADMIN_SCREENS)) {
           await page.waitForTimeout(900);
           await shot(page, `${role}-${label.toLowerCase().replace(/\s+/g, '-')}-${width}-${theme}`);
         }
+        // PEER-38: admins have the bell too.
+        await page.locator('.pl-admin .top').getByRole('button', { name: /^Notifications/ }).click();
+        const panel = page.getByRole('dialog', { name: 'Notifications' });
+        await expect(panel).toBeVisible();
+        const box = await panel.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await shot(page, `${role}-notifications-${width}-${theme}`);
+        await page.keyboard.press('Escape');
+        await expect(panel).toHaveCount(0);
       });
     }
   }
+}
+
+// PEER-38: the public About page, linked from the login page.
+for (const dark of [false, true]) {
+  const theme = dark ? 'dark' : 'light';
+  test(`about page (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.addInitScript((t) => localStorage.setItem('peerlytics-theme', t), theme);
+    await page.goto('/login');
+    await page.getByRole('link', { name: 'About Peerlytics' }).click();
+    await expect(page.getByRole('heading', { name: 'About Peerlytics' })).toBeVisible();
+    await expect(page.getByText('is a signal, not proof')).toBeVisible();
+    await shot(page, `about-${theme}`);
+    await page.getByRole('link', { name: 'Read the privacy notice' }).click();
+    await expect(page.getByRole('heading', { name: 'Privacy notice' })).toBeVisible();
+  });
 }

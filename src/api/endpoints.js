@@ -3,6 +3,47 @@
 
 const seg = encodeURIComponent;
 
+// What the admin screens may call (src/api/index.js builds billingApi and collegeApi from these).
+// client.test.js checks that each name exists and that every call in src/admin is listed.
+export const BILLING_API_METHODS = [
+  'approvePayment',
+  'rejectPayment',
+  'grantSubscription',
+  'extendSubscription',
+  'revokeSubscription',
+  'createPlan',
+  'updatePlan',
+  'deletePlan',
+  'savePaymentSettings',
+  'addCollege',
+  'approveCollegeRequest',
+  'rejectCollegeRequest',
+  'appointCollegeAdmin',
+  'setUserSuspended',
+  'setUserRole',
+  'editCollege',
+  'removeCollege',
+  'editUser',
+  'deleteUser',
+];
+export const COLLEGE_API_METHODS = [
+  'getCollegeOverview',
+  'getCollegeLecturers',
+  'inviteLecturer',
+  'resendInvite',
+  'withdrawInvite',
+  'removeLecturer',
+  'editLecturer',
+  'deleteLecturer',
+  'assignSeat',
+  'removeSeat',
+  'getCollegeCourses',
+  'getCollegeClasses',
+  'getCollegeActivity',
+  'getCollegeUsage',
+  'submitPayment',
+];
+
 export function createApi(client) {
   return {
     /** Give a new, verified account its role. The server decides. Returns { role, collegeId, collegeName }. */
@@ -20,6 +61,9 @@ export function createApi(client) {
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),
 
+    /** PEER-38: tell someone they were added to a workspace (the server checks both are in it). */
+    sendInviteNotice: (groupId, uid) => client.request(`/api/groups/${seg(groupId)}/invite-notice`, { method: 'POST', body: { uid } }),
+
     // Classes (1IT, 4EE) and modules: backend/src/courses/routes.js.
     listClasses: async () => (await client.request('/api/classes')).classes,
     createClass: (body) => client.request('/api/classes', { method: 'POST', body }),
@@ -33,6 +77,13 @@ export function createApi(client) {
     createCourse: (body) => client.request('/api/courses', { method: 'POST', body }),
     getCourse: (id) => client.request(`/api/courses/${seg(id)}`),
     postAnnouncement: (id, body) => client.request(`/api/courses/${seg(id)}/announcements`, { method: 'POST', body }),
+    // PEER-37: edit and delete.
+    updateCourse: (id, body) => client.request(`/api/courses/${seg(id)}`, { method: 'PATCH', body }),
+    deleteCourse: (id) => client.request(`/api/courses/${seg(id)}`, { method: 'DELETE' }),
+    editAnnouncement: (courseId, id, body) => client.request(`/api/courses/${seg(courseId)}/announcements/${seg(id)}`, { method: 'PATCH', body }),
+    deleteAnnouncement: (courseId, id) => client.request(`/api/courses/${seg(courseId)}/announcements/${seg(id)}`, { method: 'DELETE' }),
+    deleteAssignment: (id) => client.request(`/api/assignments/${seg(id)}`, { method: 'DELETE' }),
+    deleteGroup: (assignmentId, groupId) => client.request(`/api/assignments/${seg(assignmentId)}/groups/${seg(groupId)}`, { method: 'DELETE' }),
     createAssignment: (id, body) => client.request(`/api/courses/${seg(id)}/assignments`, { method: 'POST', body }),
     updateAssignment: (id, body) => client.request(`/api/assignments/${seg(id)}`, { method: 'PATCH', body }),
     addGroup: (assignmentId) => client.request(`/api/assignments/${seg(assignmentId)}/groups`, { method: 'POST', body: {} }),
@@ -41,11 +92,12 @@ export function createApi(client) {
       client.request(`/api/assignments/${seg(assignmentId)}/students/${seg(uid)}`, { method: 'PUT', body: { groupId } }),
 
     /**
-     * Student: hand in one file or folder of the group's workspace. The server reads the saved text,
-     * so save before calling. tabs is the document's tab list. Returns { report }.
+     * Student: hand in one file or folder of the group's workspace. The server reads the live
+     * documents (or the saved text of files that never used live editing), so save before
+     * calling. Returns { report }; report.documentContent is what was handed in.
      */
-    submitWork: (groupId, { type, id, tabs = null }) =>
-      client.request(`/api/groups/${seg(groupId)}/submission`, { method: 'POST', body: { type, id, ...(tabs ? { tabs } : {}) } }),
+    submitWork: (groupId, { type, id }) =>
+      client.request(`/api/groups/${seg(groupId)}/submission`, { method: 'POST', body: { type, id } }),
     /** Student: the paid AI check of one document: price, bank details, status and report. */
     getAiCheck: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/ai-check?fileId=${encodeURIComponent(fileId)}`),
     payAiCheck: (groupId, fileId, body) => client.request(`/api/groups/${seg(groupId)}/ai-check/payment`, { method: 'POST', body: { ...body, fileId } }),
@@ -53,6 +105,20 @@ export function createApi(client) {
     runAiCheck: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/ai-check`, { method: 'POST', body: { fileId } }),
     /** Lecturer: have the AI check done again, once. Returns the new { report }. */
     recheckWork: (groupId, reportId) => client.request(`/api/groups/${seg(groupId)}/recheck`, { method: 'POST', body: { reportId } }),
+
+    // Sections of a document (PEER-32): backend/src/sections/routes.js.
+    /** Start the list once (the old tabs, or one section). Returns { sections }. */
+    initSections: (groupId, fileId) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/init`, { method: 'POST', body: {} }),
+    /** Student: a new section, owned by them. Returns { section }. */
+    createSection: (groupId, fileId, { title, parentId = null }) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections`, { method: 'POST', body: { title, parentId } }),
+    /** Student: { title?, status?, move?: { parentId, index }, ownerId?, editorIds? }. Returns { section }. */
+    updateSection: (groupId, fileId, sectionId, body) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/${seg(sectionId)}`, { method: 'PATCH', body }),
+    /** Student: delete a section with its sub-sections. Returns { deleted }. */
+    deleteSection: (groupId, fileId, sectionId) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/${seg(sectionId)}`, { method: 'DELETE' }),
 
     /** Lecturer: give one group a new deadline (step 4.6). deadline is an ISO string. */
     grantExtension: (groupId, { deadline, reason }) =>
@@ -80,6 +146,8 @@ export function createApi(client) {
       client.request(`/api/billing/subscriptions/${encodeURIComponent(collegeId)}/revoke`, { method: 'POST', body: { reason } }),
     createPlan: (plan) => client.request('/api/billing/plans', { method: 'POST', body: plan }),
     updatePlan: (planId, plan) => client.request(`/api/billing/plans/${encodeURIComponent(planId)}`, { method: 'PUT', body: plan }),
+    /** PEER-37: only a plan nobody paid for or held; otherwise PLAN_IN_USE (hide it instead). */
+    deletePlan: (planId) => client.request(`/api/billing/plans/${encodeURIComponent(planId)}`, { method: 'DELETE' }),
     savePaymentSettings: (settings) => client.request('/api/billing/settings', { method: 'PUT', body: settings }),
     addCollege: ({ name, type, emailDomain }) => client.request('/api/billing/colleges', { method: 'POST', body: { name, type, emailDomain } }),
     approveCollegeRequest: (uid) => client.request(`/api/billing/college-requests/${seg(uid)}/approve`, { method: 'POST', body: {} }),
@@ -88,13 +156,29 @@ export function createApi(client) {
       client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/admins`, { method: 'POST', body: { email, reason } }),
     setUserSuspended: (uid, { suspended, reason }) =>
       client.request(`/api/billing/users/${encodeURIComponent(uid)}/suspension`, { method: 'POST', body: { suspended, reason } }),
+    /** Change someone's name (PEER-35). */
+    /** PEER-36: change an institution's name, type or domain; remove one that nothing depends on. */
+    editCollege: (collegeId, { name, type, emailDomain, reason }) =>
+      client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}`, { method: 'PATCH', body: { name, type, emailDomain, ...(reason ? { reason } : {}) } }),
+    removeCollege: (collegeId, { reason }) =>
+      client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason } }),
+    editUser: (uid, { name }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
+    /** Delete an account for good, with the reason for the audit log (PEER-35). */
+    deleteUser: (uid, { reason }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
 
     // ── collegeAdmin: their own college (the server takes the college from the token) ──
     getCollegeOverview: () => client.request('/api/college/overview'),
     getCollegeLecturers: () => client.request('/api/college/lecturers'),
     inviteLecturer: (email) => client.request('/api/college/invites', { method: 'POST', body: { email } }),
+    /** PEER-36: email an open invitation again; the classes and modules; this college's activity. */
+    resendInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}/resend`, { method: 'POST' }),
+    getCollegeClasses: () => client.request('/api/college/classes'),
+    getCollegeActivity: () => client.request('/api/college/activity'),
     withdrawInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
     removeLecturer: (uid) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+    editLecturer: (uid, { name }) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
+    deleteLecturer: (uid, { reason }) =>
+      client.request(`/api/college/lecturers/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
     assignSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'PUT' }),
     removeSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     getCollegeCourses: () => client.request('/api/college/courses'),

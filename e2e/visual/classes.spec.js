@@ -28,6 +28,21 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByLabel('Module title').fill('Programming');
   await lecturer.getByRole('button', { name: 'Add module' }).click();
   await lecturer.getByRole('button', { name: 'Open Programming (1IT)' }).click();
+  // PEER-37: the module and its announcements are edited and deleted in place.
+  await lecturer.getByRole('button', { name: 'Edit module' }).click();
+  await lecturer.getByRole('textbox', { name: 'Description (optional)' }).fill('Programming in pairs.');
+  await lecturer.getByRole('button', { name: 'Save changes' }).click();
+  await expect(lecturer.getByText('Programming in pairs.')).toBeVisible();
+  await lecturer.getByRole('textbox', { name: 'New announcement' }).fill('Lab in room 3');
+  await lecturer.getByRole('button', { name: 'Post announcement' }).click();
+  await lecturer.getByRole('button', { name: 'Edit', exact: true }).click();
+  await lecturer.locator('textarea').last().fill('Lab in room 4');
+  await lecturer.getByRole('button', { name: 'Save changes' }).click();
+  await expect(lecturer.getByText(/edited/)).toBeVisible();
+  await shot(lecturer, 'lecturer-module-overview');
+  await lecturer.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lecturer.getByRole('button', { name: 'Delete for sure?' }).click();
+  await expect(lecturer.getByText('Announcement deleted.')).toBeVisible();
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
   await lecturer.getByLabel('Assignment title').fill('Group report');
   await lecturer.getByLabel('Instructions').fill('Write a report together.');
@@ -86,6 +101,10 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
 
   // The lecturer sees the place taken and moves the student, but has no way into the workspace.
   await lecturer.reload();
+  // PEER-37: the lecturer's home starts with their classes, work to review and deadlines.
+  await expect(lecturer.getByRole('heading', { name: 'Your teaching' })).toBeVisible();
+  await expect(lecturer.getByText('Group report').first()).toBeVisible();
+  await shot(lecturer, 'lecturer-home');
   await lecturer.getByRole('button', { name: 'Modules' }).click();
   await lecturer.getByRole('button', { name: 'Open Programming (1IT)' }).click();
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
@@ -96,14 +115,32 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   const group3 = lecturer.getByRole('listitem').filter({ hasText: 'Group 3' }).first();
   await expect(group3.getByText('New Student')).toBeVisible();
   await shot(lecturer, 'lecturer-groups');
+  // An empty group can be removed; an assignment a student started cannot be deleted.
+  await lecturer.getByRole('button', { name: 'Remove group Group 12' }).click();
+  await lecturer.getByRole('button', { name: 'Remove for sure?' }).click();
+  await expect(lecturer.getByText('Group 12 was removed.')).toBeVisible();
+  await lecturer.getByRole('tab', { name: 'Assignments' }).click();
+  await expect(lecturer.getByText('1 of 22 places taken')).toBeVisible();
+  await expect(lecturer.getByRole('button', { name: 'Delete assignment' })).toHaveCount(0);
+  await lecturer.getByRole('tab', { name: 'Groups' }).click();
   await expect(lecturer.getByRole('button', { name: 'Open workspace' })).toHaveCount(0);
 
   // ── The student writes in Group 3 and hands it in; the server takes it from there ──
   await student.reload();
+  // PEER-38: the bell says who moved them, and when.
+  await student.getByRole('button', { name: 'Notifications, 1 unread' }).click();
+  const studentBell = student.getByRole('dialog', { name: 'Notifications' });
+  await expect(studentBell.getByText(/Lecturer One\s*put you in "Group 3"/)).toBeVisible();
+  await expect(studentBell.getByText(/Group · Just now|Group · \d+ min ago/)).toBeVisible();
+  await shot(student, 'notifications');
+  await student.keyboard.press('Escape');
+  await expect(studentBell).toHaveCount(0);
   await student.getByText('Group 3').first().click();
   await student.getByRole('button', { name: '+ New file' }).click();
   await student.locator('input[placeholder]').last().fill('Group essay');
   await student.keyboard.press('Enter');
+  // With live editing a new document takes typing once it has loaded.
+  await expect(student.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
   await student.locator('.ProseMirror').first().click();
   await student.keyboard.type('Hydropower gives Bhutan most of its electricity and much of its income.');
   await student.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -114,10 +151,20 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await expect(student.getByText('Submission Analysis Report')).toBeVisible({ timeout: 30_000 });
   await student.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(student.getByRole('button', { name: 'Submitted', exact: true })).toBeDisabled();
+  // The open document covers the whole app (docs/editor.md); close it to use the menu.
+  await student.getByRole('button', { name: '← Close' }).click();
   await shot(student, 'submitted');
 
-  await lecturer.getByRole('button', { name: /Submitted Work/ }).click();
-  await lecturer.getByText('Group essay').first().click();
+  // PEER-38: the hand-in reaches the lecturer's bell; pressing it opens Submitted Work.
+  await lecturer.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
+  const lecturerBell = lecturer.getByRole('dialog', { name: 'Notifications' });
+  await lecturerBell.getByRole('tab', { name: /Unread/ }).click();
+  await expect(lecturerBell.getByText(/New Student\s*handed in "Group essay" for review\./)).toBeVisible({ timeout: 15_000 });
+  await shot(lecturer, 'notifications');
+  await lecturerBell.getByText(/handed in "Group essay"/).click();
+  await expect(lecturerBell).toHaveCount(0);
+  // The workspace is open now too, and its hidden file list also says "Group essay".
+  await lecturer.getByText('Group essay').filter({ visible: true }).first().click();
   await lecturer.getByRole('button', { name: 'AI Report' }).first().click();
   await expect(lecturer.getByText('AI Evaluation Unavailable').or(lecturer.getByText(/AI evaluation unavailable/i)).first()).toBeVisible();
   await shot(lecturer, 'report');
@@ -173,6 +220,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await student.getByRole('button', { name: '+ New file' }).click();
   await student.locator('input[placeholder]').last().fill('My essay');
   await student.keyboard.press('Enter');
+  // With live editing a new document takes typing once it has loaded.
+  await expect(student.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
   await student.locator('.ProseMirror').first().click();
   await student.keyboard.type('Rivers in Bhutan feed farms, towns and the hydropower plants.');
   await student.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -208,8 +257,16 @@ for (const [who, email] of [['student', 'student@visual.test'], ['admin', 'sadmi
     await page.getByPlaceholder('your@email.com').fill(email);
     await page.getByPlaceholder('Enter password').fill(PASSWORD);
     await page.locator('button[type="submit"]').click();
-    if (who === 'student') await page.getByRole('button', { name: /SO Student/ }).click(); // the avatar opens the profile
-    await page.getByRole('button', { name: 'Change password' }).first().click();
+    if (who === 'student') {
+      // The avatar opens Profile settings, where Change password folds out (PEER-35).
+      await page.getByRole('button', { name: /^Profile settings for / }).first().click();
+      await page.getByRole('button', { name: 'Change password' }).first().click();
+    } else {
+      // Admins open Profile settings from the menu under their name (PEER-36), which shows the
+      // password form straight away (PEER-35).
+      await page.getByRole('button', { name: /^Account menu for / }).click();
+      await page.getByRole('menuitem', { name: 'Profile settings' }).click();
+    }
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password', { exact: true }).fill('wrong-one');
     await form.getByLabel('New password', { exact: true }).fill('Another-one-22');

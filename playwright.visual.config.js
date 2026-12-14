@@ -4,7 +4,9 @@
 // Docker stack on 3000/5000 is left alone.
 import { defineConfig, devices } from '@playwright/test';
 
-const BLOCKNOTE = process.env.VISUAL_BLOCKNOTE === 'true';
+// live.spec.js: VISUAL_LIVE=true turns on live editing (needs `cd collab && npm ci`). It runs
+// inside the API at /collab, as on Render (backend/src/collab/attach.js).
+const LIVE = process.env.VISUAL_LIVE === 'true';
 
 // VISUAL_AI=false shows the app while AI checking is switched off.
 const AI = String(process.env.VISUAL_AI !== 'false');
@@ -18,10 +20,11 @@ const emulatorEnv = {
   VITE_FIREBASE_MESSAGING_SENDER_ID: '0',
   VITE_FIREBASE_APP_ID: 'demo-app',
   VITE_API_URL: 'http://127.0.0.1:5055',
-  // blocknote.spec.js: VISUAL_BLOCKNOTE=true turns on live editing (needs `cd collab && npm ci`).
-  VITE_COLLAB_URL: BLOCKNOTE ? 'ws://127.0.0.1:1255' : '',
-  VITE_FLAG_YJS_ENABLED: String(BLOCKNOTE),
-  VITE_FLAG_BLOCKNOTE_ENABLED: String(BLOCKNOTE),
+  // Empty: the website uses ws://127.0.0.1:5055/collab, the API's own.
+  VITE_COLLAB_URL: '',
+  VITE_FLAG_YJS_ENABLED: String(LIVE),
+  VITE_FLAG_DOC_TABS_ENABLED: String(LIVE),
+  VITE_FLAG_DOCX_EXPORT_ENABLED: 'true',
   VITE_FLAG_AI_CHECKS_AVAILABLE: AI,
   BROWSER: 'none',
 };
@@ -56,12 +59,11 @@ export default defineConfig({
         VWT_API_KEY: '',
         SMTP_USER: '',
         SMTP_PASS: '',
+        COLLAB_ENABLED: String(LIVE),
+        COLLAB_DEBOUNCE_MS: '300',
       },
       reuseExistingServer: false,
       timeout: 60_000,
     },
-    ...(BLOCKNOTE
-      ? [{ command: 'node collab/src/index.js', url: 'http://127.0.0.1:1255/health', env: { COLLAB_PORT: '1255', COLLAB_DEBOUNCE_MS: '300' }, reuseExistingServer: false, timeout: 60_000 }]
-      : []),
   ],
 });

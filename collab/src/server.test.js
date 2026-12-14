@@ -2,6 +2,7 @@
 // fakes (verifyToken / loadGroup / loadFile) and storage is in memory.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import http from 'node:http';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
@@ -22,15 +23,17 @@ const DOC = documentName('g1', 'f1');
 let world;
 const open = [];
 
-function makeWorld({ group = {}, file = {}, storage = createMemoryStorage() } = {}) {
+function makeWorld({ group = {}, file = {}, sections = {}, storage = createMemoryStorage() } = {}) {
   return {
     storage,
+    sections, // sectionId -> Firestore data
+    watchers: new Map(), // sectionId -> Set of onData
     group: { memberIds: ['stu-a', 'stu-b'], lecturerIds: ['lec'], submittedToLecturers: [], ...group },
     file: { name: 'Report', submitted: false, ...file },
   };
 }
 
-async function start(w) {
+async function start(w, { attachTo = null } = {}) {
   world = w;
   const server = createCollabServer({
     verifyToken: async (token) => {
@@ -39,6 +42,13 @@ async function start(w) {
     },
     loadGroup: async (id) => (id === 'g1' ? world.group : null),
     loadFile: async (gid, fid) => (gid === 'g1' && fid === 'f1' ? world.file : null),
+    loadSection: async (gid, fid, sid) => (gid === 'g1' && fid === 'f1' ? world.sections[sid] ?? null : null),
+    hasSections: async () => Object.keys(world.sections).length > 0,
+    watchSection: (gid, fid, sid, onData) => {
+      if (!world.watchers.has(sid)) world.watchers.set(sid, new Set());
+      world.watchers.get(sid).add(onData);
+      return () => world.watchers.get(sid).delete(onData);
+    },
     storage: w.storage,
     port: 0,
     address: '127.0.0.1',
@@ -47,16 +57,17 @@ async function start(w) {
     log: { info() {}, error() {} },
     metrics: createCollabMetrics({ registry: new Registry() }),
   });
-  await server.listen();
+  if (attachTo) server.attach(attachTo);
+  else await server.listen();
   open.push(server);
   return server;
 }
 
-function connect(server, token, { name = DOC, onStateless } = {}) {
+function connect(server, token, { name = DOC, onStateless, url = null } = {}) {
   const document = new Y.Doc();
   // An explicit socket: provider.destroy() doesn't close one the provider made itself.
   const websocketProvider = new HocuspocusProviderWebsocket({
-    url: `ws://127.0.0.1:${server.port}`,
+    url: url || `ws://127.0.0.1:${server.port}`,
     WebSocketPolyfill: WebSocket,
   });
   const provider = new HocuspocusProvider({
@@ -283,4 +294,244 @@ test('/metrics reports connections, refusals and open documents', async () => {
   assert.match(body, /collab_active_connections\{app="peerlytics-collab"\} 1/);
   assert.match(body, /collab_open_documents\{app="peerlytics-collab"\} 1/);
   assert.match(body, /collab_auth_refused_total\{reason="NOT_A_MEMBER",app="peerlytics-collab"\} 1/);
+});
+
+// ---- Sections (PEER-32) ----
+
+const SECTION = (id) => documentName('g1', 'f1', id);
+const addParagraph = (doc, text) =>
+  doc.transact(() => {
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText(text)]);
+    doc.getXmlFragment(FIELD).push([p]);
+  });
+const texts = (doc) => doc.getXmlFragment(FIELD).toArray().map((p) => p.get(0).toString());
+const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
+/** Change a section in "Firestore" and tell the server, as onSnapshot does. */
+function setSection(id, data) {
+  world.sections[id] = data;
+  for (const fn of world.watchers.get(id) || []) fn(data);
+}
+
+test('an owned section takes writing only from its owner; the others read it live', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: 'stu-a', editorIds: [] } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+
+  addParagraph(a.document, 'Written by A');
+  await until(() => texts(b.document).length === 1);
+  addParagraph(b.document, 'B tries to write here');
+  await pause();
+  assert.deepEqual(texts(a.document), ['Written by A']);
+});
+
+test('a section nobody owns takes writing from every member', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: null } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(b.document, 'B writes');
+  await until(() => texts(a.document).length === 1);
+});
+
+test('handing a section over takes effect on open connections at once', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: 'stu-a' } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+
+  setSection('s1', { ownerId: 'stu-b' });
+  addParagraph(a.document, 'A after the handover');
+  await pause();
+  assert.deepEqual(texts(b.document), []);
+  addParagraph(b.document, 'B is the owner now');
+  await until(() => texts(a.document).includes('B is the owner now'));
+
+  // Adding A as an editor opens it again. A's refused paragraph is in A's copy, and Yjs
+  // ties every later change of that copy to it, so the editor opens a fresh copy whenever
+  // its write access changes (src/collab/useSectionDocs.js). The server keeps the rest out.
+  setSection('s1', { ownerId: 'stu-b', editorIds: ['stu-a'] });
+  a.close();
+  const again = connect(server, 'tok-a', { name: SECTION('s1') });
+  await again.ready;
+  assert.deepEqual(texts(again.document), ['B is the owner now']);
+  addParagraph(again.document, 'A as an editor');
+  await until(() => texts(b.document).includes('A as an editor'));
+  setSection('s1', null);
+  addParagraph(b.document, 'after delete');
+  await pause();
+  assert.equal(texts(again.document).includes('after delete'), false);
+});
+
+test('the deadline still closes a section, even for its owner after a handover', async () => {
+  const at = (ms) => ({ toMillis: () => ms });
+  const server = await start(makeWorld({ group: { deadlineAt: at(Date.now() + 500) }, sections: { s1: { ownerId: 'stu-b' } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  await pause(800);
+  setSection('s1', { ownerId: 'stu-a' });
+  addParagraph(a.document, 'too late');
+  await pause();
+  assert.deepEqual(texts(b.document), []);
+});
+
+test('a section that does not exist is refused', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: null } } }));
+  await assert.rejects(connect(server, 'tok-a', { name: SECTION('gone') }).ready, /NO_SECTION|permission/i);
+  await assert.rejects(connect(server, 'tok-out', { name: SECTION('s1') }).ready, /NOT_A_MEMBER|permission/i);
+});
+
+test('sections start with the text their tab had in the whole-file document, copied once', async () => {
+  const w = makeWorld({ sections: { default: { ownerId: null }, t2: { ownerId: null }, t3: { ownerId: null } } });
+  const old = new Y.Doc();
+  const put = (fragment, text) => {
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText(text)]);
+    old.getXmlFragment(fragment).push([p]);
+  };
+  put('default', 'Introduction text');
+  put('tab:t2', 'Method text');
+  w.storage.docs.set(documentName('g1', 'f1'), Y.encodeStateAsUpdate(old));
+
+  const server = await start(w);
+  let seeds = 0;
+  const first = connect(server, 'tok-a', { name: SECTION('default'), onStateless: () => (seeds += 1) });
+  const second = connect(server, 'tok-a', { name: SECTION('t2'), onStateless: () => (seeds += 1) });
+  const third = connect(server, 'tok-a', { name: SECTION('t3'), onStateless: () => (seeds += 1) });
+  await Promise.all([first.ready, second.ready, third.ready]);
+  assert.deepEqual(texts(first.document), ['Introduction text']);
+  assert.deepEqual(texts(second.document), ['Method text']);
+  assert.deepEqual(texts(third.document), []);
+  // Stored straight away, and nobody is asked to seed the old HTML on top.
+  assert.ok(w.storage.docs.get(SECTION('t2')));
+  await pause();
+  assert.equal(seeds, 0);
+});
+
+test('without any live text yet, only the first section is seeded from the old HTML', async () => {
+  const server = await start(makeWorld({ sections: { default: { ownerId: null }, t2: { ownerId: null } } }));
+  const seen = { first: 0, other: 0 };
+  const first = connect(server, 'tok-a', { name: SECTION('default'), onStateless: () => (seen.first += 1) });
+  const other = connect(server, 'tok-a', { name: SECTION('t2'), onStateless: () => (seen.other += 1) });
+  await Promise.all([first.ready, other.ready]);
+  await until(() => seen.first === 1);
+  await pause();
+  assert.equal(seen.other, 0);
+});
+
+test('once a file has sections, its whole-file document is read-only', async () => {
+  const server = await start(makeWorld({ sections: { default: { ownerId: null } } }));
+  const a = connect(server, 'tok-a');
+  const b = connect(server, 'tok-b');
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(a.document, 'old document');
+  await pause();
+  assert.deepEqual(texts(b.document), []);
+});
+
+// ---- Inside the API (PEER-33) ----
+
+test('live editing runs inside another HTTP server at /collab, next to its own routes', async () => {
+  const api = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  const base = `127.0.0.1:${api.address().port}`;
+  open.push({ close: () => api.close() });
+  await start(makeWorld(), { attachTo: api });
+
+  // The API's own routes still answer.
+  assert.equal((await fetch(`http://${base}/api/health`)).status, 200);
+
+  const a = connect(null, 'tok-a', { url: `ws://${base}/collab` });
+  const b = connect(null, 'tok-b', { url: `ws://${base}/collab` });
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(a.document, 'Through the API');
+  await until(() => texts(b.document).includes('Through the API'));
+
+  // The same checks: an outsider is refused.
+  await assert.rejects(connect(null, 'tok-out', { url: `ws://${base}/collab` }).ready, /NOT_A_MEMBER|permission/i);
+
+  // Any other WebSocket path is closed straight away.
+  const stray = new WebSocket(`ws://${base}/elsewhere`);
+  await new Promise((resolve) => {
+    stray.on('error', resolve);
+    stray.on('close', resolve);
+  });
+  assert.notEqual(stray.readyState, WebSocket.OPEN);
+});
+
+// ---- Handing in (PEER-34): the API freezes a file while it reads and submits it.
+
+test('a frozen file takes no edits, also from people who join while it is frozen', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: null } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  addParagraph(a.document, 'Before');
+  await until(() => texts(b.document).length === 1);
+
+  const hold = server.freezeFile('g1', 'f1');
+  addParagraph(a.document, 'A during the freeze');
+  const late = connect(server, 'tok-b', { name: SECTION('s1') });
+  await late.ready;
+  addParagraph(late.document, 'Joined during the freeze');
+  await pause();
+  assert.deepEqual(texts(b.document), ['Before']);
+  // What the API reads is the text everyone saw, straight from memory.
+  const read = new Y.Doc();
+  Y.applyUpdate(read, await server.readDocument(SECTION('s1')));
+  assert.deepEqual(texts(read), ['Before']);
+  hold.seal();
+});
+
+test('a refused hand-in gives access back, and edits made meanwhile still arrive', async () => {
+  const server = await start(makeWorld({ sections: { s1: { ownerId: 'stu-a' } } }));
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+
+  const hold = server.freezeFile('g1', 'f1');
+  addParagraph(a.document, 'Typed while frozen');
+  await pause();
+  assert.deepEqual(texts(b.document), []);
+  hold.thaw();
+  // A's refused edit comes through after the thaw, and A's next edit isn't stuck behind it.
+  await until(() => texts(b.document).length === 1);
+  addParagraph(a.document, 'After');
+  await until(() => texts(b.document).length === 2);
+  // B still isn't the owner: the thaw gives back each person's own access, not more.
+  addParagraph(b.document, 'B tries');
+  await pause();
+  assert.deepEqual(texts(a.document), ['Typed while frozen', 'After']);
+});
+
+test('a sealed file stays read-only, even if the section is handed over later', async () => {
+  const w = makeWorld({ sections: { s1: { ownerId: 'stu-a' } } });
+  const server = await start(w);
+  const a = connect(server, 'tok-a', { name: SECTION('s1') });
+  const b = connect(server, 'tok-b', { name: SECTION('s1') });
+  await Promise.all([a.ready, b.ready]);
+  server.freezeFile('g1', 'f1').seal();
+  for (const onData of w.watchers.get('s1')) onData({ ownerId: 'stu-b' });
+  addParagraph(a.document, 'A');
+  addParagraph(b.document, 'B');
+  await pause();
+  assert.deepEqual(texts(a.document), ['A']);
+  assert.deepEqual(texts(b.document), ['B']);
+});
+
+test('readDocument falls back to storage for a document nobody has open', async () => {
+  const storage = createMemoryStorage();
+  const stored = new Y.Doc();
+  addParagraph(stored, 'Stored text');
+  await storage.store(SECTION('s9'), Y.encodeStateAsUpdate(stored));
+  const server = await start(makeWorld({ storage }));
+  const read = new Y.Doc();
+  Y.applyUpdate(read, await server.readDocument(SECTION('s9')));
+  assert.deepEqual(texts(read), ['Stored text']);
+  assert.equal(await server.readDocument(SECTION('nothing')), null);
 });

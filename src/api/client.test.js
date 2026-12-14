@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, createApiClient, parseRetryAfter } from './client.js';
-import { createApi } from './endpoints.js';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { BILLING_API_METHODS, COLLEGE_API_METHODS, createApi } from './endpoints.js';
 
 // A stub fetch that records calls and answers with the given status, body and headers.
 function stubFetch({ status = 200, body = {}, headers = {} } = {}) {
@@ -179,6 +181,7 @@ test('the billing and college calls use the right paths, methods and bodies', as
   await api.revokeSubscription('cst', 'Refund');
   await api.createPlan({ name: 'X' });
   await api.updatePlan('p1', { name: 'X' });
+  await api.deletePlan('p1');
   await api.savePaymentSettings({ bank: 'BoB' });
   await api.addCollege({ name: 'CST', emailDomain: 'cst.edu.bt' });
   await api.appointCollegeAdmin('cst', { email: 'a@cst.edu.bt', reason: 'Head' });
@@ -200,6 +203,7 @@ test('the billing and college calls use the right paths, methods and bodies', as
     ['POST', '/api/billing/subscriptions/cst/revoke'],
     ['POST', '/api/billing/plans'],
     ['PUT', '/api/billing/plans/p1'],
+    ['DELETE', '/api/billing/plans/p1'],
     ['PUT', '/api/billing/settings'],
     ['POST', '/api/billing/colleges'],
     ['POST', '/api/billing/colleges/cst/admins'],
@@ -217,4 +221,119 @@ test('the billing and college calls use the right paths, methods and bodies', as
   assert.deepEqual(JSON.parse(calls[2].init.body), { reason: 'Not in statement' });
   assert.deepEqual(JSON.parse(calls[4].init.body), {});
   for (const call of calls) assert.equal(call.init.headers.Authorization, 'Bearer tok');
+});
+
+test('account edit and delete calls use the right paths, methods and bodies (PEER-35)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.editUser('u/1', { name: 'Dorji' });
+  await api.deleteUser('u1', { reason: 'Left the college' });
+  await api.editLecturer('le1', { name: 'Pema' });
+  await api.deleteLecturer('le 1', { reason: 'Duplicate account' });
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['PATCH', '/api/billing/users/u%2F1'],
+    ['POST', '/api/billing/users/u1/delete'],
+    ['PATCH', '/api/college/lecturers/le1'],
+    ['POST', '/api/college/lecturers/le%201/delete'],
+  ]);
+  assert.deepEqual(calls.map((c) => JSON.parse(c.init.body)), [
+    { name: 'Dorji' },
+    { reason: 'Left the college' },
+    { name: 'Pema' },
+    { reason: 'Duplicate account' },
+  ]);
+  assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});
+
+test('institution edit and remove calls (PEER-36)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: {} });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.editCollege('c/1', { name: 'CST', type: 'college', emailDomain: '' });
+  await api.editCollege('c1', { name: 'CST', type: 'school', emailDomain: 'cst.edu.bt', reason: 'Renamed' });
+  await api.removeCollege('c1', { reason: 'Closed' });
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url, JSON.parse(c.init.body)]), [
+    ['PATCH', '/api/billing/colleges/c%2F1', { name: 'CST', type: 'college', emailDomain: '' }],
+    ['PATCH', '/api/billing/colleges/c1', { name: 'CST', type: 'school', emailDomain: 'cst.edu.bt', reason: 'Renamed' }],
+    ['POST', '/api/billing/colleges/c1/remove', { reason: 'Closed' }],
+  ]);
+});
+
+test('college admin views and re-sent invitations (PEER-36)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: {} });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.resendInvite('a b@cst.edu.bt');
+  await api.getCollegeClasses();
+  await api.getCollegeActivity();
+  assert.deepEqual(calls.map((c) => [c.init.method ?? 'GET', c.url]), [
+    ['POST', '/api/college/invites/a%20b%40cst.edu.bt/resend'],
+    ['GET', '/api/college/classes'],
+    ['GET', '/api/college/activity'],
+  ]);
+  assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});
+
+test('section calls go to the document\'s sections with the token (PEER-32)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.initSections('g 1', 'f1');
+  await api.createSection('g1', 'f1', { title: 'Method' });
+  await api.updateSection('g1', 'f1', 's1', { ownerId: null });
+  await api.deleteSection('g1', 'f1', 's1');
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['POST', '/api/groups/g%201/files/f1/sections/init'],
+    ['POST', '/api/groups/g1/files/f1/sections'],
+    ['PATCH', '/api/groups/g1/files/f1/sections/s1'],
+    ['DELETE', '/api/groups/g1/files/f1/sections/s1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[1].init.body), { title: 'Method', parentId: null });
+  assert.deepEqual(JSON.parse(calls[2].init.body), { ownerId: null });
+  assert.ok(calls.every((c) => c.init.headers.Authorization === 'Bearer tok'));
+});
+
+// Every file under a folder, for the check below.
+const filesIn = (dir) => readdirSync(dir).flatMap((name) => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? filesIn(path) : [path];
+});
+
+test('every billingApi and collegeApi call in the admin screens exists (PEER-36)', () => {
+  const api = createApi(createApiClient({ fetchImpl: async () => ({}), getUser: () => null }));
+  for (const name of [...BILLING_API_METHODS, ...COLLEGE_API_METHODS]) assert.equal(typeof api[name], 'function', name);
+  const lists = { billingApi: new Set(BILLING_API_METHODS), collegeApi: new Set(COLLEGE_API_METHODS) };
+  const used = [];
+  for (const file of filesIn(join(import.meta.dirname, '..', 'admin')).filter((f) => /\.jsx?$/.test(f))) {
+    for (const [, list, method] of readFileSync(file, 'utf8').matchAll(/\b(billingApi|collegeApi)\.(\w+)/g)) {
+      used.push(method);
+      assert.ok(lists[list].has(method), `${file} calls ${list}.${method}, which is not in the list`);
+    }
+  }
+  // The check really read the screens.
+  for (const m of ['editUser', 'deleteUser', 'editLecturer', 'deleteLecturer', 'getCollegeClasses']) assert.ok(used.includes(m), m);
+});
+
+test('PEER-37: module, announcement, assignment and group edit and delete calls', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.updateCourse('c1', { title: 'Networks' });
+  await api.deleteCourse('c1');
+  await api.editAnnouncement('c1', 'a/1', { body: 'Room 4' });
+  await api.deleteAnnouncement('c1', 'a1');
+  await api.deleteAssignment('as1');
+  await api.deleteGroup('as1', 'group-1');
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [
+    ['PATCH', '/api/courses/c1'],
+    ['DELETE', '/api/courses/c1'],
+    ['PATCH', '/api/courses/c1/announcements/a%2F1'],
+    ['DELETE', '/api/courses/c1/announcements/a1'],
+    ['DELETE', '/api/assignments/as1'],
+    ['DELETE', '/api/assignments/as1/groups/group-1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'Room 4' });
+});
+
+test('PEER-38: the invite notice goes to the server with only the person', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.sendInviteNotice('group/1', 'u1');
+  assert.deepEqual([calls[0].init.method, calls[0].url, JSON.parse(calls[0].init.body)], ['POST', '/api/groups/group%2F1/invite-notice', { uid: 'u1' }]);
 });

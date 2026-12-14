@@ -2,6 +2,7 @@
 // repo root: npm run test:deadlines
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
+import * as Y from 'yjs';
 import { getDeadlineDb } from './firestore.js';
 import { runDeadlineSweep } from './job.js';
 
@@ -87,4 +88,23 @@ test('a failed run is recorded with a dotted-path update and retried', async () 
   const done = (await g.get()).data();
   assert.equal(done.locked, true);
   assert.equal(done.autoSubmit.attempts, 2);
+});
+
+test('at the deadline the live document is handed in, as when a student submits (PEER-34)', async () => {
+  const LIVE = 'The live text the group wrote up to the deadline, about hydropower in Bhutan.';
+  const g = db.collection('groups').doc('itest-live');
+  await g.set({ name: 'Live', deadlineAt: new Date(DEADLINE), locked: false, memberIds: ['s1'], lecturerIds: ['l1'], submittedToLecturers: [], collegeId: 'cst' });
+  await g.collection('files').doc('f3').set({ name: 'Report', type: 'document', submitted: false });
+  await db.collection('documents').doc('f3').set({ fileId: 'f3', groupId: 'itest-live', text: TEXT, html: `<p>${TEXT}</p>` });
+  const doc = new Y.Doc();
+  const p = new Y.XmlElement('paragraph');
+  p.insert(0, [new Y.XmlText(LIVE)]);
+  doc.getXmlFragment('default').insert(0, [p]);
+  await db.doc('collabDocs/group:itest-live:file:f3').set({ state: Buffer.from(Y.encodeStateAsUpdate(doc)), updatedAt: new Date() });
+
+  const calls = [];
+  const analyze = async (input) => (calls.push(input), { report: { id: 'r', scores: {}, feedback: {} } });
+  await runDeadlineSweep({ db, analyze, nowMs: DEADLINE });
+  assert.equal(calls.find((c) => c.groupId === 'itest-live').text, LIVE);
+  assert.equal((await db.doc('reports/auto_itest-live_f3').get()).data().documentContent.html, `<p>${LIVE}</p>`);
 });

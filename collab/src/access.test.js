@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decideAccess, documentName, parseDocumentName } from './access.js';
+import { canWriteSection, decideAccess, documentName, parseDocumentName } from './access.js';
 
 const group = { memberIds: ['stu'], lecturerIds: ['lec'], submittedToLecturers: [] };
 const file = { name: 'Report', submitted: false };
 
 test('document names round-trip and reject anything else', () => {
   assert.equal(documentName('g1', 'file-1'), 'group:g1:file:file-1');
-  assert.deepEqual(parseDocumentName('group:g1:file:file-1'), { groupId: 'g1', fileId: 'file-1' });
-  for (const bad of ['', 'g1/file-1', 'group:g1', 'group:../x:file:y', 'group:g1:file:f1:extra', null]) {
+  assert.deepEqual(parseDocumentName('group:g1:file:file-1'), { groupId: 'g1', fileId: 'file-1', sectionId: null });
+  assert.equal(documentName('g1', 'f1', 's_2'), 'group:g1:file:f1:section:s_2');
+  assert.deepEqual(parseDocumentName('group:g1:file:f1:section:s_2'), { groupId: 'g1', fileId: 'f1', sectionId: 's_2' });
+  for (const bad of ['', 'g1/file-1', 'group:g1', 'group:../x:file:y', 'group:g1:file:f1:extra', 'group:g1:file:f1:section:', 'group:g1:file:f1:section:a/b', null]) {
     assert.equal(parseDocumentName(bad), null, String(bad));
   }
 });
@@ -45,4 +47,16 @@ test('outsiders, missing workspaces and missing files are refused', () => {
   assert.equal(decideAccess({ uid: 'stu', role: 'student', group: null, file }).reason, 'NO_WORKSPACE');
   assert.equal(decideAccess({ uid: 'stu', role: 'student', group, file: null }).reason, 'NO_FILE');
   assert.equal(decideAccess({ uid: null, group, file }).reason, 'NO_TOKEN');
+});
+
+test('anyone writes in a section nobody owns; an owned one only its owner and editors', () => {
+  assert.equal(canWriteSection('stu', { ownerId: null }), true);
+  assert.equal(canWriteSection('stu', {}), true);
+  assert.equal(canWriteSection('stu', { ownerId: 'stu' }), true);
+  assert.equal(canWriteSection('stu', { ownerId: 'other' }), false);
+  assert.equal(canWriteSection('stu', { ownerId: 'other', editorIds: ['stu'] }), true);
+  assert.equal(canWriteSection('stu', { ownerId: 'other', editorIds: 'stu' }), false);
+  // A deleted section, or no user, writes nothing.
+  assert.equal(canWriteSection('stu', null), false);
+  assert.equal(canWriteSection(null, { ownerId: null }), false);
 });

@@ -1,8 +1,9 @@
-// Super admin: create and edit plans. Plans are hidden, never deleted; a price change applies to
-// new payments only (each payment keeps a copy of the plan it was for).
+// Super admin: create and edit plans. A plan that was sold is hidden, never deleted; a price change
+// applies to new payments only (each payment keeps a copy of the plan it was for). PEER-37: a hidden
+// plan that nobody holds can be deleted; the server also refuses one that anybody ever paid for.
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
-import { subscribePlans } from '../../firebase/firestoreService';
+import { subscribePlans, subscribeSubscriptions } from '../../firebase/firestoreService';
 import { PLAN_MONTH_DAYS, WORDS_PER_CHECK, formatNu, planLength } from '../../utils/billing.js';
 import { planFormErrors, planPayload } from '../adminLogic';
 import Icon from '../icons';
@@ -12,12 +13,20 @@ const BLANK = { name: '', price: '', days: String(PLAN_MONTH_DAYS), seats: '', s
 
 export default function Plans() {
   const plans = useLive((cb) => subscribePlans(cb), []);
+  const subs = useLive((cb) => subscribeSubscriptions(cb), []);
   const { busy, run } = useAction();
   const [editing, setEditing] = useState(null); // { id?, form }
+  const [deleting, setDeleting] = useState(null); // a plan
   const [errors, setErrors] = useState({});
 
   if (plans.loading) return <Loading />;
   const rows = [...(plans.data || [])].sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.price - b.price);
+  const held = new Set((subs.data || []).map((s) => s.planId));
+  const canDelete = (p) => p.hidden && !subs.loading && !held.has(p.id);
+  const remove = async () => {
+    const r = await run(() => billingApi.deletePlan(deleting.id), `${deleting.name} was deleted.`);
+    if (r.ok || r.error?.code === 'PLAN_IN_USE') setDeleting(null);
+  };
 
   const open = (plan = null) => {
     setErrors({});
@@ -81,6 +90,7 @@ export default function Plans() {
                   <div className="row">
                     <Button size="sm" variant="secondary" onClick={() => open(p)}>Edit</Button>
                     <Button size="sm" variant="secondary" onClick={() => toggleHidden(p)} disabled={busy}>{p.hidden ? 'Show' : 'Hide'}</Button>
+                    {canDelete(p) && <Button size="sm" variant="danger" onClick={() => setDeleting(p)} disabled={busy}>Delete</Button>}
                   </div>
                 </div>
               </Card>
@@ -88,6 +98,21 @@ export default function Plans() {
           </div>
         )}
       </div>
+
+      {deleting && (
+        <Modal
+          title={`Delete ${deleting.name}?`}
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="danger" onClick={remove} disabled={busy}>Delete plan</Button>
+            </>
+          }
+        >
+          <p>This can't be undone. Only a plan that nobody has paid for or held can be deleted; a plan that was sold stays hidden instead, so its payments still show what was bought.</p>
+        </Modal>
+      )}
 
       {editing && (
         <Modal

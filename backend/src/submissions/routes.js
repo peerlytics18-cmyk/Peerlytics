@@ -1,7 +1,8 @@
 // POST /api/groups/:id/submission: a student hands in their group's work.
 // POST /api/groups/:id/ai-check: a student uses one document's paid check. It never hands in.
 // POST /api/groups/:id/recheck: the lecturer has it checked once more.
-// The text is never taken from the request: the server reads what is saved in the workspace.
+// The text is never taken from the request: the server reads the live documents, or what is
+// saved in the workspace for files that never used live editing (write.js).
 import express from 'express';
 import { z } from 'zod';
 import { sendError, zodDetails } from '../auth/errors.js';
@@ -15,7 +16,7 @@ export const submissionBody = z
   .object({
     type: z.enum(['file', 'folder']),
     id,
-    // Checked by reportTabs() and dropped when wrong, so a bad tab list never stops a submission.
+    // Sent by pages loaded before PEER-34; ignored, the sections are read on the server.
     tabs: z.unknown().optional(),
   })
   .strict();

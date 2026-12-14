@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { MAX_GROUPS, toMillis } from '../../../src/utils/billing.js';
+import { collegeIdsOf } from '../billing/auditColleges.js';
 import { lecturerCovered } from '../billing/coverage.js';
 import { studentPlaces } from '../billing/usage.js';
 import { newCode } from './schemas.js';
@@ -29,6 +30,8 @@ const CODE = /^[A-HJKMNP-Z2-9]{8}$/;
 // One 1IT per college; without a college, one per lecturer.
 const classNameKey = (collegeId, ownerId, name) => `${collegeId ? `c:${collegeId}` : `u:${ownerId}`}|${name}`;
 const displayName = ({ name, email }) => String(name || email?.split('@')[0] || 'User').trim().slice(0, 100) || 'User';
+// A Firestore transaction takes 500 writes; leave room for the change itself and the audit entry.
+export const MAX_COPY_WRITES = 450;
 
 const assignmentView = (id, a, teaches) => ({
   id,
@@ -114,6 +117,22 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
   }
 
   const isLocked = (group) => group.locked === true || toMillis(group.deadlineAt) <= now();
+
+  /** PEER-37: deletions are kept in the audit log, tagged with the college so its admin sees them. */
+  const audit = (tx, user, action, { target, details = {} }) =>
+    tx.set(col('auditLog').doc(), {
+      collegeIds: collegeIdsOf(user.collegeId, details.collegeId),
+      at: FieldValue.serverTimestamp(),
+      actorUid: user.uid,
+      actorName: displayName(user),
+      action,
+      target,
+      reason: '',
+      details,
+    });
+
+  /** Copies of a name kept on other documents are changed in the same transaction, within its write limit. */
+  const tooMany = (n) => n > MAX_COPY_WRITES && fail(409, 'TOO_MANY_TO_UPDATE');
 
   const direct = { get: (ref) => ref.get() };
 
@@ -370,7 +389,13 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         .filter((g) => teaches || !g.individual || g.memberIds.includes(uid));
       return {
         ...view,
-        announcements: announcements.docs.map((d) => ({ id: d.id, body: d.get('body'), authorName: d.get('authorName'), createdAt: iso(d.get('createdAt')) })),
+        announcements: announcements.docs.map((d) => ({
+          id: d.id,
+          body: d.get('body'),
+          authorName: d.get('authorName'),
+          createdAt: iso(d.get('createdAt')),
+          editedAt: d.get('editedAt') ? iso(d.get('editedAt')) : null,
+        })),
         assignments: assignments.docs.map((d) => assignmentView(d.id, d.data(), teaches)),
         members: [
           ...course.lecturerIds.map((id) => ({ uid: id, name: course.lecturerName, role: 'lecturer' })),
@@ -389,6 +414,59 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       const ref = courseRef(courseId).collection('announcements').doc(randomUUID());
       await ref.set({ body, authorId: user.uid, authorName, createdAt });
       return { id: ref.id, body, authorName, createdAt: iso(createdAt) };
+    },
+
+    /**
+     * PEER-37: any lecturer of the module changes its code, title or description. The code is
+     * also kept on its assignments and groups, so they change in the same transaction.
+     */
+    async updateCourse(user, courseId, change) {
+      const next = { ...change, ...(change.code !== undefined ? { code: change.code.toUpperCase() } : {}) };
+      const course = await db.runTransaction(async (tx) => {
+        const c = await teachingCourse(tx, courseId, user.uid);
+        if (next.code !== undefined && next.code !== c.code) {
+          const [assignments, groups] = await Promise.all([
+            tx.get(col('assignments').where('courseId', '==', courseId)),
+            tx.get(col('groups').where('courseId', '==', courseId)),
+          ]);
+          tooMany(assignments.size + groups.size);
+          [...assignments.docs, ...groups.docs].forEach((d) => tx.update(d.ref, { courseCode: next.code }));
+        }
+        tx.update(courseRef(courseId), { ...next, updatedAt: FieldValue.serverTimestamp() });
+        return { ...c, ...next };
+      });
+      return courseView(courseId, course);
+    },
+
+    /** Only the lecturer who made it, and only while it has no assignments (their work stays). */
+    async deleteCourse(user, courseId) {
+      await db.runTransaction(async (tx) => {
+        const c = await teachingCourse(tx, courseId, user.uid);
+        if (c.ownerId !== user.uid) fail(403, 'FORBIDDEN');
+        const assignments = await tx.get(col('assignments').where('courseId', '==', courseId).limit(1));
+        if (!assignments.empty) fail(409, 'COURSE_NOT_EMPTY');
+        tx.delete(courseRef(courseId));
+        audit(tx, user, 'Module deleted', { target: `${c.className} · ${c.code} ${c.title}`, details: { courseId, classId: c.classId } });
+      });
+      // Its announcements; deleting a document leaves its subcollections behind.
+      await db.recursiveDelete(courseRef(courseId).collection('announcements'));
+    },
+
+    async editAnnouncement(user, courseId, announcementId, { body }) {
+      await teachingCourse(direct, courseId, user.uid);
+      const ref = courseRef(courseId).collection('announcements').doc(announcementId);
+      const snap = await ref.get();
+      if (!snap.exists) fail(404, 'ANNOUNCEMENT_NOT_FOUND');
+      const editedAt = Timestamp.fromMillis(now());
+      await ref.update({ body, editedAt, editedBy: user.uid });
+      return { id: ref.id, body, authorName: snap.get('authorName'), createdAt: iso(snap.get('createdAt')), editedAt: iso(editedAt) };
+    },
+
+    async deleteAnnouncement(user, courseId, announcementId) {
+      await teachingCourse(direct, courseId, user.uid);
+      const ref = courseRef(courseId).collection('announcements').doc(announcementId);
+      if (!(await ref.get()).exists) fail(404, 'ANNOUNCEMENT_NOT_FOUND');
+      await ref.delete();
     },
 
     /**
@@ -430,11 +508,22 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       return assignmentView(id, a, true);
     },
 
-    /** Close or open joining, or replace a code that got out. */
-    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace }) {
+    /**
+     * Close or open joining, replace a code that got out, or (PEER-37) fix the title or brief.
+     * The title is also kept on every workspace of the assignment. Deadlines change through
+     * extensions (jobs/deadlines/extensions.js), one group at a time.
+     */
+    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace, title, brief }) {
       return db.runTransaction(async (tx) => {
         const { a } = await teachingAssignment(tx, assignmentId, uid);
         const change = {};
+        if (title !== undefined && title !== a.title) {
+          const groups = await tx.get(col('groups').where('assignmentId', '==', assignmentId));
+          tooMany(groups.size);
+          groups.docs.forEach((d) => tx.update(d.ref, { assignmentTitle: title }));
+          change.title = title;
+        }
+        if (brief !== undefined) change.brief = brief;
         if (joinOpen !== undefined) change.joinOpen = joinOpen;
         if (replace) {
           change.joinCode = newCode();
@@ -454,11 +543,61 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         if (a.individual) fail(409, 'INDIVIDUAL_ASSIGNMENT');
         if (toMillis(a.deadline) <= now()) fail(409, 'DEADLINE_PASSED');
         if (a.groupCount >= MAX_GROUPS) fail(409, 'TOO_MANY_GROUPS');
-        const number = a.groupCount + 1;
-        tx.update(assignmentRef(assignmentId), { groupCount: number });
+        // The lowest free number, so a removed "Group 2" is made again rather than a second "Group 3".
+        const groups = await tx.get(col('groups').where('assignmentId', '==', assignmentId));
+        const used = new Set(groups.docs.map((d) => d.get('groupNumber')));
+        let number = 1;
+        while (used.has(number)) number += 1;
+        tx.update(assignmentRef(assignmentId), { groupCount: a.groupCount + 1 });
         createGroupWorkspace(tx, db, { id, name: `Group ${number}`, number, course, assignment: { ...a, id: assignmentId, deadline: iso(a.deadline) } });
       });
       return groupView(id, (await col('groups').doc(id).get()).data());
+    },
+
+    /**
+     * PEER-37: an assignment set by mistake. Only while no student has started it, so no
+     * student's writing is ever deleted (a lecturer can move students out of groups first).
+     */
+    async deleteAssignment(user, assignmentId) {
+      const refs = await db.runTransaction(async (tx) => {
+        const { a, course } = await teachingAssignment(tx, assignmentId, user.uid);
+        const [groups, places] = await Promise.all([
+          tx.get(col('groups').where('assignmentId', '==', assignmentId)),
+          tx.get(assignmentRef(assignmentId).collection('members').limit(1)),
+        ]);
+        if (groups.docs.some((d) => (d.get('submittedToLecturers') || []).length > 0)) fail(409, 'WORK_HANDED_IN');
+        if (!places.empty || groups.docs.some((d) => (d.get('memberIds') || []).length > 0)) fail(409, 'STUDENTS_STARTED');
+        tooMany(groups.size);
+        groups.docs.forEach((d) => tx.delete(d.ref));
+        tx.delete(col('joinCodes').doc(a.joinCode));
+        tx.delete(assignmentRef(assignmentId));
+        audit(tx, user, 'Assignment deleted', {
+          target: `${course.code} · ${a.title}`,
+          details: { assignmentId, courseId: a.courseId, collegeId: a.collegeId ?? null, groups: groups.size },
+        });
+        return groups.docs.map((d) => d.ref);
+      });
+      // Anything left under the empty workspaces.
+      await Promise.all(refs.map((ref) => db.recursiveDelete(ref)));
+    },
+
+    /** PEER-37: one empty group of group work, never the last one. */
+    async deleteGroup(user, assignmentId, groupId) {
+      await db.runTransaction(async (tx) => {
+        const { a, course } = await teachingAssignment(tx, assignmentId, user.uid);
+        if (a.individual) fail(409, 'INDIVIDUAL_ASSIGNMENT');
+        const group = await groupFor(tx, assignmentId, groupId);
+        if (group.data.memberIds.length > 0 || group.data.submittedToLecturers.length > 0) fail(409, 'GROUP_NOT_EMPTY');
+        if (a.groupCount <= 1) fail(409, 'LAST_GROUP');
+        tx.update(assignmentRef(assignmentId), { groupCount: a.groupCount - 1 });
+        tx.delete(group.ref);
+        audit(tx, user, 'Group removed', {
+          target: `${course.code} · ${a.title} · ${group.data.name}`,
+          details: { assignmentId, groupId, collegeId: a.collegeId ?? null },
+        });
+      });
+      await db.recursiveDelete(col('groups').doc(groupId));
+      return { id: groupId };
     },
 
     /**

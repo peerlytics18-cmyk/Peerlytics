@@ -45,13 +45,6 @@ test('tabs and offline switch off when Yjs is off', () => {
   assert.equal(on.offline_enabled, true);
 });
 
-test('BlockNote is off by default and needs Yjs', () => {
-  assert.equal(FLAG_DEFAULTS.blocknote_enabled, false);
-  assert.equal(resolveFlags({ blocknote_enabled: 'true' }).blocknote_enabled, false);
-  assert.equal(resolveFlags({ yjs_enabled: 'true', blocknote_enabled: 'true' }).blocknote_enabled, true);
-  assert.deepEqual(envOverrides({ VITE_FLAG_BLOCKNOTE_ENABLED: 'true' }), { blocknote_enabled: 'true' });
-});
-
 test('envOverrides picks up VITE_FLAG_* only', () => {
   assert.deepEqual(envOverrides({ VITE_FLAG_YJS_ENABLED: 'true', VITE_OTHER: 'x', VITE_FLAG_PUSH_ENABLED: '' }), {
     yjs_enabled: 'true',

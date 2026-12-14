@@ -181,3 +181,48 @@ export function AssignmentForm({ t, ui, onSubmit }) {
   );
 }
 
+
+/**
+ * PEER-37: change a few text fields of something that exists (a module, an announcement, an
+ * assignment). `fields` is [{ key, label, min, max, rows?, upper? }]; only changed values are sent.
+ */
+export function EditForm({ t, ui, title, fields, initial, onSubmit, onCancel }) {
+  const id = useId();
+  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, initial[f.key] ?? ''])));
+  const [errors, setErrors] = useState({});
+  const { busy, formError, run } = useSubmit(t);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const next = {};
+    for (const f of fields) if (values[f.key].trim().length < f.min) next[f.key] = t('fieldRequired');
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    const changed = Object.fromEntries(
+      fields.map((f) => [f.key, values[f.key].trim()]).filter(([key, value]) => value !== String(initial[key] ?? '').trim())
+    );
+    if (Object.keys(changed).length === 0) return onCancel();
+    if (await run(() => onSubmit(changed))) onCancel();
+    return undefined;
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-3">
+      {title && <h2 className="m-0 text-base font-bold">{title}</h2>}
+      {fields.map((f) => {
+        const fid = `${id}-${f.key}`;
+        const props = { ...describe(fid, { error: errors[f.key] }), value: values[f.key], maxLength: f.max, onChange: (e) => setValues((v) => ({ ...v, [f.key]: e.target.value })) };
+        return (
+          <Field key={f.key} id={fid} label={f.label} error={errors[f.key]} ui={ui}>
+            {f.rows
+              ? <textarea {...props} className={ui.input} rows={f.rows} />
+              : <input {...props} className={`${ui.input} ${f.upper ? 'uppercase' : ''}`} autoComplete="off" />}
+          </Field>
+        );
+      })}
+      <FormFooter ui={ui} busy={busy} label={t('saveChanges')} busyLabel={t('saving')} formError={formError}>
+        <button type="button" className={ui.ghostBtn} onClick={onCancel} disabled={busy}>{t('cancel')}</button>
+      </FormFooter>
+    </form>
+  );
+}

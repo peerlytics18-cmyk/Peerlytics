@@ -29,15 +29,4 @@ export function getAdmin(env = process.env, baseDir = process.cwd()) {
   return { auth: getAuth(), db: getFirestore() };
 }
 
-/** The loaders createCollabServer needs, backed by Firebase. */
-export function firebaseLoaders({ auth, db }) {
-  const data = (snap) => (snap.exists ? snap.data() : null);
-  return {
-    // `true` also rejects tokens revoked after a role change (docs/auth-contract.md).
-    verifyToken: (token) => auth.verifyIdToken(token, true),
-    loadRole: async (uid) => data(await db.collection('users').doc(uid).get())?.role ?? null,
-    loadGroup: async (groupId) => data(await db.collection('groups').doc(groupId).get()),
-    loadFile: async (groupId, fileId) =>
-      data(await db.collection('groups').doc(groupId).collection('files').doc(fileId).get()),
-  };
-}
+export { firebaseLoaders } from './loaders.js';

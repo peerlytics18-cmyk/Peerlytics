@@ -4,17 +4,19 @@
 //   listClasses()  createClass({ name })  useCode(code)  updateClass(id, { joinEnabled | newCodes })
 //   deleteClass(id)  listClassMembers(id)  removeClassMember(id, uid)
 //   listMyCourses()  createCourse({ classId, code, title, description })  getCourse(id)
-//   postAnnouncement(courseId, { body })
+//   postAnnouncement(courseId, { body })  editAnnouncement(courseId, id, { body })  deleteAnnouncement(courseId, id)
+//   updateCourse(id, { code?, title?, description? })  deleteCourse(id)   (only without assignments)
 //   createAssignment(courseId, { title, brief, deadline, rubric, groupCount, groupSize } | { ..., individual: true })
 //       deadline: ISO string; rubric: { time, edits, writing, tasks } fractions summing to 1
-//   updateAssignment(id, { joinOpen | newCode })  addGroup(assignmentId)
+//   updateAssignment(id, { joinOpen | newCode | title | brief })  addGroup(assignmentId)
+//   deleteAssignment(id)  (only before any student starts)  deleteGroup(assignmentId, groupId)  (only an empty group, never the last)
 //   joinGroup(assignmentId, { groupId?, code? })  (no groupId: start your own workspace in individual work)  moveStudent(assignmentId, uid, groupId | null)
 //
 // Shapes:
 //   Class         { id, name, lecturerNames[], studentCount } + for its lecturers { joinCode, lecturerCode, joinEnabled, isOwner }
 //   Course        { id, code, title, description, classId, className, lecturerName, nextAssignment: { title, deadline } | null }
 //   CourseDetail  Course + { announcements[], assignments[], groups[], members[], grades[] }
-//   Announcement  { id, body, authorName, createdAt }
+//   Announcement  { id, body, authorName, createdAt, editedAt | null }
 //   Assignment    { id, title, brief, deadline, rubric, individual, groupCount, groupSize, joinOpen } + for its lecturers { joinCode }
 //   Group         { id, name, assignmentId, assignmentTitle, status, members: { uid, name }[] }   id = the workspace id; status open | locked | submitted
 //   Member        { uid, name, role }
@@ -32,6 +34,12 @@ export const COURSE_API_METHODS = Object.freeze([
   'createCourse',
   'getCourse',
   'postAnnouncement',
+  'updateCourse',
+  'deleteCourse',
+  'editAnnouncement',
+  'deleteAnnouncement',
+  'deleteAssignment',
+  'deleteGroup',
   'createAssignment',
   'updateAssignment',
   'addGroup',

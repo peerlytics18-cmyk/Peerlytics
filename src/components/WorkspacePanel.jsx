@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   APA_STYLE,
   createVersionEntry,
@@ -22,6 +22,7 @@ import {
   persistOpenFile,
   ensureWorkspaceFolders,
   deleteWorkspaceFile,
+  renameWorkspaceFile,
   saveWorkspaceFolder,
   deleteWorkspaceFolder,
   saveDocumentContent,
@@ -49,11 +50,19 @@ import { gradeSubmission, writingChecked, writingFromReport } from '../utils/beh
 import { logger } from '../utils/logger';
 import { deadlineStage } from '../deadlines/effectiveDeadline';
 import { liveCollab, useCollab } from '../collab/useCollab';
-import { useDocumentTabs } from '../collab/useDocumentTabs';
+import { useSections } from '../collab/useSections';
+import { useSectionDocs } from '../collab/useSectionDocs';
 import { useTrackingQueue } from '../collab/useTrackingQueue';
+import { useLiveEditors } from '../editor/useLiveEditors';
+import { docStatus, wordCount } from '../editor/docStatus';
+import SectionTabBar from '../editor/SectionTabBar';
+import MergePreview from '../editor/MergePreview';
+import DocStatusStrip from '../editor/DocStatusStrip';
+import Logo from './Logo';
+import { canChangeItem, cleanName, MAX_NAME } from '../utils/ownership';
+import '../editor/doc-shell.css';
+import '../editor/doc-dark.css';
 
-// Loaded only when the blocknote_enabled flag is on (BlockNote and Mantine are large).
-const BlockNoteWorkspaceEditor = lazy(() => import('./BlockNoteWorkspaceEditor'));
 
 const PASTE_MSG = 'Large content pasted in short time';
 
@@ -176,6 +185,8 @@ function VersionHistoryPanel({ versions, darkMode, selectedId, onSelect }) {
 
 export default function WorkspacePanel({
   darkMode,
+  onToggleDarkMode,
+  onFileRenamed,
   currentUser,
   groupId,
   groupMembers,
@@ -203,6 +214,8 @@ export default function WorkspacePanel({
   // 'editor' tab in the main dashboard to keep the sidebar/layout visible.
   inlineEditor = false,
   onEditorClose,
+  // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
+  workspaceLabel = '',
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -265,29 +278,104 @@ export default function WorkspacePanel({
     return () => clearInterval(id);
   }, [deadline]);
   const editingLocked = readOnly || locked || deadlinePassed;
+  // Renaming and deleting a file are its owner's (utils/ownership.js, firestore.rules).
+  const canChangeFile = (file) => canChangeItem(currentUser?.uid, file, { canWrite: !editingLocked });
+  const [renaming, setRenaming] = useState(null); // { id, value, original, where: 'head' | 'list' }
+  const renamingBusy = useRef(false);
+  const renameFile = async () => {
+    if (!renaming || renamingBusy.current) return;
+    const name = cleanName(renaming.value);
+    if (!name) {
+      pushToast?.(`A name needs 1 to ${MAX_NAME} characters`);
+      return;
+    }
+    if (name === renaming.original) {
+      setRenaming(null);
+      return;
+    }
+    renamingBusy.current = true;
+    try {
+      if (groupId) await renameWorkspaceFile(groupId, renaming.id, name);
+      setOpenFile((f) => (f?.id === renaming.id ? { ...f, name } : f));
+      onFileRenamed?.(renaming.id, name);
+      setRenaming(null);
+      pushToast?.('Renamed');
+    } catch (err) {
+      pushToast?.(err?.code === 'permission-denied' ? 'Only the person who made this file can rename it' : err.message || 'Rename failed');
+    } finally {
+      renamingBusy.current = false;
+    }
+  };
 
   // Live editing (step 2.2): student members on an open document, when yjs_enabled is on.
   // Anything else, or a collab server that can't be reached, keeps the old Firestore sync.
   const yjsEnabled = useFlag('yjs_enabled');
   // Offline editing (step 3.2): a copy on the device, and tracking events queued while offline.
   const offlineEnabled = useFlag('offline_enabled');
+  const liveWanted = yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted;
+  // Sections (PEER-32, behind doc_tabs_enabled): each section is its own live document, and
+  // the collab server lets only its owner and editors write in it. Without the flag the file
+  // stays one live document.
+  const docTabsFlag = useFlag('doc_tabs_enabled');
+  const sectionsOn = liveWanted && docTabsFlag;
+  const loadSeedHtml = async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '';
   const collabState = useCollab({
-    enabled: yjsEnabled && openFile?.type === 'document' && !editingLocked && !openFile?.submitted,
+    enabled: liveWanted && !sectionsOn,
     offline: offlineEnabled,
     groupId,
     fileId: openFile?.id,
     user: currentUser,
-    loadSeedHtml: async () => (await getDocumentContent(openFile.id))?.html || openFile.contentHtml || '',
+    loadSeedHtml,
   });
-  const collab = liveCollab(collabState);
-  // Document tabs (step 2.3): the data and actions for the tabs panel (N5).
-  const documentTabs = useDocumentTabs(collab, { enabled: useFlag('doc_tabs_enabled') });
-  // BlockNote (docs/blocknote.md): only for a live document this student can edit. Read-only
-  // and submitted views, and every document without live editing, stay on WorkspaceEditor.
-  const blockNoteEnabled = useFlag('blocknote_enabled');
+  const sectionList = useSections({ enabled: sectionsOn, groupId, fileId: openFile?.id, uid: currentUser?.uid });
+  const sectionDocs = useSectionDocs({
+    enabled: sectionsOn,
+    offline: offlineEnabled,
+    groupId,
+    fileId: openFile?.id,
+    user: currentUser,
+    sections: sectionList.sections,
+    loadSeedHtml,
+  });
+  const activeSection = sectionList.active;
+  const sectionCollab = useMemo(() => (sectionsOn ? sectionDocs.docFor(sectionList.activeId) : null), [sectionsOn, sectionDocs, sectionList.activeId]);
+  const liveState = sectionsOn ? sectionCollab || { status: 'off' } : collabState;
+  const collab = liveCollab(liveState);
+  // Sections still loading: show the saved copy without letting anyone type into it.
+  const sectionsFailed = !!sectionList.error || ['refused', 'unavailable'].includes(sectionCollab?.status);
+  const sectionsLoading = sectionsOn && !collab && !sectionsFailed;
+  // Who else is in which section (cursor awareness).
+  const awarenessList = useMemo(
+    () => (sectionsOn ? sectionDocs.awarenessOf : collab?.provider?.awareness ? [{ id: 'default', awareness: collab.provider.awareness }] : []),
+    [sectionsOn, sectionDocs.awarenessOf, collab?.provider?.awareness]
+  );
+  const liveEditors = useLiveEditors(awarenessList);
+  const sectionMembers = useMemo(
+    () =>
+      (groupMembers || [])
+        .filter((m) => (m.uid || m.id) && m.id !== 'self' && String(m.role || '').toLowerCase() !== 'lecturer')
+        .map((m) => ({ id: m.uid || m.id, name: m.name || 'Member' })),
+    [groupMembers]
+  );
+  // Classic autosave (without live editing): 'saved' | 'pending' | 'saving' | 'error'.
+  const [saveState, setSaveState] = useState('saved');
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const on = () => setBrowserOnline(true);
+    const off = () => setBrowserOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  useEffect(() => setSaveState('saved'), [openFile?.id]);
   const docxExportEnabled = useFlag('docx_export_enabled');
   const [downloadingDocx, setDownloadingDocx] = useState(false);
-  const DocEditor = blockNoteEnabled && collab && !(editingLocked || openFile?.submitted) ? BlockNoteWorkspaceEditor : WorkspaceEditor;
+  // The document screen shows the editor ('write') or the whole merged document ('preview').
+  const [docView, setDocView] = useState('write');
+  const [previewData, setPreviewData] = useState(null);
   // Inline feedback (step 4.6): lecturer comments on a submitted document; the group reads them.
   const [inlineFeedback, setInlineFeedback] = useState([]);
   useEffect(() => {
@@ -513,12 +601,13 @@ export default function WorkspacePanel({
   }, [deadline, openFile, readOnly, canSubmit, submission?.status, pushToast]);
 
   const persistFile = useCallback(
-    async (file, contentOverride) => {
+    async (file, contentOverride, { create = false } = {}) => {
       if (!groupId || !file) return;
       try {
         await persistOpenFile(groupId, currentUser?.uid, file, {
           html: contentOverride?.html ?? file.contentHtml ?? '',
           text: contentOverride?.text ?? file.content ?? '',
+          create,
         });
       } catch (err) {
         logger.error('[persistFile]', err);
@@ -699,11 +788,15 @@ export default function WorkspacePanel({
     }
     if (readOnly || !openFile || !groupId) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    setSaveState('pending');
     autosaveTimerRef.current = setTimeout(() => {
+      setSaveState('saving');
       persistFile(
         { ...openFile, lastEditedBy: userName, lastEditedAt: Date.now() },
         { html, text }
-      ).catch(() => {});
+      )
+        .then(() => setSaveState((s) => (s === 'saving' ? 'saved' : s)))
+        .catch(() => setSaveState('error'));
     }, 1200);
   }, [openFile, userName, readOnly, groupId, persistFile]);
 
@@ -742,10 +835,10 @@ export default function WorkspacePanel({
       const { report } = await submitWork(groupId, {
         type: submitType,
         id: isFolder ? folder.id : openFile.id,
-        tabs: !isFolder && isOpenDocument ? editorRef.current?.getTabs?.() ?? null : null,
       });
       setSubmissionReport(report);
-      setSubmittedHtml(isFolder ? report.documentContent?.html || '' : html);
+      // What the server handed in, which may be newer than this browser's copy.
+      setSubmittedHtml(report.documentContent?.html ?? (isFolder ? '' : html));
       if (!isFolder || (folder.files || []).some((f) => f.id === openFile.id)) setOpenFile((cur) => ({ ...cur, submitted: true }));
       setShowSubmitModal(false);
       setShowReportModal(true);
@@ -797,7 +890,7 @@ export default function WorkspacePanel({
     file.lastEditedBy = userName;
     file.lastEditedAt = Date.now();
     try {
-      await persistFile(file, { html: file.contentHtml || '', text: file.content || '' });
+      await persistFile({ ...file, ownerName: userName }, { html: file.contentHtml || '', text: file.content || '' }, { create: true });
       pushToast?.('File saved to workspace');
       pushActivity?.(userName, `created ${file.name}`);
     } catch {
@@ -811,7 +904,7 @@ export default function WorkspacePanel({
       return;
     }
     const id = `folder-${Date.now()}`;
-    const folder = { id, name: `Folder ${folders.length + 1}`, files: [], order: folders.length };
+    const folder = { id, name: `Folder ${folders.length + 1}`, files: [], order: folders.length, ownerId: currentUser?.uid };
     try {
       if (groupId) await saveWorkspaceFolder(groupId, folder);
       setSelectedFolderId(id);
@@ -973,6 +1066,76 @@ export default function WorkspacePanel({
 
   const versions = openFile ? versionHistory[openFile.id] || [] : [];
   const isDoc = openFile?.type === 'document';
+  // The full-screen document view: one state for the header pill, the tab dots and the strip.
+  const othersHere = !isDoc
+    ? []
+    : collab
+      ? (liveEditors[sectionsOn ? sectionList.activeId : 'default'] || []).map((e) => e.name)
+      : presenceUsers.map((u) => u.displayName).filter(Boolean);
+  const docState = docStatus({
+    collab: collab || (liveState.status === 'refused' ? liveState : null),
+    saveState,
+    others: othersHere,
+    readOnly: readOnly || editingLocked || !!openFile?.submitted,
+    browserOnline,
+  });
+  const lastEdited = openFile
+    ? lastEditedMeta[openFile.id]
+      ? { at: lastEditedMeta[openFile.id].timestamp, by: lastEditedMeta[openFile.id].user }
+      : openFile.lastEditedAt
+        ? { at: Number(openFile.lastEditedAt) || Date.parse(openFile.lastEditedAt) || null, by: openFile.lastEditedBy }
+        : null
+    : null;
+  // The whole document as it is saved and submitted: every section with its title, or the
+  // single body. null while sections are still loading.
+  const mergedDocument = useCallback(() => {
+    if (sectionsOn) return sectionDocs.exportAll();
+    return { html: editorRef.current?.getHTML?.() ?? editorHtml, tabs: [] };
+  }, [sectionsOn, sectionDocs, editorHtml]);
+
+  const downloadWord = async () => {
+    setDownloadingDocx(true);
+    try {
+      const html = mergedDocument()?.html ?? editorHtml;
+      const { downloadDocx } = await import('../utils/docxExport');
+      await downloadDocx({ html, name: openFile?.name });
+    } catch (err) {
+      logger.error?.('Word download failed', err);
+      pushToast?.('Could not make the Word file. Try again.');
+    } finally {
+      setDownloadingDocx(false);
+    }
+  };
+
+  const previewAvailable = isDoc && (sectionsOn || docxExportEnabled);
+  // Back to writing when another file opens, or when the preview is not offered.
+  useEffect(() => {
+    setDocView('write');
+  }, [openFile?.id]);
+  // While the preview is open it follows everyone's changes.
+  useEffect(() => {
+    if (docView !== 'preview' || !previewAvailable) {
+      setPreviewData(null);
+      return undefined;
+    }
+    const read = () => {
+      const merged = mergedDocument();
+      setPreviewData((old) => (old?.html === merged?.html && !!old === !!merged ? old : merged));
+    };
+    read();
+    const timer = setInterval(read, 2000);
+    return () => clearInterval(timer);
+  }, [docView, previewAvailable, mergedDocument]);
+
+  const retrySync = () => {
+    if (collab) collab.provider?.connect?.();
+    else {
+      setSaveState('saving');
+      saveOpenFileNow()
+        .then(() => setSaveState('saved'))
+        .catch(() => setSaveState('error'));
+    }
+  };
   const fileTypeKey =
     openFile?.type === 'spreadsheet'
       ? 'spreadsheet'
@@ -1143,19 +1306,24 @@ export default function WorkspacePanel({
                             border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`,
                             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.15)', minWidth: 120,
                           }}>
-                            <MenuItem label="Rename" onClick={() => { pushToast?.('Rename from Drive view'); setFileMenuId(null); }} darkMode={darkMode} />
+                            {canChangeFile(file) && (
+                              <MenuItem label="Rename" onClick={() => { setRenaming({ id: file.id, value: file.name, original: file.name, where: 'list' }); setFileMenuId(null); }} darkMode={darkMode} />
+                            )}
                             <MenuItem label="Duplicate" onClick={async () => {
-                              const copy = { ...file, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false };
+                              // The copy is the copier's own file.
+                              const copy = { ...file, id: `file-${Date.now()}`, name: `${file.name} (copy)`, submitted: false, ownerId: currentUser?.uid || null, ownerName: userName };
                               try {
                                 await saveWorkspaceFile(groupId, copy);
                                 pushToast?.('File duplicated');
                               } catch { pushToast?.('Duplicate failed'); }
                               setFileMenuId(null);
                             }} darkMode={darkMode} />
-                            <MenuItem label="Delete" danger onClick={() => {
-                              setConfirmDelete({ type: 'file', id: file.id, folderId: selectedFolder?.id, name: file.name });
-                              setFileMenuId(null);
-                            }} darkMode={darkMode} />
+                            {canChangeFile(file) && (
+                              <MenuItem label="Delete" danger onClick={() => {
+                                setConfirmDelete({ type: 'file', id: file.id, folderId: selectedFolder?.id, name: file.name });
+                                setFileMenuId(null);
+                              }} darkMode={darkMode} />
+                            )}
                           </div>
                         )}
                       </div>
@@ -1233,7 +1401,10 @@ export default function WorkspacePanel({
       {/* Editor window — inline when inlineEditor=true, fixed modal otherwise */}
       {openFile && !isMinimized && (
         <div
-          style={inlineEditor ? {
+          className={isDoc ? `pe-shell${darkMode ? ' pe-dark' : ''}` : undefined}
+          role={isDoc ? 'dialog' : undefined}
+          aria-label={isDoc ? openFile.name : undefined}
+          style={isDoc ? undefined : inlineEditor ? {
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
@@ -1255,7 +1426,8 @@ export default function WorkspacePanel({
           }}
         >
           <div
-            style={inlineEditor ? {
+            className={isDoc ? 'pe-shell-inner' : undefined}
+            style={isDoc ? undefined : inlineEditor ? {
               flex: 1,
               display: 'flex',
               flexDirection: 'column',
@@ -1274,7 +1446,80 @@ export default function WorkspacePanel({
               overflow: 'hidden',
             }}
           >
+            {/* Document header: the whole screen belongs to the document, like Google Docs */}
+            {isDoc && (
+              <header className="pe-head">
+                <div className="pe-head-left">
+                  <Logo variant="banner" darkMode={darkMode} height={34} width="auto" className="pe-head-logo" />
+                  <div className="pe-head-titles">
+                    {renaming?.where === 'head' ? (
+                      <form className="pe-head-rename" onSubmit={(e) => { e.preventDefault(); renameFile(); }}>
+                        <input
+                          aria-label="Document name"
+                          autoFocus
+                          maxLength={MAX_NAME}
+                          value={renaming.value}
+                          onChange={(e) => setRenaming((r) => ({ ...r, value: e.target.value }))}
+                          onBlur={renameFile}
+                          onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }}
+                        />
+                      </form>
+                    ) : canChangeFile(openFile) ? (
+                      <h1 className="pe-head-title">
+                        <button type="button" className="pe-head-title-btn" title="Rename"
+                          onClick={() => setRenaming({ id: openFile.id, value: openFile.name, original: openFile.name, where: 'head' })}>
+                          {openFile.name}
+                        </button>
+                      </h1>
+                    ) : (
+                      <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
+                    )}
+                    <span className="pe-head-sub">
+                      {[workspaceLabel, 'Document', readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                </div>
+                <div className="pe-head-right">
+                  <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite">
+                    <span className={`pe-dot pe-dot-${docState.tone}`} aria-hidden="true" />
+                    {docState.label}
+                  </span>
+                  {readOnly && (
+                    <button
+                      type="button"
+                      className={`pe-head-btn${showVersionHistory ? ' is-active' : ''}`}
+                      aria-pressed={showVersionHistory}
+                      onClick={() => {
+                        setShowVersionHistory((v) => !v);
+                        setSelectedVersionId(null);
+                      }}
+                    >
+                      Version history
+                    </button>
+                  )}
+                  {onToggleDarkMode && (
+                    <button
+                      type="button"
+                      className="pe-head-btn pe-theme-btn"
+                      onClick={onToggleDarkMode}
+                      aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                      title={darkMode ? 'Light mode' : 'Dark mode'}
+                    >
+                      {darkMode ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+                      )}
+                    </button>
+                  )}
+                  <button type="button" className="pe-head-btn" onClick={closeEditor}>
+                    ← Close
+                  </button>
+                </div>
+              </header>
+            )}
             {/* App title bar */}
+            {!isDoc && (
             <div
               style={{
                 background: chrome.titleBg,
@@ -1311,10 +1556,12 @@ export default function WorkspacePanel({
                 </button>
               </div>
             </div>
+            )}
 
             {/* Action bar */}
             <div
-              style={{
+              className={isDoc ? 'pe-docbar' : undefined}
+              style={isDoc ? undefined : {
                 background: chrome.barBg,
                 borderBottom: '1px solid #dadce0',
                 padding: '8px 16px',
@@ -1325,35 +1572,33 @@ export default function WorkspacePanel({
               }}
             >
               {readOnly && (
-                <span style={{ fontSize: 12, color: chrome.accent, fontWeight: 600, padding: '4px 10px', background: '#e8f0fe', borderRadius: 4 }}>
+                <span style={{ fontSize: 12, color: darkMode ? '#9cc8f3' : chrome.accent, fontWeight: 600, padding: '4px 10px', background: darkMode ? '#1a2c40' : '#e8f0fe', borderRadius: 4 }}>
                   Lecturer view (read-only)
                 </span>
               )}
-              {isDoc && docxExportEnabled && (
+              {previewAvailable && (
+                <span className="pe-viewswitch" role="group" aria-label="Document view">
+                  <button type="button" aria-pressed={docView === 'write'} onClick={() => setDocView('write')}>
+                    {readOnly ? 'Document' : 'Write'}
+                  </button>
+                  <button type="button" aria-pressed={docView === 'preview'} onClick={() => setDocView('preview')}>
+                    Merge &amp; Preview
+                  </button>
+                </span>
+              )}
+              {isDoc && docxExportEnabled && docView !== 'preview' && (
                 <button
                   type="button"
                   disabled={downloadingDocx}
                   title="Download this document as a Word file (.docx)"
-                  onClick={async () => {
-                    setDownloadingDocx(true);
-                    try {
-                      const html = editorRef.current?.getHTML?.() ?? editorHtml;
-                      const { downloadDocx } = await import('../utils/docxExport');
-                      await downloadDocx({ html, name: openFile?.name });
-                    } catch (err) {
-                      logger.error?.('Word download failed', err);
-                      pushToast?.('Could not make the Word file. Try again.');
-                    } finally {
-                      setDownloadingDocx(false);
-                    }
-                  }}
+                  onClick={downloadWord}
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
-                    border: '1px solid #2b579a',
+                    border: `1px solid ${darkMode ? '#7ea6e0' : '#2b579a'}`,
                     borderRadius: 3,
-                    background: '#fff',
-                    color: '#2b579a',
+                    background: darkMode ? 'transparent' : '#fff',
+                    color: darkMode ? '#a9c6f0' : '#2b579a',
                     fontWeight: 600,
                     cursor: downloadingDocx ? 'wait' : 'pointer',
                   }}
@@ -1368,17 +1613,17 @@ export default function WorkspacePanel({
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
-                    border: '1px solid #ccc',
+                    border: `1px solid ${darkMode ? '#3c4a43' : '#ccc'}`,
                     borderRadius: 3,
-                    background: apaEnabled ? '#2b579a' : '#fff',
-                    color: apaEnabled ? '#fff' : '#333',
+                    background: apaEnabled ? '#2b579a' : darkMode ? 'transparent' : '#fff',
+                    color: apaEnabled ? '#fff' : darkMode ? '#cfd9d4' : '#333',
                     cursor: 'pointer',
                   }}
                 >
                   APA {apaEnabled ? 'ON' : 'OFF'}
                 </button>
               )}
-              {readOnly && (
+              {readOnly && !isDoc && (
               <button
                 type="button"
                 onClick={() => {
@@ -1428,7 +1673,7 @@ export default function WorkspacePanel({
               )}
               {submissionReport && (
                 <button type="button" onClick={() => setShowReportModal(true)}
-                  style={{ padding: '4px 10px', fontSize: 12, border: '1px solid #1D9E75', borderRadius: 3, background: '#e8f5f0', color: '#0F6E56', cursor: 'pointer' }}>
+                  style={{ padding: '4px 10px', fontSize: 12, border: '1px solid #1D9E75', borderRadius: 3, background: darkMode ? '#1f3a2f' : '#e8f5f0', color: darkMode ? '#8fe0bf' : '#0F6E56', cursor: 'pointer' }}>
                   View Report
                 </button>
               )}
@@ -1490,9 +1735,11 @@ export default function WorkspacePanel({
                   )}
                 </div>
               )}
+              {!isDoc && (
               <span style={{ marginLeft: 'auto', fontSize: 11, color: '#888' }}>
                 {editorContent.length} characters
               </span>
+              )}
             </div>
 
             {readOnly && showVersionHistory && (
@@ -1533,19 +1780,70 @@ export default function WorkspacePanel({
                 background: chrome.canvasBg,
               }}
             >
-              {isDoc ? (
-                <Suspense fallback={null}>
-                <DocEditor
-                  key={collab ? `${DocEditor === WorkspaceEditor ? 'live' : 'bn'}-${openFile.id}-${documentTabs.activeField}` : 'classic'}
+              {isDoc && previewAvailable && docView === 'preview' ? (
+                <MergePreview
+                  title={openFile.name}
+                  subtitle={[workspaceLabel, new Date().toLocaleDateString()].filter(Boolean).join(' · ')}
+                  html={previewData?.html ?? null}
+                  tabs={previewData?.tabs || []}
+                  sections={sectionsOn ? sectionList.sections : []}
+                  words={wordCount(editorContent)}
+                  uid={currentUser?.uid}
+                  canExport={docxExportEnabled}
+                  onWord={downloadWord}
+                  wordBusy={downloadingDocx}
+                  onBack={() => setDocView('write')}
+                  onError={(m) => pushToast?.(m)}
+                />
+              ) : isDoc ? (
+                <WorkspaceEditor
+                  // A section opens again when its write access changes (useSectionDocs).
+                  key={
+                    collab
+                      ? `live-${openFile.id}-${sectionsOn ? `${sectionList.activeId}-${activeSection?.canWrite ? 'w' : 'r'}` : 'file'}`
+                      : sectionsLoading
+                        ? 'loading'
+                        : 'classic'
+                  }
                   darkMode={darkMode}
                   collab={collab}
-                  tabField={documentTabs.activeField}
-                  tabsEnabled={documentTabs.enabled}
+                  exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
+                  hideFooter
+                  belowToolbar={
+                    <>
+                      {sectionsOn && sectionList.sections.length > 0 && (
+                        <SectionTabBar
+                          sections={sectionList.sections}
+                          activeId={sectionList.activeId}
+                          activeTone={docState.tone}
+                          editors={liveEditors}
+                          members={sectionMembers}
+                          uid={currentUser?.uid}
+                          canChange={!(editingLocked || openFile.submitted)}
+                          actions={sectionList}
+                          onSelect={sectionList.select}
+                          onError={(m) => pushToast?.(m)}
+                        />
+                      )}
+                      {sectionsOn && sectionList.error && (
+                        <p className="pe-section-note" role="alert">
+                          The sections could not be loaded ({sectionList.error}). You are seeing the last saved copy.
+                        </p>
+                      )}
+                      <DocStatusStrip
+                        status={docState}
+                        others={othersHere}
+                        lastEdited={lastEdited}
+                        words={wordCount(editorContent)}
+                        onRetry={retrySync}
+                      />
+                    </>
+                  }
                   feedback={feedback}
                   ref={editorRef}
                   storageKey={`peerlytics-doc-${openFile.id}`}
                   initialHtml={editorHtml}
-                  readOnly={editingLocked || openFile.submitted}
+                  readOnly={editingLocked || openFile.submitted || sectionsLoading || (sectionsOn && !!collab && activeSection?.canWrite === false)}
                   placeholder={readOnly ? '' : ''}
                   onPageChange={(current, total) => setDocPage({ current, total })}
                   onChange={handleEditorChange}
@@ -1590,7 +1888,6 @@ export default function WorkspacePanel({
                     triggerPaste(null, text, changeType, pastedText);
                   }}
                 />
-                </Suspense>
               ) : openFile.type === 'spreadsheet' ? (
                 <SheetsEditor
                   fileId={openFile.id}
@@ -1794,6 +2091,26 @@ export default function WorkspacePanel({
         </div>
       )}
 
+      {renaming?.where === 'list' && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <form onSubmit={(e) => { e.preventDefault(); renameFile(); }} style={{ ...panel, maxWidth: 360, width: '90%' }}
+            onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }}>
+            <label htmlFor="file-rename" style={{ display: 'block', margin: '0 0 10px', fontWeight: 700, color: darkMode ? '#ededed' : '#222' }}>Rename file</label>
+            <input id="file-rename" autoFocus maxLength={MAX_NAME} value={renaming.value}
+              onChange={(e) => setRenaming((r) => ({ ...r, value: e.target.value }))}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 6, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fff', color: darkMode ? '#ededed' : '#222', marginBottom: 16 }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setRenaming(null)}
+                style={{ padding: '8px 16px', borderRadius: 6, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: 'transparent', cursor: 'pointer', color: darkMode ? '#ededed' : '#333' }}>
+                Cancel
+              </button>
+              <button type="submit" style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#1D9E75', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+                Rename
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {confirmDelete && (
         <div
           style={{

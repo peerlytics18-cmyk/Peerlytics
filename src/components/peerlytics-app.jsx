@@ -3,7 +3,7 @@ import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Cart
 import Toast from './Toast';
 import Logo from './Logo';
 import UserAvatar from './UserAvatar';
-// Heavy panels are code-split: TipTap (WorkspacePanel/Drive), Recharts (AnalyticsPanel),
+// Heavy panels are code-split: the editor (WorkspacePanel/Drive), Recharts (AnalyticsPanel),
 // and the secondary panels load on demand, shrinking the initial bundle.
 import { pageBackground } from './authStyles';
 const WorkspacePanel = lazy(() => import('./WorkspacePanel'));
@@ -15,6 +15,8 @@ const StoragePanel = lazy(() => import('./StoragePanel'));
 const CalendarPanel = lazy(() => import('./CalendarPanel'));
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
+const LecturerHome = lazy(() => import('../courses/LecturerHome'));
+import NotificationBell from '../notifications/NotificationBell';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -31,21 +33,23 @@ import {
   inviteMemberByEmail,
   saveGradeOverride,
   clearGradeOverride,
-  subscribeNotifications,
-  subscribeUserNotifications,
-  markUserNotificationRead,
-  markNotificationRead,
-  deleteNotification,
-  deleteUserNotification,
   subscribeInboxForLecturer,
   subscribeSubmissionsForUser,
   updateSubmissionStatus,
   deleteSubmission,
   updateWorkspace,
   deleteWorkspace,
+  getWorkspaceFile,
+  getGroup,
 } from '../firebase/firestoreService';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { locationFromSearch, searchFor } from '../utils/dashboardLocation';
+import { canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
 import { useAuth } from '../context/AuthContext';
+import { useThemePreference } from '../hooks/useThemePreference';
+import { LANGUAGES } from '../utils/authRole';
+
+const LANGUAGE_KEY = 'peerlytics-language';
 import { courseApi } from '../api';
 import { isCourseApiReady } from '../courses/courseApi';
 import { readPendingJoinCode } from '../courses/joinCode';
@@ -150,21 +154,8 @@ function formatSecondsExact(totalSeconds) {
 const PeerlyticsDashboard = () => {
   const navigate = useNavigate();
   const { user: currentUser, isLecturer, refreshProfile } = useAuth();
-  const [darkMode, setDarkMode] = useState(() => {
-    try {
-      return localStorage.getItem('peerlytics-theme') === 'dark';
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('peerlytics-theme', darkMode ? 'dark' : 'light');
-    } catch {
-      /* ignore */
-    }
-  }, [darkMode]);
+  // Shared with every other screen, the editor and the profile settings (hooks/useThemePreference.js).
+  const { theme, setTheme, darkMode } = useThemePreference();
   const [gradeOverrides, setGradeOverrides] = useState({});
   const [editingGradeId, setEditingGradeId] = useState(null);
   const [overrideInput, setOverrideInput] = useState('');
@@ -173,11 +164,29 @@ const PeerlyticsDashboard = () => {
   const [timeCapInput, setTimeCapInput] = useState('');
   const [savingTimeCap, setSavingTimeCap] = useState(false);
   const [expandedGradeId, setExpandedGradeId] = useState(null);
-  const [notifications, setNotifications] = useState([]);
-  const [userNotifications, setUserNotifications] = useState([]);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const notifRef = React.useRef(null);
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguageState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LANGUAGE_KEY);
+      return LANGUAGES.includes(saved) ? saved : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const setLanguage = useCallback((next) => {
+    if (!LANGUAGES.includes(next)) return;
+    setLanguageState(next);
+    try {
+      localStorage.setItem(LANGUAGE_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  // The theme and language saved in the profile follow the person to every device; they are
+  // applied when the profile loads, and a change made here is saved back (savePreferences).
+  useEffect(() => {
+    if (currentUser?.theme) setTheme(currentUser.theme);
+    if (currentUser?.language) setLanguage(currentUser.language);
+  }, [currentUser?.uid, currentUser?.theme, currentUser?.language, setTheme, setLanguage]);
   // Someone who came with a class code (join link or sign-up) lands on Modules to use it.
   const [activeTab, setActiveTab] = useState(() => (readPendingJoinCode() ? 'courses' : 'projects'));
   const [selectedGroup, setSelectedGroup] = useState(null);
@@ -212,6 +221,18 @@ const PeerlyticsDashboard = () => {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [wsContextMenu, setWsContextMenu] = useState(null); // { x, y, ws }
   const [confirmDeleteWs, setConfirmDeleteWs] = useState(null); // workspace to delete
+  const [renamingWs, setRenamingWs] = useState(null); // { ws, value }
+  const renameWorkspace = async () => {
+    const name = cleanName(renamingWs?.value);
+    if (!name) { pushToast(`A name needs 1 to ${MAX_NAME} characters`); return; }
+    try {
+      await updateWorkspace(renamingWs.ws.id, { name });
+      setRenamingWs(null);
+      pushToast('Workspace renamed');
+    } catch (err) {
+      pushToast(err?.code === 'permission-denied' ? 'Only the workspace owner can rename it' : err.message || 'Rename failed');
+    }
+  };
   const [hoveredWsId, setHoveredWsId] = useState(null);
   useEffect(() => {
     if (!wsContextMenu) return undefined;
@@ -256,42 +277,14 @@ const PeerlyticsDashboard = () => {
     });
     const unsubReports = subscribeReportsByGroup(activeGroupId, setSubmissionReports);
     const unsubGrades = subscribeGradeOverrides(activeGroupId, setGradeOverrides);
-    const unsubNotifications = subscribeNotifications(activeGroupId, currentUser?.uid, setNotifications);
     return () => {
       unsubGroup();
       unsubMembers();
       unsubActivity();
       unsubReports();
       unsubGrades();
-      unsubNotifications();
     };
   }, [activeGroupId, currentUser?.uid]);
-
-  useEffect(() => {
-    if (!currentUser?.uid) return undefined;
-    return subscribeUserNotifications(currentUser.uid, setUserNotifications);
-  }, [currentUser?.uid]);
-
-  const allNotifications = useMemo(() => {
-    const merged = [...userNotifications, ...notifications];
-    const seen = new Set();
-    return merged.filter((n) => {
-      const key = `${n.id}-${n.groupId || 'user'}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [userNotifications, notifications]);
-
-  useEffect(() => {
-    const handler = (e) => {
-      if (notifRef.current && !notifRef.current.contains(e.target)) {
-        setShowNotifications(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   useEffect(() => {
     const onViewReport = (e) => {
@@ -313,6 +306,17 @@ const PeerlyticsDashboard = () => {
     setToasts((prev) => [...prev, { id, message, type: 'success' }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
   }, []);
+
+  /** Apply a theme or language at once and keep it in the profile. */
+  const savePreferences = useCallback((prefs) => {
+    if (prefs.theme) setTheme(prefs.theme);
+    if (prefs.language) setLanguage(prefs.language);
+    if (!currentUser?.uid) return;
+    import('../firebase/firestoreService')
+      .then(({ updateUserPreferences }) => updateUserPreferences(currentUser.uid, prefs))
+      .catch(() => pushToast('Saved on this device only: your profile could not be updated'));
+  }, [currentUser?.uid, setTheme, setLanguage, pushToast]);
+  const toggleThemeSaved = useCallback(() => savePreferences({ theme: darkMode ? 'light' : 'dark' }), [savePreferences, darkMode]);
 
   const handleProfileSave = async ({ name }) => {
     if (!currentUser?.uid) return;
@@ -341,6 +345,76 @@ const PeerlyticsDashboard = () => {
     },
     [activeWorkspaceId, activeGroupId, currentUser?.name]
   );
+
+  // Reloading keeps the open workspace and document (utils/dashboardLocation.js): they are
+  // read back from the address once, then the address follows what is open.
+  const location = useLocation();
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (!currentUser?.uid || restored) return;
+    const { workspaceId, fileId } = locationFromSearch(location.search);
+    if (!workspaceId) {
+      setRestored(true);
+      return;
+    }
+    let cancelled = false;
+    // A workspace that is gone, or not this user's, falls back to the home screen.
+    Promise.all([
+      getGroup(workspaceId).catch(() => null),
+      fileId ? getWorkspaceFile(workspaceId, fileId).catch(() => null) : null,
+    ])
+      .then(([group, file]) => {
+        if (cancelled || !group) return;
+        setActiveWorkspaceId(workspaceId);
+        setSelectedGroup(workspaceId);
+        setActiveTab('drive');
+        if (file) {
+          setOpenFile(file);
+          setActiveTab('editor');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRestored(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.uid, restored, location.search]);
+
+  const placeSearch = searchFor(
+    { workspaceId: activeWorkspaceId, fileId: activeTab === 'editor' ? openFile?.id : null },
+    location.search
+  );
+  useEffect(() => {
+    if (!restored || placeSearch === (location.search || '')) return;
+    navigate({ pathname: location.pathname, search: placeSearch }, { replace: true });
+  }, [restored, placeSearch, location.pathname, location.search, navigate]);
+
+  /** Where a notification leads (PEER-38). Only links that passed cleanLink() get here. */
+  const openNotice = useCallback(async (link) => {
+    if (link.view === 'admin') {
+      pushToast('Sign out and in again to open your admin screens.');
+      return;
+    }
+    const [group, file] = await Promise.all([
+      getGroup(link.groupId).catch(() => null),
+      link.fileId ? getWorkspaceFile(link.groupId, link.fileId).catch(() => null) : null,
+    ]);
+    if (!group) {
+      pushToast('That workspace is no longer available to you.');
+      return;
+    }
+    setActiveWorkspaceId(link.groupId);
+    setSelectedGroup(link.groupId);
+    setGroupMeta(group);
+    if (link.view === 'submitted') {
+      setOpenFile(null);
+      setActiveTab('storage');
+      return;
+    }
+    setOpenFile(file || null);
+    setActiveTab(file ? 'editor' : 'drive');
+  }, [pushToast]);
 
   const openWorkspace = useCallback((ws) => {
     if (!ws?.id) return;
@@ -844,7 +918,7 @@ const PeerlyticsDashboard = () => {
         <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
 
         <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <button onClick={() => setLanguage(language === 'en' ? 'dz' : 'en')} style={{
+          <button onClick={() => savePreferences({ language: language === 'en' ? 'dz' : 'en' })} style={{
             background: darkMode ? '#1c1c1c' : '#e8ecf1',
             border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
             color: darkMode ? '#ededed' : '#0d0d0d',
@@ -857,7 +931,7 @@ const PeerlyticsDashboard = () => {
             {language === 'en' ? 'རྫོང་ཁ' : 'EN'}
           </button>
 
-          <button onClick={() => setDarkMode(!darkMode)} style={{
+          <button onClick={toggleThemeSaved} style={{
             background: darkMode ? '#1c1c1c' : '#e8ecf1',
             border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
             color: darkMode ? '#ededed' : '#0d0d0d',
@@ -870,143 +944,8 @@ const PeerlyticsDashboard = () => {
             {darkMode ? 'Light' : 'Dark'}
           </button>
 
-          {/* Notification bell */}
-          <div ref={notifRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => setShowNotifications(v => !v)}
-              style={{
-                background: darkMode ? '#1c1c1c' : '#e8ecf1',
-                border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
-                color: darkMode ? '#ededed' : '#0d0d0d',
-                padding: '8px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s',
-              }}
-              title="Notifications"
-            >
-              <NavIconBell width={18} height={18} />
-              {allNotifications.filter(n => !n.read).length > 0 && (
-                <span style={{
-                  position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  background: '#e74c3c',
-                  color: '#fff',
-                  borderRadius: '50%',
-                  width: 16,
-                  height: 16,
-                  fontSize: 9,
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                  {Math.min(9, allNotifications.filter(n => !n.read).length)}
-                </span>
-              )}
-            </button>
-
-            {showNotifications && (
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 'calc(100% + 8px)',
-                  width: 320,
-                  background: darkMode ? '#1a1a1a' : '#fff',
-                  border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`,
-                  borderRadius: 10,
-                  boxShadow: '0 8px 32px rgba(0,0,0,0.25)',
-                  zIndex: 200,
-                  overflow: 'hidden',
-                }}
-              >
-                <div style={{ padding: '12px 16px', borderBottom: `1px solid ${darkMode ? '#2e2e2e' : '#eee'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: 14, color: darkMode ? '#ededed' : '#222' }}>Notifications</span>
-                  <button type="button" onClick={() => setShowNotifications(false)} style={{ background: 'none', border: 'none', color: darkMode ? '#9a9a9a' : '#999', cursor: 'pointer', fontSize: 16 }}>✕</button>
-                </div>
-                <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                  {allNotifications.length === 0 ? (
-                    <div style={{ padding: '20px 16px', textAlign: 'center', fontSize: 13, color: darkMode ? '#9a9a9a' : '#999' }}>No notifications yet</div>
-                  ) : (
-                    allNotifications.map(n => (
-                      <div
-                        key={`${n.id}-${n.groupId || 'u'}`}
-                        onClick={async () => {
-                          if (!n.read) {
-                            if (n.groupId && activeGroupId === n.groupId) {
-                              await markNotificationRead(n.groupId, n.id).catch(() => {});
-                            } else if (currentUser?.uid) {
-                              await markUserNotificationRead(currentUser.uid, n.id).catch(() => {});
-                            }
-                          }
-                          if (n.type === 'invite' && n.groupId) {
-                            setActiveWorkspaceId(n.groupId);
-                            setSelectedGroup(n.groupId);
-                            setShowNotifications(false);
-                          }
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 8,
-                          padding: '12px 16px',
-                          borderBottom: `1px solid ${darkMode ? '#262626' : '#f0f0f0'}`,
-                          background: n.read ? 'transparent' : (darkMode ? 'rgba(29,158,117,0.08)' : 'rgba(29,158,117,0.04)'),
-                          cursor: n.read ? 'default' : 'pointer',
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 12, color: darkMode ? '#d4d4d4' : '#333', lineHeight: 1.5 }}>{n.message}</div>
-                          {n.invitedByName && (
-                            <div style={{ fontSize: 10, color: darkMode ? '#9a9a9a' : '#888', marginTop: 4 }}>
-                              Invited by {n.invitedByName}
-                            </div>
-                          )}
-                          {!n.read && (
-                            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#1D9E75', display: 'inline-block', marginTop: 4 }} />
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          title="Delete notification"
-                          onClick={async (e) => {
-                            e.stopPropagation(); // don't trigger the item's mark-read/open handler
-                            if (n.groupId) {
-                              await deleteNotification(n.groupId, n.id).catch(() => {});
-                            } else if (currentUser?.uid) {
-                              await deleteUserNotification(currentUser.uid, n.id).catch(() => {});
-                            }
-                          }}
-                          style={{
-                            flexShrink: 0,
-                            background: 'none',
-                            border: 'none',
-                            color: darkMode ? '#777' : '#aaa',
-                            cursor: 'pointer',
-                            fontSize: 14,
-                            lineHeight: 1,
-                            padding: '2px 4px',
-                            borderRadius: 4,
-                          }}
-                          onMouseEnter={(e) => { e.currentTarget.style.color = '#e5484d'; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.color = darkMode ? '#777' : '#aaa'; }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Notifications (PEER-38) */}
+          {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} />}
 
           <UserAvatar
             user={currentUser}
@@ -1084,11 +1023,20 @@ const PeerlyticsDashboard = () => {
             style={{ display: 'block', width: '100%', background: 'none', border: 'none', padding: '7px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, textAlign: 'left', color: darkMode ? '#ededed' : '#1a1a1a' }}>
             Open
           </button>
-          <button type="button"
-            onClick={() => { const ws = wsContextMenu.ws; setWsContextMenu(null); setConfirmDeleteWs(ws); }}
-            style={{ display: 'block', width: '100%', background: 'none', border: 'none', padding: '7px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, textAlign: 'left', color: '#e74c3c' }}>
-            Delete workspace
-          </button>
+          {canRenameWorkspace(currentUser?.uid, wsContextMenu.ws) && (
+            <button type="button"
+              onClick={() => { const ws = wsContextMenu.ws; setWsContextMenu(null); setRenamingWs({ ws, value: ws.name || '' }); }}
+              style={{ display: 'block', width: '100%', background: 'none', border: 'none', padding: '7px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, textAlign: 'left', color: darkMode ? '#ededed' : '#1a1a1a' }}>
+              Rename
+            </button>
+          )}
+          {canDeleteWorkspace(currentUser?.uid, wsContextMenu.ws) && (
+            <button type="button"
+              onClick={() => { const ws = wsContextMenu.ws; setWsContextMenu(null); setConfirmDeleteWs(ws); }}
+              style={{ display: 'block', width: '100%', background: 'none', border: 'none', padding: '7px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, textAlign: 'left', color: '#e74c3c' }}>
+              Delete workspace
+            </button>
+          )}
         </div>
       )}
 
@@ -1116,6 +1064,31 @@ const PeerlyticsDashboard = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* WORKSPACE RENAME (owner only; firestore.rules enforces it) */}
+      {renamingWs && (
+        <div onClick={() => setRenamingWs(null)} className="pl-fade-in"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
+          <form onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); renameWorkspace(); }} className="pl-modal-enter"
+            onKeyDown={(e) => { if (e.key === 'Escape') setRenamingWs(null); }}
+            style={{ background: darkMode ? '#1a1a1a' : '#fff', color: darkMode ? '#ededed' : '#1a1a1a', border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 12, padding: 24, width: 360, maxWidth: '90vw', boxShadow: '0 20px 60px rgba(0,0,0,0.45)' }}>
+            <label htmlFor="ws-rename" style={{ display: 'block', fontSize: 16, fontWeight: 700, marginBottom: 12 }}>Rename workspace</label>
+            <input id="ws-rename" autoFocus maxLength={MAX_NAME} value={renamingWs.value}
+              onChange={(e) => setRenamingWs((r) => ({ ...r, value: e.target.value }))}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`, background: darkMode ? '#121212' : '#fff', color: 'inherit', fontSize: 14, marginBottom: 18 }} />
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setRenamingWs(null)}
+                style={{ padding: '8px 16px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`, background: 'transparent', color: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                Cancel
+              </button>
+              <button type="submit"
+                style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#1D9E75', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                Rename
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -2186,6 +2159,8 @@ const PeerlyticsDashboard = () => {
               </div>
               <WorkspacePanel
                 darkMode={darkMode}
+                onToggleDarkMode={toggleThemeSaved}
+                onFileRenamed={(id, name) => setOpenFile((f) => (f?.id === id ? { ...f, name } : f))}
                 currentUser={currentUser}
                 groupId={activeGroupId}
                 groupMembers={groupMembers}
@@ -2205,6 +2180,7 @@ const PeerlyticsDashboard = () => {
                 initialFile={openFile}
                 inlineEditor={true}
                 onEditorClose={() => { setOpenFile(null); setActiveTab('drive'); }}
+                workspaceLabel={[groupMeta?.courseCode, groupMeta?.groupNumber ? `Group ${groupMeta.groupNumber}` : groupMeta?.name].filter(Boolean).join(' · ')}
               />
             </div>
           )}
@@ -2230,6 +2206,11 @@ const PeerlyticsDashboard = () => {
           {/* WORKSPACES — drive-style list */}
           {activeTab === 'projects' && (
             <div style={{ padding: 32, overflow: 'auto' }}>
+              {isLecturer && isCourseApiReady(courseApi) && (
+                <Suspense fallback={null}>
+                  <LecturerHome api={courseApi} language={language} darkMode={darkMode} submissions={submissions} onGo={setActiveTab} />
+                </Suspense>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
                 <div>
                   <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>
@@ -2291,7 +2272,7 @@ const PeerlyticsDashboard = () => {
                           boxShadow: isActive ? '0 0 0 3px rgba(29,158,117,0.15)' : 'none',
                         }}>
                         {/* Hover trash — delete this workspace (with confirm) */}
-                        {hoveredWsId === ws.id && (
+                        {hoveredWsId === ws.id && canDeleteWorkspace(currentUser?.uid, ws) && (
                           <button
                             type="button"
                             title="Delete workspace"
@@ -2640,6 +2621,9 @@ const PeerlyticsDashboard = () => {
       {showProfilePanel && (
         <ProfilePanel
           user={currentUser}
+          theme={theme}
+          language={language}
+          onPreferences={savePreferences}
           onSave={handleProfileSave}
           onClose={() => setShowProfilePanel(false)}
           saving={profileSaving}

@@ -44,6 +44,11 @@ test('a student pays for one check and a super admin approves it', async ({ page
     await admin.getByLabel(label, { exact: true }).fill(value);
   }
   await expect(admin.getByLabel(/Price of one AI check/)).toHaveValue('100');
+  // PEER-36: a new account number is typed twice; a different second copy is refused.
+  await admin.getByLabel('Type the account number again').fill('200 123 457');
+  await admin.getByRole('button', { name: 'Save settings' }).click();
+  await expect(admin.getByText('Type the same account number again.')).toBeVisible();
+  await admin.getByLabel('Type the account number again').fill('200-123-456');
   await admin.getByRole('button', { name: 'Save settings' }).click();
   await expect(admin.getByText('Payment settings saved.')).toBeVisible();
 
@@ -67,7 +72,7 @@ test('a student pays for one check and a super admin approves it', async ({ page
   await shot(page, 'waiting');
 
   await menu(/^Verify payments/);
-  await admin.getByRole('button', { name: 'Approve' }).click();
+  await admin.getByRole('button', { name: 'Check', exact: true }).click(); // PEER-36: the check panel
   await expect(admin.getByRole('dialog').getByText('One writing and AI check of "Project report" (no submission)')).toBeVisible();
   await shot(admin, 'approve');
   await admin.getByRole('dialog').getByRole('button', { name: 'Approve the AI check' }).click();

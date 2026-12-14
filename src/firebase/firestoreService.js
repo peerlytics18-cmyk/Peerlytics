@@ -19,6 +19,7 @@ import {
   increment,
   arrayUnion,
   Timestamp,
+  writeBatch,
 } from 'firebase/firestore';
 import { getFirestoreDb } from './config';
 import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
@@ -78,6 +79,16 @@ export async function updateUserProfile(uid, { name, email, classSection } = {})
     updatedAt: serverTimestamp(),
   });
   return getUserProfile(uid);
+}
+
+/** Theme and language from the profile settings (PEER-35). Only the given ones change. */
+export async function updateUserPreferences(uid, { theme, language } = {}) {
+  if (!uid) throw new Error('User ID required');
+  await updateDoc(doc(db(), 'users', uid), {
+    ...(theme ? { theme } : {}),
+    ...(language ? { language } : {}),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function deleteUserProfile(uid) {
@@ -191,53 +202,63 @@ export async function addGroupMember(groupId, { uid, name, role }) {
 
 }
 
-export async function sendUserNotification(targetUserId, payload) {
-  if (!targetUserId) return;
-  await addDoc(collection(db(), 'users', targetUserId, 'notifications'), {
-    ...payload,
-    read: false,
-    createdAt: serverTimestamp(),
-  });
-}
-
-export async function notifyWorkspaceInvite(groupId, {
-  targetUserId, invitedByName, invitedByUid, role, workspaceName,
-}) {
-  const message = `${invitedByName} invited you to join "${workspaceName}" as ${role}`;
-  await sendUserNotification(targetUserId, {
-    type: 'invite',
-    message,
-    groupId,
-    workspaceName,
-    invitedByName,
-    invitedByUid,
-    role,
-  });
-  await addDoc(collection(db(), 'groups', groupId, 'notifications'), {
-    type: 'invite',
-    targetUserId,
-    message,
-    invitedByName,
-    invitedByUid,
-    role,
-    read: false,
-    createdAt: serverTimestamp(),
-  });
-}
-
-export function subscribeUserNotifications(userId, callback) {
+/**
+ * The bell (PEER-38): the newest notifications in the user's own inbox. Only the server writes
+ * them (firestore.rules); callback(list, error).
+ */
+export function subscribeUserNotifications(userId, callback, max = 50) {
   if (!userId) return () => {};
   const q = query(
     collection(db(), 'users', userId, 'notifications'),
     orderBy('createdAt', 'desc'),
-    limit(30)
+    limit(max)
   );
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })), null),
+    (err) => {
+      logger.error('[subscribeUserNotifications]', err.code, err.message);
+      callback([], err);
+    }
+  );
 }
 
-export async function inviteMemberByEmail(groupId, email, { invitedByName, invitedByUid, workspaceName } = {}) {
+/** Mark these notifications read in one write (Firestore takes up to 500). */
+export async function markUserNotificationsRead(userId, ids) {
+  for (let i = 0; i < ids.length; i += 450) {
+    const batch = writeBatch(db());
+    ids.slice(i, i + 450).forEach((id) => batch.update(doc(db(), 'users', userId, 'notifications', id), { read: true }));
+    await batch.commit();
+  }
+}
+
+/**
+ * The sections of a document (PEER-32), live: callback([{ id, title, parentId, order, ownerId,
+ * ownerName, editorIds, status }]). Only the backend writes them (src/api: sections*).
+ * onError(err) when they can't be read (for example a lecturer before a submission).
+ */
+export function subscribeToSections(groupId, fileId, callback, onError) {
+  if (!groupId || !fileId) return () => {};
+  return onSnapshot(
+    collection(db(), 'groups', groupId, 'files', fileId, 'sections'),
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      logger.warn('[sections] could not read:', err?.code || err);
+      onError?.(err);
+    }
+  );
+}
+
+async function notifyInvite(groupId, uid) {
+  try {
+    const { sendInviteNotice } = await import('../api');
+    await sendInviteNotice(groupId, uid);
+  } catch (err) {
+    logger.warn('[invite] notification not sent:', err?.code || err?.message);
+  }
+}
+
+export async function inviteMemberByEmail(groupId, email) {
   const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
   const usersSnap = await getDocs(usersQ);
   if (usersSnap.empty) {
@@ -246,20 +267,13 @@ export async function inviteMemberByEmail(groupId, email, { invitedByName, invit
   const userDoc = usersSnap.docs[0];
   const data = userDoc.data();
   await addGroupMember(groupId, { uid: userDoc.id, name: data.name, role: 'Student' });
-  const wsName = workspaceName || (await getDoc(doc(db(), 'groups', groupId))).data()?.name || 'workspace';
-  if (invitedByName) {
-    await notifyWorkspaceInvite(groupId, {
-      targetUserId: userDoc.id,
-      invitedByName,
-      invitedByUid,
-      role: 'student',
-      workspaceName: wsName,
-    });
-  }
+  // PEER-38: the server writes the notification, after checking both people are in the workspace.
+  // The person is added either way, so a failed notice is only logged.
+  await notifyInvite(groupId, userDoc.id);
   return { uid: userDoc.id, name: data.name, role: 'Student' };
 }
 
-export async function inviteLecturerByEmail(groupId, email, { invitedByName, invitedByUid, workspaceName } = {}) {
+export async function inviteLecturerByEmail(groupId, email) {
   const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
   const usersSnap = await getDocs(usersQ);
   if (usersSnap.empty) {
@@ -271,16 +285,9 @@ export async function inviteLecturerByEmail(groupId, email, { invitedByName, inv
     throw new Error('That user is not registered as a Lecturer.');
   }
   await addGroupMember(groupId, { uid: userDocRef.id, name: data.name, role: 'Lecturer' });
-  const wsName = workspaceName || (await getDoc(doc(db(), 'groups', groupId))).data()?.name || 'workspace';
-  if (invitedByName) {
-    await notifyWorkspaceInvite(groupId, {
-      targetUserId: userDocRef.id,
-      invitedByName,
-      invitedByUid,
-      role: 'lecturer',
-      workspaceName: wsName,
-    });
-  }
+  // PEER-38: the server writes the notification, after checking both people are in the workspace.
+  // The person is added either way, so a failed notice is only logged.
+  await notifyInvite(groupId, userDocRef.id);
   return { uid: userDocRef.id, name: data.name, role: 'Lecturer' };
 }
 
@@ -427,6 +434,12 @@ export async function ensureWorkspaceFolders() {
   /* intentionally does nothing */
 }
 
+/** One file of a workspace, or null (missing, or not readable for this user). */
+export async function getWorkspaceFile(groupId, fileId) {
+  const snap = await getDoc(doc(db(), 'groups', groupId, 'files', fileId));
+  return snap.exists() ? { ...snap.data(), id: snap.id } : null;
+}
+
 export async function saveWorkspaceFile(groupId, file) {
   if (!groupId || !file?.id) throw new Error('Missing workspace or file id');
   const { id, files: _nested, ...data } = file;
@@ -442,11 +455,21 @@ export async function saveWorkspaceFile(groupId, file) {
   );
 }
 
-/** Persist file metadata + document body (for TipTap / text editors). */
-export async function persistOpenFile(groupId, userId, file, { html = '', text = '' } = {}) {
+// Who owns a file decides who may rename or delete it (firestore.rules), so saving never
+// writes those fields: a member's autosave can't undo the owner's rename or a move.
+const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId'];
+
+/**
+ * Persist file metadata + document body. `create: true` makes a new file owned by `userId`;
+ * otherwise only the content and edit times are written.
+ */
+export async function persistOpenFile(groupId, userId, file, { html = '', text = '', create = false } = {}) {
   if (!groupId || !file?.id) throw new Error('Missing workspace or file id');
+  const base = create
+    ? { ...file, ownerId: userId || null }
+    : Object.fromEntries(Object.entries(file).filter(([key]) => !OWNER_FIELDS.includes(key)));
   const payload = {
-    ...file,
+    ...base,
     content: text ?? file.content ?? '',
     contentHtml: html ?? file.contentHtml ?? '',
     lastEditedAt: Date.now(),
@@ -470,6 +493,7 @@ export async function deleteWorkspaceFile(groupId, fileId) {
   await deleteDoc(doc(db(), 'documents', fileId)).catch(() => {});
 }
 
+/** Create (with `ownerId`) or rename a folder. The owner is written only when given. */
 export async function saveWorkspaceFolder(groupId, folder) {
   await setDoc(
     doc(db(), 'groups', groupId, 'folders', folder.id),
@@ -477,6 +501,7 @@ export async function saveWorkspaceFolder(groupId, folder) {
       id: folder.id,
       name: folder.name,
       order: folder.order ?? 99,
+      ...(folder.ownerId ? { ownerId: folder.ownerId } : {}),
       updatedAt: serverTimestamp(),
     },
     { merge: true }
@@ -667,37 +692,8 @@ export async function deleteInlineFeedback(groupId, feedbackId) {
 
 // ——— Notifications ———
 
-export function subscribeNotifications(groupId, userId, callback) {
-  if (!groupId || !userId) return () => {};
-  const q = query(
-    collection(db(), 'groups', groupId, 'notifications'),
-    orderBy('createdAt', 'desc'),
-    limit(20)
-  );
-  return onSnapshot(q, (snap) => {
-    const items = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .filter(
-        (n) =>
-          n.targetUserId === userId ||
-          n.userId === userId ||
-          n.lecturerId === userId ||
-          (!n.lecturerId && !n.targetUserId && !n.userId)
-      );
-    callback(items);
-  });
-}
-
-export async function markNotificationRead(groupId, notificationId) {
-  await updateDoc(doc(db(), 'groups', groupId, 'notifications', notificationId), { read: true });
-}
-
 export async function markUserNotificationRead(userId, notificationId) {
   await updateDoc(doc(db(), 'users', userId, 'notifications', notificationId), { read: true });
-}
-
-export async function deleteNotification(groupId, notificationId) {
-  await deleteDoc(doc(db(), 'groups', groupId, 'notifications', notificationId));
 }
 
 export async function deleteUserNotification(userId, notificationId) {
@@ -980,6 +976,34 @@ export async function getPaymentTotals({ months = 6, now = Date.now() } = {}) {
   return { months: approved, pendingCount: pending.data().count, pendingTotal: pending.data().total };
 }
 
+/**
+ * Approved money per plan, all time (super admin, PEER-36). Firestore does the adding up, one
+ * count-and-sum per plan plus the single AI checks; equality filters only, so no extra index.
+ */
+export async function getPaymentTotalsByPlan(plans = []) {
+  const ids = [...plans.map((p) => ({ id: p.id, name: p.name })), { id: 'single-check', name: 'One AI check' }];
+  return Promise.all(
+    ids.map(async ({ id, name }) => {
+      const q = query(collection(db(), 'payments'), where('status', '==', 'approved'), where('plan.id', '==', id));
+      const data = (await getAggregateFromServer(q, { count: count(), total: sum('amount') })).data();
+      return { id, name: name || id, count: data.count, total: data.total || 0 };
+    })
+  );
+}
+
+/**
+ * The super admin's home (PEER-36): AI checks used this calendar month across every college (one
+ * small read per college) and how many accounts there are (counted by Firestore).
+ */
+export async function getPlatformMonth(collegeIds = [], { now = Date.now() } = {}) {
+  const key = new Date(now).toISOString().slice(0, 7);
+  const [usage, users] = await Promise.all([
+    Promise.all(collegeIds.map((id) => getDoc(doc(db(), 'usage', id, 'months', key)).then((s) => (s.exists() ? Number(s.get('checks')) || 0 : 0)))),
+    getAggregateFromServer(collection(db(), 'users'), { count: count() }),
+  ]);
+  return { month: key, checks: usage.reduce((a, b) => a + b, 0), accounts: users.data().count };
+}
+
 /** Every payment, newest first, read once for the CSV export. */
 export async function getAllPayments() {
   const snap = await getDocs(query(collection(db(), 'payments'), orderBy('submittedAt', 'desc')));
@@ -994,7 +1018,17 @@ export const subscribePaymentSettings = (callback) =>
   listen(doc(db(), 'paymentSettings', 'current'), callback, 'subscribePaymentSettings');
 
 /** The audit log, newest first (super admin). */
-export const subscribeAuditLog = (callback, max = 500) =>
-  listen(query(collection(db(), 'auditLog'), orderBy('at', 'desc'), limit(max)), callback, 'subscribeAuditLog');
+export const subscribeAuditLog = (callback, max = 500, { start = null, end = null } = {}) =>
+  listen(
+    query(
+      collection(db(), 'auditLog'),
+      ...(start != null ? [where('at', '>=', Timestamp.fromMillis(start))] : []),
+      ...(end != null ? [where('at', '<', Timestamp.fromMillis(end))] : []),
+      orderBy('at', 'desc'),
+      limit(max)
+    ),
+    callback,
+    'subscribeAuditLog'
+  );
 
 export const subscribeAllUsers = (callback) => listen(collection(db(), 'users'), callback, 'subscribeAllUsers');

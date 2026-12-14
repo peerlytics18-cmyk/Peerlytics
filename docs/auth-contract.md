@@ -31,7 +31,7 @@ Roles live in Firebase Auth **custom claims**. Only the backend sets them, throu
 | Claim | Type | Meaning |
 |---|---|---|
 | `role` | `"superAdmin" \| "collegeAdmin" \| "lecturer" \| "student"`, or absent | Absent means the account is not set up yet |
-| `collegeId` | string or `null` | The user's college. A `colleges/{id}` id (`docs/firestore-model.md`). Required for `collegeAdmin`. Always `null` for `superAdmin`. |
+| `collegeId` | string or `null` | The user's college. A `colleges/{id}` id (`docs/firestore-model.md`). Required for `collegeAdmin` and `lecturer`. Always `null` for `superAdmin`. |
 
 No other custom claims. Don't put names, emails or group IDs in claims: they would go stale, and they make every token larger.
 
@@ -122,12 +122,65 @@ Only a free account (`student`). Body: `{ type, name, emailDomain, position, lec
 
 Requires `requireAuth` and `requireRole('superAdmin')`.
 
-Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "collegeId": string | null }`. `collegeId` is optional and defaults to `null`.
+Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "collegeId": string | null }`. `collegeId` is optional and defaults to `null`, but a `collegeAdmin` or `lecturer` needs one (`400` otherwise).
 
 - `200` `{ "uid": "…", "role": "…", "collegeId": … }`. It sets the claim and the mirror, then revokes the target's refresh tokens so their old role stops working straight away.
 - `403 CANNOT_CHANGE_OWN_ROLE` if `:uid` is the caller.
 - `404 USER_NOT_FOUND` if `:uid` doesn't exist.
-- Every change is recorded in the Firestore `auditLog`: who, whom, the old role, the new role and when.
+- `404 COLLEGE_NOT_FOUND` if `collegeId` names no college.
+- When a lecturer stops being a lecturer, or moves to another college, their seat at the old college (`colleges/{id}/seats/{uid}`) is deleted, so it is free again (PEER-35).
+- Every change is recorded in the Firestore `auditLog`: who, whom, the old role and college, the new role and college, and when.
+
+### Institutions and the college admin's screens (PEER-36)
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `PATCH /api/billing/colleges/:id` | superAdmin | `{ name, type, emailDomain, reason? }` | Changes the institution. A new domain must be free (`409 DOMAIN_TAKEN`); the old one is let go. The name also changes on its plan and open invitations |
+| `POST /api/billing/colleges/:id/remove` | superAdmin | `{ reason }` | Removes it. Refused with `409` while it has a running plan (`PLAN_RUNNING`), a payment waiting (`PAYMENT_PENDING`), lecturers (`LECTURERS_REMAIN`), classes (`CLASSES_REMAIN`) or workspaces (`WORKSPACES_REMAIN`). Its admins become students and are signed out; seats, invitations, the domain and the plan record go; payments and the audit log stay |
+| `GET /api/college/classes` | collegeAdmin | – | `{ classes: [{ id, name, lecturers, students, createdAt, modules }], students }` for their college |
+| `GET /api/college/activity` | collegeAdmin | – | `{ entries }`: the newest 200 audit entries whose `collegeIds` contain their college |
+| `POST /api/college/invites/:email/resend` | collegeAdmin | – | Emails an open invitation again. `503 EMAIL_OFF` without email set up, `502 EMAIL_FAILED` when sending fails |
+
+A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NOT_ACCEPTED`).
+
+### Editing and deleting modules, assignments, groups and plans (PEER-37)
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `PATCH /api/courses/:id` | a lecturer of the module | `{ code?, title?, description? }` | Changes the module. A new code is also written on its assignments and groups in the same transaction (`409 TOO_MANY_TO_UPDATE` past 450 of them) |
+| `DELETE /api/courses/:id` | the lecturer who made it | – | Only without assignments (`409 COURSE_NOT_EMPTY`); its announcements go too |
+| `PATCH /api/courses/:id/announcements/:aid` | a lecturer of the module | `{ body }` | Saves the new text with `editedAt` |
+| `DELETE /api/courses/:id/announcements/:aid` | a lecturer of the module | – | `404 ANNOUNCEMENT_NOT_FOUND` if it is gone |
+| `PATCH /api/assignments/:id` | a lecturer of the module | also `{ title?, brief? }` | A new title is written on every workspace of the assignment. Deadlines still change through extensions |
+| `DELETE /api/assignments/:id` | a lecturer of the module | – | Only before any student starts: `409 WORK_HANDED_IN` or `409 STUDENTS_STARTED` otherwise. Its empty workspaces and its code go |
+| `DELETE /api/assignments/:id/groups/:gid` | a lecturer of the module | – | One empty group of group work (`409 GROUP_NOT_EMPTY`), never the last (`409 LAST_GROUP`). The next group added takes the lowest free number |
+| `DELETE /api/billing/plans/:id` | superAdmin | – | Only a plan nobody paid for or held (`409 PLAN_IN_USE`); otherwise hide it |
+
+Deleting a module, an assignment, a group or a plan writes an `auditLog` entry in the same transaction. The college's admin sees the lecturer's entries in their activity log.
+
+### Notifications (PEER-38)
+
+Only the server writes notifications; `firestore.rules` refuse every client create, and an owner may only set `read: true` or delete theirs. The server writes them when a lecturer moves a student, when work is handed in (to each lecturer of the workspace), when a payment or registration is answered, and to every super admin when a payment or a registration request comes in.
+
+| Route | Who | Body | Does |
+|---|---|---|---|
+| `POST /api/groups/:groupId/invite-notice` | student or lecturer in the workspace | `{ uid }` | Tells `uid` they were added to the workspace (`users/{uid}/notifications/invite_{groupId}`, so asking again replaces it). `404 NOT_FOUND` unless the caller is in the workspace, `409 NOT_A_MEMBER` unless `uid` is too, `429` past 20 a minute |
+
+A notification's `link` is never an address: it is `{ view: 'workspace', groupId, fileId? }`, `{ view: 'submitted', groupId }` or `{ view: 'admin', screen }`, checked by `cleanLink` when written and again when shown.
+
+### Editing and deleting accounts (PEER-35)
+
+| Route | Who | Body |
+|---|---|---|
+| `PATCH /api/billing/users/:uid` | superAdmin | `{ "name": "…" }` (1 to 100 characters) |
+| `POST /api/billing/users/:uid/delete` | superAdmin | `{ "reason": "…" }` |
+| `PATCH /api/college/lecturers/:uid` | collegeAdmin | `{ "name": "…" }` |
+| `POST /api/college/lecturers/:uid/delete` | collegeAdmin | `{ "reason": "…" }` |
+
+- A super admin can edit or delete anyone except a super admin (`403 SUPERADMIN_LOCKED`). A college admin only a lecturer of their own college, taken from the token (`404 LECTURER_NOT_FOUND` otherwise). Nobody can do it to themselves here (`403 CANNOT_CHANGE_SELF`); they use Profile settings.
+- Editing changes the name in Firebase Auth, `users/{uid}` and the person's seat.
+- Deleting takes the person out of every workspace's `lecturerIds` and `submittedToLecturers`, and out of `memberIds` except in an assignment's groups, so work handed in stays with its group. It deletes their seat, any open `lecturerInvites/{email}` and `users/{uid}`, then the Firebase Auth account.
+- Both write an `auditLog` entry in the same batch.
 
 ## 6. Setup and migration
 

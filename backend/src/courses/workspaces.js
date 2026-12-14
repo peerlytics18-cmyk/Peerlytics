@@ -1,6 +1,7 @@
 // The Firestore side of a module group: the live workspace (groups/{id}) students write in, the
 // class shown on a student's profile, and the grades lecturers save.
 import { FieldValue } from 'firebase-admin/firestore';
+import { inbox, notice } from '../notifications/notice.js';
 
 /**
  * An empty workspace for one group of an assignment. Clients can't change who is in it
@@ -79,17 +80,12 @@ export async function moveMember(tx, db, { student, from, to, movedBy = null, be
   if (to && (!current || current === from?.ref.id)) tx.set(userRef, { groupId: to.ref.id }, { merge: true });
   if (!to && from && current === from.ref.id) tx.set(userRef, { groupId: null }, { merge: true });
   if (to && movedBy) {
-    tx.set(userRef.collection('notifications').doc(), {
-      type: 'invite',
-      message: `${movedBy.name} put you in "${to.data.name}" for ${to.data.courseCode}: ${to.data.assignmentTitle}`,
-      groupId: to.ref.id,
-      workspaceName: to.data.name,
-      invitedByName: movedBy.name,
-      invitedByUid: movedBy.uid,
-      role: 'student',
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    tx.set(inbox(db, student.uid).doc(), notice({
+      type: 'moved',
+      message: `put you in "${to.data.name}" for ${to.data.courseCode}: ${to.data.assignmentTitle}`,
+      actor: movedBy,
+      link: { view: 'workspace', groupId: to.ref.id },
+    }));
   }
 }
 

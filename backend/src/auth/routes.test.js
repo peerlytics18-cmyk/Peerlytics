@@ -163,7 +163,7 @@ describe('account setup: nobody chooses a role', () => {
 });
 
 describe('POST /api/admin/users/:uid/role', () => {
-  beforeEach(() => standardSetup());
+  beforeEach(() => standardSetup({ docs: { 'colleges/cst': { name: 'CST' }, 'colleges/gcit': { name: 'GCIT' } } }));
 
   test('403 NO_ROLE for a user without a role', async () => {
     const r = await call('POST', '/api/admin/users/stu-1/role', { token: 'newTok', body: { role: 'lecturer' } });
@@ -191,8 +191,37 @@ describe('POST /api/admin/users/:uid/role', () => {
   });
 
   test('collegeId defaults to null', async () => {
-    const r = await call('POST', '/api/admin/users/new-1/role', { token: 'adminTok', body: { role: 'lecturer' } });
-    assert.deepEqual(r.body, { uid: 'new-1', role: 'lecturer', collegeId: null });
+    const r = await call('POST', '/api/admin/users/new-1/role', { token: 'adminTok', body: { role: 'student' } });
+    assert.deepEqual(r.body, { uid: 'new-1', role: 'student', collegeId: null });
+  });
+
+  test('a lecturer is always given a college that exists (PEER-35)', async () => {
+    const without = await call('POST', '/api/admin/users/new-1/role', { token: 'adminTok', body: { role: 'lecturer' } });
+    assert.deepEqual([without.status, without.body.code], [400, 'INVALID_BODY']);
+    const unknown = await call('POST', '/api/admin/users/new-1/role', { token: 'adminTok', body: { role: 'lecturer', collegeId: 'nowhere' } });
+    assert.deepEqual([unknown.status, unknown.body.code], [404, 'COLLEGE_NOT_FOUND']);
+    const ok = await call('POST', '/api/admin/users/new-1/role', { token: 'adminTok', body: { role: 'lecturer', collegeId: 'cst' } });
+    assert.deepEqual(ok.body, { uid: 'new-1', role: 'lecturer', collegeId: 'cst' });
+    assert.equal(clients.db.store.get('users/new-1').collegeId, 'cst');
+  });
+
+  test('a lecturer who leaves the role or the college gives the seat back', async () => {
+    for (const body of [{ role: 'student' }, { role: 'lecturer', collegeId: 'gcit' }]) {
+      standardSetup({
+        users: { 'lec-1': { customClaims: { role: 'lecturer', collegeId: 'cst' } } },
+        docs: { 'colleges/cst': {}, 'colleges/gcit': {}, 'colleges/cst/seats/lec-1': { uid: 'lec-1' } },
+      });
+      const r = await call('POST', '/api/admin/users/lec-1/role', { token: 'adminTok', body });
+      assert.equal(r.status, 200, JSON.stringify(body));
+      assert.equal(clients.db.store.has('colleges/cst/seats/lec-1'), false, JSON.stringify(body));
+    }
+    // Staying a lecturer at the same college keeps it.
+    standardSetup({
+      users: { 'lec-1': { customClaims: { role: 'lecturer', collegeId: 'cst' } } },
+      docs: { 'colleges/cst': {}, 'colleges/cst/seats/lec-1': { uid: 'lec-1' } },
+    });
+    await call('POST', '/api/admin/users/lec-1/role', { token: 'adminTok', body: { role: 'lecturer', collegeId: 'cst' } });
+    assert.equal(clients.db.store.has('colleges/cst/seats/lec-1'), true);
   });
 
   test('403 CANNOT_CHANGE_OWN_ROLE for a superAdmin on themselves', async () => {
@@ -209,7 +238,7 @@ describe('POST /api/admin/users/:uid/role', () => {
   test('writes a write-once audit entry with who, what and why', async () => {
     const r = await call('POST', '/api/admin/users/stu-1/role', {
       token: 'adminTok',
-      body: { role: 'lecturer', reason: 'Teaches CTE412' },
+      body: { role: 'lecturer', collegeId: 'cst', reason: 'Teaches CTE412' },
     });
     assert.equal(r.status, 200);
     const entries = [...clients.db.store.entries()].filter(([k]) => k.startsWith('auditLog/')).map(([, v]) => v);
@@ -217,7 +246,7 @@ describe('POST /api/admin/users/:uid/role', () => {
     assert.equal(entries[0].action, 'Role changed');
     assert.equal(entries[0].actorUid, 'sa-1');
     assert.equal(entries[0].reason, 'Teaches CTE412');
-    assert.deepEqual(entries[0].details, { uid: 'stu-1', from: 'student', to: 'lecturer', collegeId: null });
+    assert.deepEqual(entries[0].details, { uid: 'stu-1', from: 'student', to: 'lecturer', collegeId: 'cst' });
   });
 
   test('mirrors collegeId next to the role', async () => {

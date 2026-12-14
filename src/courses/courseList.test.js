@@ -32,3 +32,18 @@ test('a student has a group per assignment, and places are counted', () => {
   assert.deepEqual(placesOf({ groupSize: 5 }, groups), { taken: 2, places: 10, submitted: 1 });
   assert.deepEqual(placesOf({ individual: true, groupSize: 1 }, groups), { taken: 2, places: null, submitted: 1 });
 });
+
+test('PEER-37: the lecturer home counts students once and lists the soonest deadlines', async () => {
+  const { lecturerSummary } = await import('./courseList.js');
+  const summary = lecturerSummary({
+    classes: [{ id: '2', name: '10IT', studentCount: 3 }, { id: '1', name: '2IT', studentCount: 25 }, { id: '3', name: '4EE' }],
+    courses,
+    submissions: [{ id: 's1' }, { id: 's2', reviewedAt: '2026-12-01' }, { id: 's3', reviewedAt: null }],
+    max: 1,
+  });
+  assert.deepEqual(summary.classes.map((c) => [c.name, c.students]), [['2IT', 25], ['4EE', 0], ['10IT', 3]]);
+  assert.equal(summary.students, 28);
+  assert.equal(summary.waiting, 2);
+  assert.deepEqual(ids(summary.deadlines), ['b']);
+  assert.deepEqual(lecturerSummary(), { classes: [], students: 0, waiting: 0, deadlines: [] });
+});

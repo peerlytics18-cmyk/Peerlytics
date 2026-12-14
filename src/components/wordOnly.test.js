@@ -26,7 +26,8 @@ test('spreadsheets and presentations made before still open', () => {
 
 test('Download Word shows only for documents with the flag on, and loads the converter lazily', () => {
   assert.match(panel, /useFlag\('docx_export_enabled'\)/);
-  assert.match(panel, /\{isDoc && docxExportEnabled && \(/);
+  // The preview has its own Word button, so the action bar's hides while it is open.
+  assert.match(panel, /\{isDoc && docxExportEnabled && docView !== 'preview' && \(/);
   assert.match(panel, /await import\('\.\.\/utils\/docxExport'\)/);
   assert.doesNotMatch(panel, /^import .*docxExport/m, 'not in the main bundle');
 });

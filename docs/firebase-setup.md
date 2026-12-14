@@ -51,7 +51,10 @@ If a key gets out, delete it on the same Service accounts page (Manage service a
 | `VITE_API_URL`, `VITE_COLLAB_URL` | `.env` (empty) | — | — | `.env` when building; see section 7 |
 | `FIREBASE_SERVICE_ACCOUNT` | `.env` | the host's environment settings, as the JSON itself | the same | never |
 | `CORS_ORIGIN`, `PORT`, `PANGRAM_API_KEY`, `OPENAI_API_KEY`, `HF_API_KEY`, `VWT_API_KEY`, `SMTP_*` | `.env` | the host's environment settings | — | never |
-| `COLLAB_PORT`, `COLLAB_DEBOUNCE_MS` | `.env` | — | the host's environment settings | never |
+| `COLLAB_ENABLED`, `COLLAB_DEBOUNCE_MS` | `.env` | the host's environment settings (optional) | — | never |
+| `COLLAB_PORT` | `.env`, only for a separate collab server | — | the host's environment settings | never |
+
+The API runs live editing itself at `/collab` (backend/src/collab/attach.js), so on Render there is no separate collab host: leave `VITE_COLLAB_URL` empty and the website uses `wss://<VITE_API_URL host>/collab`. A separate collab server (`node collab/src/index.js`) is only for local runs.
 
 `.env.example` lists every name with a one-line comment.
 
@@ -115,7 +118,7 @@ If CI fails, nothing is deployed. If the API doesn't start, the website is left 
 | Website (`dist/`) | Firebase Hosting, `https://<project-id>.web.app` |
 | Rules and indexes | Firestore |
 | API (`backend/`) | Render, free plan (`render.yaml`) |
-| Live editing (`collab/`) | Not deployed. Leave `yjs_enabled` off and nothing needs it |
+| Live editing (`collab/`) | Inside the API on Render, at `wss://<api>/collab`. Render's build installs `collab/` too. Turn on `yjs_enabled` (and `doc_tabs_enabled` for sections) in Remote Config to use it. Render's free plan sleeps when idle: the first person to open a document afterwards waits up to a minute while it wakes, with "Connecting…" on screen |
 
 ### Once: the Firebase key for GitHub
 
@@ -173,7 +176,7 @@ Only when GitHub can't deploy: put the values in `.env`, then `firebase deploy -
 
 ## 8. Remote Config
 
-**Remote Config.** Run `firebase deploy --only remoteconfig` once, for a new project. Deploying `remoteconfig.template.json` **replaces** the live template, so every flag goes back to its default (off). To change one flag, change it in the console instead (Run → Remote Config → edit the parameter → Publish changes). See [feature-flags.md](feature-flags.md) and, for the editor flag, [blocknote.md](blocknote.md).
+**Remote Config.** Run `firebase deploy --only remoteconfig` once, for a new project. Deploying `remoteconfig.template.json` **replaces** the live template, so every flag goes back to its default (off). To change one flag, change it in the console instead (Run → Remote Config → edit the parameter → Publish changes). See [feature-flags.md](feature-flags.md).
 
 ## 9. Cost
 

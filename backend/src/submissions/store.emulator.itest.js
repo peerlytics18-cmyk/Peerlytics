@@ -1,7 +1,9 @@
 // Submitting against the Firestore emulator. Run from the repo root: npm run test:stores
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
+import * as Y from 'yjs';
 import { getAdmin } from '../auth/firebaseAdmin.js';
+import { liveSource } from '../collab/liveSource.js';
 import { createSubmissionStore, LEASE_MS } from './store.js';
 
 process.env.FLAG_AI_CHECKS_AVAILABLE = 'true'; // off by default
@@ -39,7 +41,8 @@ beforeEach(async () => {
   await db.collection('groups/g1/pasteEvents').add({ fileId: 'f2', userId: 'stu-2', userName: 'Dorji', changeType: 'paste-large', contentSnippet: 'hydropower future', timestamp: 1 });
 });
 
-const store = () => createSubmissionStore(db, {
+const store = (source) => createSubmissionStore(db, {
+  source,
   now: () => clock,
   log: () => {},
   analyze: async (input, options) => { calls.push({ input, options }); return answer(); },
@@ -233,4 +236,76 @@ test('while the AI is switched off, nothing is called or counted and work still 
   } finally {
     process.env.FLAG_AI_CHECKS_AVAILABLE = 'true';
   }
+});
+
+// ---- PEER-34: the text comes from the live documents, frozen while it is handed in.
+
+const LIVE = 'What the group really wrote together in the live document, about rivers in Bhutan.';
+function liveState(paragraphs) {
+  const doc = new Y.Doc();
+  doc.getXmlFragment('default').insert(0, paragraphs.map((text) => {
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText(text)]);
+    return p;
+  }));
+  return Buffer.from(Y.encodeStateAsUpdate(doc));
+}
+const storeLive = (name, paragraphs) => db.doc(`collabDocs/${name}`).set({ state: liveState(paragraphs), updatedAt: new Date() });
+
+/** The real source (collabDocs) with a record of what was frozen, sealed and thawed. */
+function watchedSource() {
+  const real = liveSource(db, null);
+  const events = [];
+  return {
+    events,
+    read: real.read,
+    freezeFile: (g, f) => {
+      events.push(`freeze ${f}`);
+      return { thaw: () => events.push(`thaw ${f}`), seal: () => events.push(`seal ${f}`) };
+    },
+  };
+}
+
+test('the live text is handed in, not the copy a browser saved', async () => {
+  await storeLive('group:g1:file:f1', [LIVE]);
+  await db.doc('documents/f1').set({ html: '<p>A different text a browser saved.</p>', text: 'A different text a browser saved, long enough.' });
+  const source = watchedSource();
+  const { report } = await store(source).submit(pema, 'g1', { type: 'file', id: 'f1', tabs: [{ id: 'x', title: 'Forged', depth: 0, wordCount: 9 }] });
+  assert.equal(calls[0].input.text, LIVE);
+  assert.equal(report.documentContent.html, `<p>${LIVE}</p>`);
+  assert.equal((await read('submissions/sub_g1_f1')).documentContent.text, LIVE);
+  assert.equal(report.tabs, undefined, 'tabs sent by the browser are ignored');
+  assert.deepEqual(source.events, ['freeze f1', 'seal f1']);
+});
+
+test('sections are handed in from their own documents, with who wrote what frozen on the report', async () => {
+  await db.doc('groups/g1/files/f1/sections/default').set({ title: 'Introduction', order: 0, parentId: null, ownerId: 'stu-1', ownerName: 'Pema', editorIds: [], status: 'done' });
+  await db.doc('groups/g1/files/f1/sections/m').set({ title: 'Method', order: 1, parentId: null, ownerId: 'stu-2', ownerName: 'Dorji', editorIds: ['stu-1'], status: 'review' });
+  await storeLive('group:g1:file:f1:section:default', ['Why the rivers of Bhutan matter to everyone.']);
+  await storeLive('group:g1:file:f1:section:m', ['We asked ten villages about their water.']);
+  await store(watchedSource()).submit(pema, 'g1', { type: 'file', id: 'f1' });
+  assert.equal(calls[0].input.text, 'Introduction\nWhy the rivers of Bhutan matter to everyone.\n\nMethod\nWe asked ten villages about their water.');
+  assert.deepEqual(calls[0].input.tabs.map((t) => [t.id, t.title, t.wordCount]), [['default', 'Introduction', 8], ['m', 'Method', 7]]);
+  assert.deepEqual((await read('reports/sub_g1_f1')).sections.map((x) => x.id), ['default', 'm']);
+  const frozen = (await read('submissions/sub_g1_f1')).sections;
+  assert.deepEqual(frozen.map((s) => [s.id, s.ownerName, s.editorIds, s.status]), [['default', 'Pema', [], 'done'], ['m', 'Dorji', ['stu-1'], 'review']]);
+});
+
+test('a refused hand-in unfreezes the file; a folder freezes every file in it', async () => {
+  await storeLive('group:g1:file:f1', ['hi']);
+  const source = watchedSource();
+  await assert.rejects(store(source).submit(pema, 'g1', { type: 'file', id: 'f1' }), { code: 'NOTHING_TO_SUBMIT' });
+  assert.deepEqual(source.events, ['freeze f1', 'thaw f1']);
+
+  source.events.length = 0;
+  await store(source).submit(pema, 'g1', { type: 'folder', id: 'fo1' });
+  assert.deepEqual(source.events.sort(), ['freeze f1', 'freeze f2', 'seal f1', 'seal f2']);
+});
+
+test('a live document that can\'t be read falls back to the saved copy instead of failing', async () => {
+  const source = watchedSource();
+  const broken = { ...source, read: async () => { throw new Error('read failed'); } };
+  await store(broken).submit(pema, 'g1', { type: 'file', id: 'f1' });
+  assert.equal(calls[0].input.text, TEXT);
+  assert.deepEqual(source.events, ['freeze f1', 'seal f1']);
 });
