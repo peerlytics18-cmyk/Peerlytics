@@ -127,6 +127,28 @@
         return request.resource.data.diff(resource.data).affectedKeys().hasAny(serverOnlyGroupFields());
       }
 
+      // PEER-35: renaming and deleting a workspace, folder or file belong to whoever made it
+      // (ownerId). Older ones without an owner stay open to the people who could change them
+      // before. Nobody changes an owner from the app.
+      function ownsOrUnowned(data) {
+        return data.get('ownerId', null) == null || data.get('ownerId', null) == request.auth.uid;
+      }
+      function validName(data) {
+        return data.get('name', null) is string && data.name.trim().size() > 0 && data.name.size() <= 100;
+      }
+      function keepsOwner() {
+        return request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null);
+      }
+      function renames() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']);
+      }
+      function renameAllowed() {
+        return !renames() || (ownsOrUnowned(resource.data) && validName(request.resource.data));
+      }
+      function createdByMe() {
+        return request.resource.data.get('ownerId', null) == request.auth.uid && validName(request.resource.data);
+      }
+
       function isLecturerOfGroup(groupId) {
         let g = groupData(groupId);
         return g != null && request.auth.uid in g.lecturerIds;
@@ -180,11 +202,14 @@
         );
         allow delete: if false;
 
+        // PEER-38: only the server writes notifications (backend/src/notifications/notice.js), so
+        // nobody can send another person a message or a link. The owner marks theirs read or deletes them.
         match /notifications/{notificationId} {
-          allow read, update: if signedIn() && request.auth.uid == userId;
-          allow create: if signedIn();
-          // The owner may dismiss (delete) their own notifications.
-          allow delete: if signedIn() && request.auth.uid == userId;
+          allow read, delete: if signedIn() && request.auth.uid == userId;
+          allow create: if false;
+          allow update: if signedIn() && request.auth.uid == userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+            request.resource.data.read == true;
         }
 
         // Push tokens, one document per device (id = the FCM token). Only the owner reads or
@@ -215,11 +240,15 @@
           lockKept() &&
           peopleWithinLimit() &&
           membershipKept() &&
-          deadlineChangeAllowed();
+          deadlineChangeAllowed() &&
+          keepsOwner() &&
+          // Only the owner renames it; an assignment's groups keep the course's names.
+          (!renames() || (!('assignmentId' in resource.data) && ownsOrUnowned(resource.data) && validName(request.resource.data)));
         // Use resource.data directly to avoid a circular get() on the same doc being deleted.
-        // Any member may delete their own workspace until its deadline. An assignment's groups stay.
+        // Its owner may delete it until its deadline. An assignment's groups stay.
         allow delete: if signedIn() &&
           (request.auth.uid in resource.data.memberIds || request.auth.uid in resource.data.lecturerIds) &&
+          ownsOrUnowned(resource.data) &&
           !('assignmentId' in resource.data) &&
           // Someone paid for an AI check that is not used yet.
           resource.data.get('openChecks', 0) <= 0 &&
@@ -228,19 +257,25 @@
 
         match /folders/{folderId} {
           allow read: if canReadWorkspaceContent(groupId);
-          allow create, update, delete: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId);
+          allow create: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) && createdByMe();
+          allow update: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) && keepsOwner() && renameAllowed();
+          allow delete: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) && ownsOrUnowned(resource.data);
         }
 
         match /files/{fileId} {
           allow read: if canReadWorkspaceContent(groupId);
           // Only the backend marks a file submitted; after that nobody changes it.
+          // Every member writes in a file; only the person who made it renames or deletes it.
           allow create: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
-            request.resource.data.get('submitted', false) != true;
+            request.resource.data.get('submitted', false) != true &&
+            createdByMe();
           allow update: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
             resource.data.get('submitted', false) != true &&
-            request.resource.data.get('submitted', false) != true;
+            request.resource.data.get('submitted', false) != true &&
+            keepsOwner() && renameAllowed();
           allow delete: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
             resource.data.get('submitted', false) != true &&
+            ownsOrUnowned(resource.data) &&
             // Someone paid for an AI check of this document that is not used yet.
             !(groupData(groupId).get(['paidChecks', fileId, 'status'], '') in ['pending', 'ready', 'running']);
 
@@ -325,10 +360,12 @@
           allow delete: if submissionUnlockedForLecturer(groupId) && resource.data.lecturerId == request.auth.uid;
         }
 
+        // Older hand-in notices; new ones go to each lecturer's own inbox (PEER-38). Only read and dismissed.
         match /notifications/{notificationId} {
           allow read: if isMemberOfGroup(groupId);
-          allow create: if isMemberOfGroup(groupId);
-          allow update: if isMemberOfGroup(groupId);
+          allow create: if false;
+          allow update: if isMemberOfGroup(groupId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
           // A lecturer of the group, or the recipient the notification targets, may delete it.
           allow delete: if isLecturerOfGroup(groupId) || (
             isMemberOfGroup(groupId) && (

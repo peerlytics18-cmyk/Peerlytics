@@ -99,6 +99,11 @@ export default function Login() {
             Create one
           </Link>
         </p>
+        <p style={{ textAlign: 'center', fontSize: 12.5, marginTop: 8 }}>
+          <Link to="/about" style={authLinkStyle}>About Peerlytics</Link>
+          <span style={{ color: authSubtitleStyle(darkMode).color }}> · </span>
+          <Link to="/privacy" style={authLinkStyle}>Privacy</Link>
+        </p>
       </div>
     </div>
   );

@@ -31,3 +31,20 @@ export function placesOf(assignment, groups) {
 export function groupOf(course, assignmentId, uid) {
   return (course.groups || []).find((g) => g.assignmentId === assignmentId && g.members.some((m) => m.uid === uid)) ?? null;
 }
+
+/**
+ * PEER-37: the lecturer's home. Their classes with student counts (a student is in one class, so
+ * the total counts nobody twice), work handed in that they have not opened yet, and the next
+ * deadline of each module, soonest first.
+ */
+export function lecturerSummary({ classes = [], courses = [], submissions = [], max = 5 } = {}) {
+  const list = classes
+    .map((c) => ({ id: c.id, name: c.name, students: Number(c.studentCount) || 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return {
+    classes: list,
+    students: list.reduce((n, c) => n + c.students, 0),
+    waiting: submissions.filter((s) => !s.reviewedAt).length,
+    deadlines: upcomingDeadlines(courses, max),
+  };
+}

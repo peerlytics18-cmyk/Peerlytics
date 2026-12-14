@@ -303,7 +303,6 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     getHTML: () => (viewRef.current ? contentOf(viewRef.current.state)?.html ?? null : ''),
     getText: () => (viewRef.current ? contentOf(viewRef.current.state)?.text ?? null : ''),
     // Section titles and word counts for the analysis report, or null without sections.
-    getTabs: () => (viewRef.current && collab && exportAll ? exportAll()?.tabs ?? null : null),
     getEditor: () => viewRef.current,
     getPageInfo: () => ({ current: currentPage, total: pageCount }),
     // Under live editing Yjs owns the content, so stale Firestore copies are never applied.

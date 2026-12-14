@@ -6,7 +6,8 @@
 //   hasSections(groupId, fileId) -> true once the file is split into sections
 //   watchSection(groupId, fileId, sectionId, onData) -> stop(); onData(data or null) on every change
 //   storage            -> { load(name), store(name, state) } (storage.js)
-import { Hocuspocus } from '@hocuspocus/server';
+import { Hocuspocus, OutgoingMessage } from '@hocuspocus/server';
+import { WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 import { canWriteSection, deadlineMs, decideAccess, documentName, parseDocumentName } from './access.js';
 import { createSeedCoordinator } from './seed.js';
@@ -46,11 +47,37 @@ export function createCollabServer({
   // Open section documents: name -> { stop, connections: Map(connection -> uid) }. A change of
   // owner or editors in Firestore takes effect on open connections straight away.
   const sectionWatchers = new Map();
+  // Files being handed in (PEER-34): "groupId:fileId" -> Map(connection -> the access it would
+  // have otherwise). While frozen every connection to the file is read-only, so the text the
+  // server reads for the submission is the text that is handed in.
+  const frozen = new Map();
+  const fileKey = (target) => `${target.groupId}:${target.fileId}`;
+
+  /** Give a connection its access, or note it for later while its file is frozen. */
+  function setAccess(connection, target, readOnly) {
+    const held = target && frozen.get(fileKey(target));
+    if (held) {
+      held.set(connection, readOnly);
+      connection.readOnly = true;
+    } else {
+      connection.readOnly = readOnly;
+    }
+  }
 
   function applySection(watcher, section) {
     for (const [connection, uid] of watcher.connections) {
-      connection.readOnly = closed.has(connection) || !canWriteSection(uid, section);
+      setAccess(connection, parseDocumentName(connection.document?.name), closed.has(connection) || !canWriteSection(uid, section));
     }
+  }
+
+  /** Every open connection to one file's documents (the whole-file one and its sections). */
+  function connectionsOf(groupId, fileId) {
+    const out = [];
+    for (const document of server.documents.values()) {
+      const target = parseDocumentName(document.name);
+      if (target?.groupId === groupId && target.fileId === fileId) out.push(...document.getConnections());
+    }
+    return out;
   }
 
   function watchConnection(name, target, connection, uid) {
@@ -110,7 +137,7 @@ export function createCollabServer({
       if (Date.now() < latest) return closeAtDeadline(connection, groupId, latest);
       deadlineTimers.delete(connection);
       closed.add(connection);
-      connection.readOnly = true;
+      setAccess(connection, parseDocumentName(connection.document?.name), true);
     }, wait);
     timer.unref?.();
     deadlineTimers.set(connection, timer);
@@ -181,7 +208,8 @@ export function createCollabServer({
       const readOnly = target.sectionId
         ? closedForAll || !canWriteSection(uid, section)
         : closedForAll || (await hasSections(target.groupId, target.fileId));
-      connection.readOnly = readOnly;
+      // A file being handed in takes no edits, also from people who join meanwhile (connected()).
+      connection.readOnly = readOnly || frozen.has(fileKey(target));
       return { uid, role, readOnly, closedForAll, deadlineMs: deadlineMs(group) };
     },
 
@@ -207,6 +235,7 @@ export function createCollabServer({
       metrics.connections.inc();
       metrics.active.inc();
       const target = parseDocumentName(name);
+      frozen.get(fileKey(target))?.set(connectionInstance, Boolean(context?.readOnly));
       if (context?.closedForAll) return;
       if (target.sectionId) watchConnection(name, target, connectionInstance, context?.uid);
       closeAtDeadline(connectionInstance, target.groupId, context?.deadlineMs ?? Infinity);
@@ -244,9 +273,80 @@ export function createCollabServer({
     },
   });
 
+  let attached = null;
+
   return {
     instance: server,
     seeds,
+    /**
+     * Serve live editing from an existing HTTP server (the API's, backend/src/collab/attach.js)
+     * at `path`, instead of listen() on a port of its own. Other WebSocket paths are refused.
+     */
+    attach(httpServer, { path = '/collab' } = {}) {
+      const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+      wss.on('connection', (ws, request) => {
+        // Without a listener, one broken socket would crash the whole API.
+        ws.on('error', (err) => log.error?.(`[collab] socket error: ${err.message}`));
+        server.handleConnection(ws, request);
+      });
+      const onUpgrade = (request, socket, head) => {
+        const pathname = (request.url || '').split('?')[0].replace(/\/+$/, '');
+        if (pathname !== path) {
+          socket.destroy();
+          return;
+        }
+        wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
+      };
+      httpServer.on('upgrade', onUpgrade);
+      attached = { httpServer, wss, onUpgrade };
+    },
+    /**
+     * Stop all edits to one file while it is handed in. Returns
+     *   thaw(): the submission was refused; everyone gets their access back, and editors whose
+     *           edits were refused meanwhile are asked for them again (a Yjs sync step 1), so
+     *           nothing they typed is lost and later edits don't get stuck behind it;
+     *   seal(): it was handed in; the connections stay read-only for good.
+     * A file already frozen gets a handle that does nothing: the first freeze decides.
+     */
+    freezeFile(groupId, fileId) {
+      const key = fileKey({ groupId, fileId });
+      if (frozen.has(key)) return { thaw() {}, seal() {} };
+      const held = new Map();
+      for (const connection of connectionsOf(groupId, fileId)) {
+        held.set(connection, connection.readOnly);
+        connection.readOnly = true;
+      }
+      frozen.set(key, held);
+      let done = false;
+      return {
+        thaw() {
+          if (done) return;
+          done = true;
+          frozen.delete(key);
+          for (const [connection, readOnly] of held) {
+            connection.readOnly = closed.has(connection) || readOnly;
+            const { document } = connection;
+            if (connection.readOnly || !document?.hasConnection?.(connection)) continue;
+            connection.send(new OutgoingMessage(document.name).createSyncMessage().writeFirstSyncStepFor(document).toUint8Array());
+          }
+        },
+        seal() {
+          if (done) return;
+          done = true;
+          frozen.delete(key);
+          for (const connection of held.keys()) {
+            closed.add(connection);
+            connection.readOnly = true;
+          }
+        },
+      };
+    },
+    /** A document's latest state: from memory while it is open, else as stored. Uint8Array or null. */
+    async readDocument(name) {
+      const open = server.documents.get(name);
+      if (open) return Y.encodeStateAsUpdate(open);
+      return storage.load(name);
+    },
     async listen() {
       await server.listen(null, null, { maxPayload: MAX_MESSAGE_BYTES });
       return server;
@@ -259,6 +359,12 @@ export function createCollabServer({
       deadlineTimers.clear();
       for (const watcher of sectionWatchers.values()) watcher.stop();
       sectionWatchers.clear();
+      if (attached) {
+        attached.httpServer.off('upgrade', attached.onUpgrade);
+        attached.wss.close();
+        attached = null;
+      }
+      // Stores every open document before it returns.
       await server.destroy();
     },
   };

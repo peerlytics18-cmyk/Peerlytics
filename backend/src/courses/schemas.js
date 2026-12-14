@@ -24,6 +24,11 @@ export const classPatch = z
 export const courseBody = z
   .object({ classId: z.string().uuid(), code: text(2, 20), title: text(2, 200), description: z.string().trim().max(5000).default('') })
   .strict();
+/** PEER-37: change any of a module's code, title or description. */
+export const coursePatch = z
+  .object({ code: courseBody.shape.code.optional(), title: courseBody.shape.title.optional(), description: z.string().trim().max(5000).optional() })
+  .strict()
+  .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');
 export const announcementBody = z.object({ body: text(1, 10_000) }).strict();
 
 const weight = z.number().min(0).max(1);
@@ -46,11 +51,16 @@ export const assignmentBody = z
   .refine((b) => b.individual || (b.groupCount && b.groupSize), { message: 'Give the number of groups and their size.', path: ['groupCount'] });
 
 export const assignmentPatch = z
-  .object({ joinOpen: z.boolean().optional(), newCode: z.literal(true).optional() })
+  .object({
+    joinOpen: z.boolean().optional(),
+    newCode: z.literal(true).optional(),
+    title: text(2, 200).optional(),
+    brief: text(1, 20_000).optional(),
+  })
   .strict()
-  .refine((b) => b.joinOpen !== undefined || b.newCode, 'Nothing to change.');
+  .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');
 
-const groupId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const groupId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** The code is for students who are not in the class. Classmates join from the module page.
  *  No groupId for an individual assignment: the student starts their own workspace. */
 export const joinGroupBody = z.object({ groupId: groupId.optional(), code: joinBody.shape.code.optional() }).strict();

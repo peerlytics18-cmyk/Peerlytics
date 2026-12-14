@@ -15,13 +15,13 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 | `src/editor/images.js` | Picture compression and the size budget. |
 | `src/editor/view.js` | The first editor state and the checklist checkbox. |
 | `src/editor/editor.css` | Toolbar, menu and content styles. The page layout is in `components/workspace-editor.css`. |
-| `src/components/WorkspaceEditor.jsx` | Puts it on the page. Its props and ref handle (`getHTML`, `getText`, `getTabs`, `setContent`, ...) did not change, so `WorkspacePanel` saves, tracks and submits as before. |
+| `src/components/WorkspaceEditor.jsx` | Puts it on the page. Its props and ref handle (`getHTML`, `getText`, `setContent`, ...) did not change, so `WorkspacePanel` saves, tracks and submits as before. |
 
 ## The document screen
 
 Opening a document covers the whole app, like Google Docs: no Peerlytics sidebar or top bar, only the document. **← Close** goes back to the files. Other files (sheets, slides) open as before. From top to bottom:
 
-- **Header:** the app icon, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, and **← Close**.
+- **Header:** the Peerlytics logo, the document's name, its workspace (course code and group number in an assignment), a status pill, **Version history** for lecturers, a light/dark button, and **← Close**. The file's owner can click the name to rename it.
 - **Action bar:** the same buttons as before: APA, Word download, Submit, AI check, View report, who is editing, and Share.
 - **Toolbar** (below).
 - **Sections** (tabs), with `doc_tabs_enabled` and live editing on: each section shows its number (1, 2, 2.1...), title, a status dot, its owner's initials, a lock when you can only read it, and who else is writing in it. **+ Section** adds one, owned by you. See "Sections and owners" below.
@@ -59,7 +59,37 @@ With `doc_tabs_enabled` on, a document is split into sections. Who owns a sectio
 
 **Documents written before sections.** The first time a document is opened with sections, the backend makes its section list: its old tabs (they lived inside the whole-file live document), or one section, *Section 1*. Nobody owns them. The collab server copies each old tab's text into its section's new live document once and stores it at once, so every browser gets the same copy. A file that never had live text gets its saved HTML in *Section 1* through the one-time seed, as before. After that the whole-file live document is kept, read-only, as the old copy.
 
-**Saving and submitting.** The browser joins every section, with its title as a heading, into `documents/{fileId}` (`src/collab/sectionsExport.js`), in the same format tabs used, so reports and feedback anchors still match. Nothing is saved until every section has loaded, so a half-loaded document never overwrites the saved one. The saved copy is still written by the browser; the server will build the submitted text from the sections themselves with submission snapshots (Phase 4).
+**Saving and submitting.** The browser joins every section, with its title as a heading, into `documents/{fileId}` (`src/collab/sectionsExport.js`), in the same format tabs used, so reports and feedback anchors still match. Nothing is saved until every section has loaded, so a half-loaded document never overwrites the saved one. The saved copy is only for reading and for files without live editing: what is handed in is built on the server (below).
+
+## Merge & Preview and export (PEER-33)
+
+**Write | Merge & Preview** in the action bar switches the document screen (with sections, or with `docx_export_enabled`). The preview is the whole document as one read-only page: every section in order with its title, exactly the merged text that is saved and submitted (`src/collab/sectionsExport.js`), shown only through `utils/sanitizeHtml.js`. It follows everyone's changes while it is open. With sections, a side panel lists them with owner, status and words (click to jump), and **Before you submit** names sections that are empty, not marked Done, or have no owner (`src/editor/previewSummary.js`).
+
+With `docx_export_enabled`:
+
+- **Download Word** keeps pictures. The editor stores them as WebP data URLs, which Word can't open, so `utils/docxImages.js` draws each on a canvas and saves it as PNG (JPEG stays JPEG) before `utils/docxExport.js` builds the file. Pictures wider than the page are scaled to it. A picture that can't be read is left out; the rest still downloads.
+- **Print / Save as PDF** builds the document on its own A4 page in a hidden frame (`utils/printDocument.js`) and opens the browser's print dialog, where *Save as PDF* makes a real PDF with selectable text. No PDF library is shipped.
+
+## Dark mode, renaming and reloading (PEER-35)
+
+- **Dark mode.** The sun/moon button in the header, the header button on the dashboard and Profile settings all set the same choice (`light`, `dark` or `system`, `src/utils/theme.js`, `src/hooks/useThemePreference.js`). It is kept in the browser and in `users/{uid}.theme`, so it follows the person to another device. The editor's dark colours are in `src/editor/doc-dark.css`, all under `.pe-shell.pe-dark`; the page itself turns dark too.
+- **Owners.** A new file or folder records who made it (`ownerId`). Only the owner sees Rename and Delete, and `firestore.rules` refuses anyone else; autosave never writes the name or the owner (`src/utils/ownership.js`). A workspace's owner can rename or delete it from the dashboard or the workspace settings, except an assignment's group, which the lecturer's module decides.
+- **Reloading.** The address keeps the workspace and the open document (`/dashboard?ws=<id>&file=<id>`, `src/utils/dashboardLocation.js`), so reloading opens the same document again. Ids that don't look like ids, or a workspace you can't open, fall back to the dashboard.
+
+## Handing in (PEER-34)
+
+What is handed in is built on the server from the live documents, never taken from the browser:
+
+1. **Freeze.** `backend/src/submissions/write.js` asks the collab server to freeze the file (`freezeFile` in `collab/src/server.js`). Every open connection to the file and its sections turns read-only, people who connect meanwhile too, so the text read is the text handed in.
+2. **Read.** `backend/src/submissions/liveContent.js` reads each section's live document (from memory while it is open, else `collabDocs`) in outline order, and turns it into HTML and text with `src/collab/yjsHtml.js`. That converter needs no ProseMirror or DOM; `src/collab/yjsHtml.test.js` feeds every node and mark through it and through the editor's own serializer and requires the same output. A section never opened since sections came is read from its old tab in the whole-file document. The parts are joined with their titles by `src/collab/joinSections.js`, the same code the browser uses, so Merge & Preview shows exactly what is handed in. A file that never used live editing is read from `documents/{fileId}`, as before.
+3. **Snapshot.** The report and every submission keep the text (`documentContent`) and each section's title, owner, editors, status and word count as they were (`sections`). Section lists sent by the browser are ignored.
+4. **Seal or thaw.** Handed in: the connections stay read-only for good. Refused (for example too little text): everyone gets their own access back, and the server asks each editor for the edits it refused meanwhile (a Yjs sync step 1), so nothing typed during the freeze is lost.
+
+The deadline job uses the same `write.js`. When live editing runs in another process, the API reads `collabDocs` and cannot freeze; that server still closes the file once `files/{id}.submitted` is set or the deadline passes.
+
+## Live editing inside the API
+
+On Render the API serves live editing itself at `/collab` (`backend/src/collab/attach.js`): the same Hocuspocus server and checks as `collab/src`, on the API's HTTP server and Firebase Admin SDK. Other WebSocket paths are refused. Without Admin credentials, with `COLLAB_ENABLED=false`, or when `collab/`'s packages are missing, live editing is off with one log line and the website keeps the old Firestore sync. On shutdown every open document is stored first. `node collab/src/index.js` still runs it alone on `COLLAB_PORT` for local work.
 
 ## What a writer can do
 
@@ -105,4 +135,5 @@ Nothing changed: pastes are reported with the real clipboard text, typing start 
 - `src/utils/sanitizeHtml.test.js`: inline pictures kept, other pictures dropped.
 - `e2e/visual/editor.spec.js` (emulators): formatting, the "/" menu, a table and a checklist are saved and come back after a reload.
 - `e2e/visual/live.spec.js`: two students write together, see each other's cursor and who is in a section, add a section the other sees but can't write in, undo only their own text, and the text survives reloads.
-- Sections: `src/utils/sections.test.js` (who may do what, the outline), `src/collab/sectionsExport.test.js`, `backend/src/sections/*.test.js` (routes, old tabs; the store in `npm run test:stores`), the sections test in `test/firestore.rules.test.js`, and the section tests in `collab/src/server.test.js` (owner-only writing, a handover mid-session, the deadline, copying old tab text). Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.
+- Sections: `src/utils/sections.test.js` (who may do what, the outline), `src/collab/sectionsExport.test.js`, `backend/src/sections/*.test.js` (routes, old tabs; the store in `npm run test:stores`), the sections test in `test/firestore.rules.test.js`, and the section tests in `collab/src/server.test.js` (owner-only writing, a handover mid-session, the deadline, copying old tab text).
+- Handing in: `src/collab/yjsHtml.test.js` (the converter matches the editor), `backend/src/submissions/liveContent.test.js`, the freeze tests at the end of `collab/src/server.test.js`, the live-text tests in `backend/src/submissions/store.emulator.itest.js` (`npm run test:stores`) and the deadline one in `npm run test:deadlines`. Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.

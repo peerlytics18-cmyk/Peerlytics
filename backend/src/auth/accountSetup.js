@@ -6,6 +6,7 @@
 //   lecturerInvites/{email} { email, collegeId, collegeName, invitedAt, invitedBy, emailed }
 import { FieldValue } from 'firebase-admin/firestore';
 import { applyRole, claimsToRole } from './roles.js';
+import { collegeIdsOf } from '../billing/auditColleges.js';
 
 const key = (email) => String(email || '').trim().toLowerCase();
 
@@ -39,6 +40,7 @@ async function becomeLecturer({ auth, db, user, invite }) {
     target: `${invite.email} · ${invite.collegeName}`,
     reason: '',
     details: { uid: user.uid, collegeId: invite.collegeId },
+    collegeIds: collegeIdsOf(invite.collegeId), // PEER-36
   });
   await batch.commit();
   return { role: 'lecturer', collegeId: invite.collegeId, collegeName: invite.collegeName };

@@ -11,7 +11,7 @@
 // is only used up when both the AI detection and the writing analysis answered. Clients can't
 // write any of this (firestore.rules).
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
-import { APPROVAL_TIME, CHECK_MAX_WORDS, CHECK_PRICE } from '../../../src/utils/billing.js';
+import { APPROVAL_TIME, CHECK_MAX_WORDS, CHECK_PRICE, paymentAppsOf } from '../../../src/utils/billing.js';
 import { getFlag } from '../flags/index.js';
 import { planHasChecks } from './usage.js';
 
@@ -48,7 +48,7 @@ export async function settlePaidCheck({ db, groupId, fileId, used, now }) {
     .catch((err) => console.warn('[checks] could not settle a paid check:', err.message)); // the lease frees it
 }
 
-export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
+export function singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSuperAdmins = () => {}, superAdminIds = async () => [] }) {
   const groupOf = (id) => db.collection('groups').doc(id);
   const settingsRef = db.collection('paymentSettings').doc('current');
   const priceOf = (snap) => (snap.exists && Number(snap.get('checkPrice'))) || CHECK_PRICE;
@@ -83,6 +83,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         approvalTime: APPROVAL_TIME,
         status: check?.status || 'none',
         reason: check?.reason || '',
+        paymentApps: paymentAppsOf(settings.exists ? settings.data() : null), // PEER-36
         account: settings.exists
           ? { bank: settings.get('bank'), name: settings.get('accountName'), number: settings.get('accountNumber'), refundPolicy: settings.get('refundPolicy') || '' }
           : null,
@@ -98,6 +99,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
       if (await planHasChecks(db, memberGroup(await groupOf(groupId).get(), user.uid), at)) fail(409, 'PLAN_COVERS');
 
       const ref = db.collection('payments').doc();
+      const admins = await superAdminIds();
       await db.runTransaction(async (tx) => {
         const [snap, file, settings, sameJournal] = await Promise.all([
           tx.get(groupOf(groupId)),
@@ -111,6 +113,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         if (status === 'pending') fail(409, 'PAYMENT_PENDING');
         if (status && status !== 'rejected') fail(409, 'CHECK_EXISTS');
         if (!settings.exists) fail(409, 'PAYMENTS_OFF');
+        if (!paymentAppsOf(settings.data()).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
         const price = priceOf(settings);
         if (body.amount !== price) fail(400, 'AMOUNT_MISMATCH');
         if (!sameJournal.empty) fail(409, 'DUPLICATE_JOURNAL');
@@ -135,6 +138,9 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now }) {
         });
         tx.update(groupOf(groupId), checkPath(fileId), { status: 'pending', paymentId: ref.id, by: user.uid, sentAtMs: at }, 'openChecks', FieldValue.increment(1));
         tx.set(auditRef(), auditEntry(user, 'Payment sent for checking', { target: `${fileName} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount, groupId, fileId } }));
+        tellSuperAdmins(tx, admins, `sent payment ${body.journalNo} for one AI check of "${fileName}".`, {
+          type: 'request', actor: { uid: user.uid, name: user.name || user.email }, screen: 'sa-queue',
+        });
       });
       return { id: ref.id, status: 'pending' };
     },

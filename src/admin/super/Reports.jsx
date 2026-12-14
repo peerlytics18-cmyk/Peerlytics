@@ -1,14 +1,12 @@
-// Super admin: revenue by month (approved payments), active subscriptions, the pending total and a
-// CSV export of every payment.
+// Super admin: revenue by month (approved payments), approved money per plan (PEER-36), active
+// subscriptions, the pending total and a CSV export of every payment. Each chart has a table view.
 import React, { useState } from 'react';
-import { getAllPayments, getPaymentTotals, subscribePaymentSettings, subscribeSubscriptions } from '../../firebase/firestoreService';
-import { formatNu, toCsv } from '../../utils/billing.js';
-import { PAYMENT_CSV_COLUMNS, paymentCsvRows, reportStats } from '../adminLogic';
+import { getAllPayments, getPaymentTotals, getPaymentTotalsByPlan, subscribePaymentSettings, subscribePlans, subscribeSubscriptions } from '../../firebase/firestoreService';
+import { formatNu } from '../../utils/billing.js';
+import { downloadCsv } from '../csv';
+import { PAYMENT_CSV_COLUMNS, paymentCsvRows, planTotals, reportStats } from '../adminLogic';
 import Icon from '../icons';
 import { Button, Card, Empty, ErrorNote, Kpi, Loading, Page, useApi, useLive } from '../ui';
-
-// A byte order mark so Excel reads the CSV as UTF-8.
-const BOM = String.fromCharCode(0xfeff);
 
 const monthLabel = (key) => {
   const [y, m] = key.split('-').map(Number);
@@ -44,12 +42,60 @@ function RevenueChart({ months }) {
   );
 }
 
+/** Approved money per plan: one hue, horizontal bars, the value written at each bar's end. */
+function PlanChart({ rows }) {
+  const W = 640;
+  const rowH = 40;
+  const labelW = 170;
+  const valueW = 110;
+  const H = rows.length * rowH + 8;
+  const top = Math.max(1, ...rows.map((r) => r.total));
+  const plotW = W - labelW - valueW;
+  return (
+    <figure className="chart" style={{ margin: 0 }}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Approved money by plan: ${rows.map((r) => `${r.name} ${formatNu(r.total)}`).join(', ')}`}>
+        {rows.map((r, i) => {
+          const y = 4 + i * rowH;
+          const w = Math.max(r.total ? 3 : 0, (r.total / top) * plotW);
+          return (
+            <g key={r.id}>
+              <title>{`${r.name}: ${formatNu(r.total)} from ${r.count} payment${r.count === 1 ? '' : 's'}`}</title>
+              <text x={labelW - 10} y={y + rowH / 2 + 4} textAnchor="end">{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}</text>
+              <rect x={labelW} y={y + 9} width={w} height={rowH - 18} rx="4" fill="var(--accent)" />
+              <text x={labelW + w + 8} y={y + rowH / 2 + 4}>{formatNu(r.total)}</text>
+            </g>
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}
+
+/** The same numbers as a table, for screen readers and for copying. */
+function TableView({ caption, head, rows }) {
+  return (
+    <details className="tview">
+      <summary>Show as a table</summary>
+      <div className="tw">
+        <table className="table">
+          <caption className="sr-only">{caption}</caption>
+          <thead><tr>{head.map((h, i) => <th key={h} scope="col" className={i ? 'r' : undefined}>{h}</th>)}</tr></thead>
+          <tbody>{rows.map((cells) => <tr key={cells[0]}>{cells.map((c, i) => <td key={i} className={i ? 'r num' : undefined}>{c}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 export default function Reports() {
   const totals = useApi(() => getPaymentTotals(), []);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(null);
   const subscriptions = useLive((cb) => subscribeSubscriptions(cb), []);
   const settings = useLive((cb) => subscribePaymentSettings(cb), []);
+  const plans = useLive((cb) => subscribePlans(cb), []);
+  const planIds = (plans.data || []).map((pl) => pl.id).join(',');
+  const byPlan = useApi(() => (plans.data ? getPaymentTotalsByPlan(plans.data) : Promise.resolve([])), [planIds]);
   if (totals.loading || subscriptions.loading || settings.loading) return <Loading />;
   // Zeros would look like real numbers, so show only the error.
   if (!totals.data) return <Page title="Reports"><ErrorNote error={totals.error} /></Page>;
@@ -59,23 +105,13 @@ export default function Reports() {
   const exportCsv = async () => {
     setExporting(true);
     setExportError(null);
-    let csv;
     try {
-      csv = toCsv(paymentCsvRows(await getAllPayments()), PAYMENT_CSV_COLUMNS);
+      downloadCsv('peerlytics-payments', paymentCsvRows(await getAllPayments()), PAYMENT_CSV_COLUMNS);
     } catch (err) {
       setExportError(err);
-      return;
     } finally {
       setExporting(false);
     }
-    const url = URL.createObjectURL(new Blob([BOM, csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `peerlytics-payments-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -93,7 +129,28 @@ export default function Reports() {
           <Kpi label="Waiting total" value={formatNu(s.pendingTotal)} />
         </div>
         <Card title="Revenue by month">
-          {s.months.every((m) => m.total === 0) ? <Empty title="No approved payments in the last 6 months" /> : <RevenueChart months={s.months} />}
+          {s.months.every((m) => m.total === 0) ? (
+            <Empty title="No approved payments in the last 6 months" />
+          ) : (
+            <>
+              <RevenueChart months={s.months} />
+              <TableView caption="Revenue by month" head={['Month', 'Approved']} rows={s.months.map((m) => [m.month, formatNu(m.total)])} />
+            </>
+          )}
+        </Card>
+        <Card title="Approved money by plan">
+          <ErrorNote error={byPlan.error} />
+          {byPlan.loading || plans.loading ? (
+            <Loading />
+          ) : planTotals(byPlan.data || []).length === 0 ? (
+            <Empty title="No approved payments yet" />
+          ) : (
+            <>
+              <p className="hint" style={{ marginTop: 0 }}>All time. Hover a bar to see how many payments it counts.</p>
+              <PlanChart rows={planTotals(byPlan.data)} />
+              <TableView caption="Approved money by plan" head={['Plan', 'Payments', 'Approved']} rows={planTotals(byPlan.data).map((r) => [r.name, r.count, formatNu(r.total)])} />
+            </>
+          )}
         </Card>
       </div>
     </Page>

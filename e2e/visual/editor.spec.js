@@ -78,10 +78,31 @@ test('formatting, slash menu, table and checklist are saved', async ({ page, req
   expect(html).toContain('<h2>Results</h2>');
   expect(html).toContain('<th><p>Member</p></th>');
   expect(html).toContain('data-checked="true"');
+  // The address keeps the workspace and the file, so a reload reopens the document (PEER-35).
+  expect(new URL(page.url()).searchParams.get('file')).toBe('vis-file');
   await page.reload();
-  await openFile(page);
+  await expect(page.getByRole('dialog', { name: 'Project report' })).toBeVisible({ timeout: 30_000 });
+  await expect(doc).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
   await expect(doc.locator('strong', { hasText: 'Bold claim' })).toBeVisible();
   await expect(doc.locator('table th').first()).toHaveText('Member');
   await expect(doc.locator('li[data-type="taskItem"]')).toHaveAttribute('data-checked', 'true');
+
+  // Merge & Preview (PEER-33): the whole document read-only, as it will be handed in.
+  await page.getByRole('button', { name: 'Merge & Preview' }).click();
+  const preview = page.getByLabel('Merge and preview');
+  await expect(preview.locator('.pe-preview-page')).toContainText('Bold claim');
+  await expect(preview.locator('.pe-preview-page table th').first()).toHaveText('Member');
+  await expect(preview.locator('.pe-preview-page [contenteditable]')).toHaveCount(0);
+  await page.screenshot({ path: `${OUT}/preview.png`, animations: 'disabled' });
+  // A Word file downloads from the preview.
+  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download Word' }).click()]);
+  expect(download.suggestedFilename()).toBe('Project report.docx');
+  // Print / Save as PDF lays the document out on its own page for the print dialog.
+  await preview.getByRole('button', { name: 'Print / Save as PDF' }).click();
+  const frame = page.frameLocator('iframe[title="Print preview"]');
+  await expect(frame.locator('header h1')).toHaveText('Project report');
+  await expect(frame.locator('main')).toContainText('Bold claim');
+  await page.getByRole('button', { name: '← Back to writing' }).click();
+  await expect(doc).toBeVisible();
   expect(errors).toEqual([]);
 });

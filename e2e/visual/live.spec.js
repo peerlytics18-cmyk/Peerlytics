@@ -1,4 +1,4 @@
-// Live editing with the Peerlytics editor, on the Firebase emulators and a local collab server:
+// Live editing with the Peerlytics editor, on the Firebase emulators, through the API's /collab:
 //   VISUAL_LIVE=true npm run test:visual      (after `cd collab && npm ci`)
 // Two students write in the same document, see each other's cursor, and the text is still
 // there after a reload. A section one of them adds is theirs: the other can read it, not write.
@@ -84,12 +84,23 @@ test('two students write together', async ({ browser }) => {
   await two.getByRole('tab', { name: /^1\./ }).click();
   await expect(docTwo).toHaveAttribute('contenteditable', 'true');
 
+  // Merge & Preview joins both sections, with their owners and what is left to do.
+  await one.getByRole('button', { name: 'Merge & Preview' }).click();
+  const preview = one.getByLabel('Merge and preview');
+  await expect(preview.locator('.pe-preview-toc li')).toHaveCount(2);
+  await expect(preview.locator('.pe-preview-toc')).toContainText('You');
+  await expect(preview.locator('.pe-preview-page')).toContainText('Answered by student two.');
+  await expect(preview.locator('.pe-preview-page')).toContainText('Only student one writes here.');
+  await expect(preview.locator('.pe-preview-warn')).toContainText('not marked Done');
+  await one.screenshot({ path: `${OUT}/live-preview.png`, animations: 'disabled' });
+  await one.getByRole('button', { name: '← Back to writing' }).click();
+
   await one.waitForTimeout(1500); // the collab server saves after a short pause
   await two.close();
   // Several times, because a page that loads from the cache starts the editor sooner.
   for (let i = 0; i < 4; i += 1) {
-    await one.reload();
-    await openFile(one);
+    await one.reload(); // the address keeps the file, so the document reopens by itself (PEER-35)
+    await expect(one.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
     await expect(docOne).toContainText('Written by student one.');
     await expect(docOne).toContainText('Answered by student two.');
     // Nothing was copied in twice.

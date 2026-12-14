@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as docx from 'docx';
 import { unzipSync, strFromU8 } from 'fflate';
-import { buildDocx, docxFileName } from './docxExport.js';
+import { buildDocx, docxFileName, MAX_IMAGE_WIDTH } from './docxExport.js';
+import { convertImages, imageSources, wordImageType } from './docxImages.js';
 
 /** Build the .docx for some HTML and return its main XML (word/document.xml). */
 async function wordXml(html, meta) {
@@ -49,7 +50,7 @@ test('keeps tables, header cells bold, and text alignment', async () => {
   assert.match(xml, /<w:jc w:val="center"\/>[\s\S]*Middle/);
 });
 
-test('leaves pictures and scripts out, and an empty document still opens', async () => {
+test('leaves outside pictures and scripts out, and an empty document still opens', async () => {
   const { xml } = await wordXml('<p>a<img src="https://evil.example/x.gif">b</p><script>alert(1)</script>');
   assert.doesNotMatch(xml, /evil\.example|alert/);
   assert.match(xml, /a<\/w:t>[\s\S]*b<\/w:t>/);
@@ -63,4 +64,45 @@ test('names the file after the document, safely', () => {
   assert.equal(docxFileName('Essay.docx'), 'Essay.docx');
   assert.equal(docxFileName('   '), 'Document.docx');
   assert.equal(docxFileName(undefined), 'Document.docx');
+});
+
+// The smallest valid PNG (1x1), standing in for what the browser's canvas makes.
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+const WEBP_SRC = 'data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==';
+
+test('pictures go into the Word file as images, scaled to the page, with their description', async () => {
+  const images = new Map([
+    [WEBP_SRC, { data: PNG, type: 'png', width: 1200, height: 600 }],
+  ]);
+  const { xml, files } = await wordXml(`<p>Before</p><img src="${WEBP_SRC}" alt="River map"><p>After <img src="${WEBP_SRC}" alt="small"></p>`, { images });
+  const media = Object.keys(files).filter((f) => f.startsWith('word/media/'));
+  assert.ok(media.length >= 1, 'the picture is in the package');
+  assert.match(xml, /<w:drawing>/);
+  assert.match(xml, /descr="River map"/);
+  // 1200 px wide is scaled to the page width, keeping its shape (EMU: 9525 per pixel).
+  assert.match(xml, new RegExp(`cx="${MAX_IMAGE_WIDTH * 9525}" cy="${(MAX_IMAGE_WIDTH / 2) * 9525}"`));
+  assert.ok(xml.indexOf('Before') < xml.indexOf('River map') && xml.indexOf('River map') < xml.indexOf('After'));
+});
+
+test('a picture that could not be converted is left out, the text stays', async () => {
+  const { xml } = await wordXml(`<p>Text <img src="${WEBP_SRC}" alt="lost"> more</p>`, { images: new Map() });
+  assert.doesNotMatch(xml, /<w:drawing>/);
+  assert.match(xml, /Text/);
+});
+
+test('only safe data: pictures are converted, each once, and failures are skipped', async () => {
+  const body = new JSDOM(
+    `<body><img src="${WEBP_SRC}"><img src="${WEBP_SRC}"><img src="https://evil.example/x.png"><img src="data:image/svg+xml;base64,PHN2Zz4="><img src="data:image/jpeg;base64,/9j/4AAQ"></body>`
+  ).window.document.body;
+  assert.deepEqual(imageSources(body), [WEBP_SRC, 'data:image/jpeg;base64,/9j/4AAQ']);
+  assert.equal(wordImageType(WEBP_SRC), 'png');
+  assert.equal(wordImageType('data:image/jpeg;base64,/9j/'), 'jpg');
+  const seen = [];
+  const images = await convertImages(body, async (src) => {
+    seen.push(src);
+    if (src.startsWith('data:image/jpeg')) throw new Error('broken');
+    return { data: PNG, type: 'png', width: 1, height: 1 };
+  });
+  assert.deepEqual(seen, [WEBP_SRC, 'data:image/jpeg;base64,/9j/4AAQ']);
+  assert.deepEqual([...images.keys()], [WEBP_SRC]);
 });

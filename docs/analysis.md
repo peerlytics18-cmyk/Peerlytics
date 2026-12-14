@@ -1,6 +1,6 @@
 # How submissions are analysed
 
-Work is handed in with `POST /api/groups/{id}/submission` or by the deadline job. Both use `backend/src/submissions/write.js`, which reads the saved text, calls `runAnalysis` (`backend/services/analysisProviders.js`) and writes the report. A lecturer can have it checked again once (`POST /api/groups/{id}/recheck`); the first report is kept. The `ai_provider` flag chooses the services:
+Work is handed in with `POST /api/groups/{id}/submission` or by the deadline job. Both use `backend/src/submissions/write.js`, which reads the text from the live documents (or the saved text of files that never used live editing; see `docs/editor.md`, Handing in), calls `runAnalysis` (`backend/services/analysisProviders.js`) and writes the report. A lecturer can have it checked again once (`POST /api/groups/{id}/recheck`); the first report is kept. The `ai_provider` flag chooses the services:
 
 | What | `openai` | `legacy` (default) |
 |---|---|---|

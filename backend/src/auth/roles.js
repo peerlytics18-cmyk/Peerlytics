@@ -21,6 +21,11 @@ export const adminSetRoleBody = z
   .refine((b) => b.role !== 'collegeAdmin' || b.collegeId != null, {
     message: 'A collegeAdmin needs a college.',
     path: ['collegeId'],
+  })
+  // PEER-35: a lecturer without a college can't be given a seat or be seen by any college admin.
+  .refine((b) => b.role !== 'lecturer' || b.collegeId != null, {
+    message: 'A lecturer needs a college.',
+    path: ['collegeId'],
   });
 
 export const uidParam = z.string().min(1).max(128);

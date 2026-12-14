@@ -25,7 +25,18 @@ export const APPROVAL_TIME = 'about 30 minutes to 1 hour';
 export const INSTITUTION_TYPES = ['college', 'university', 'school'];
 export const REFERENCE_PATTERN = /^PL-[A-HJ-NP-Z2-9]{4}$/;
 // The app a payment was made with. Every payment goes into the one account set in Payment settings.
+// The default list; a super admin can change it in Payment settings (PEER-36, `paymentApps`).
 export const PAYMENT_METHODS = ['mBoB (Bank of Bhutan)', 'mPAY (BNB)', 'TPay (T Bank)', 'Druk PNB mBanking', 'BDBL mBanking', 'DK Bank', 'Other'];
+export const MAX_PAYMENT_APPS = 15;
+export const PAYMENT_APP_MAX = 60;
+
+/** The apps payers can choose: the list saved in Payment settings, or the default list. */
+export function paymentAppsOf(settings) {
+  const list = Array.isArray(settings?.paymentApps)
+    ? settings.paymentApps.map((a) => String(a || '').trim()).filter(Boolean)
+    : [];
+  return list.length ? [...new Set(list)] : [...PAYMENT_METHODS];
+}
 export const REJECT_REASONS = [
   'Journal number not found in mBoB statement.',
   'Amount in statement does not match.',

@@ -1,0 +1,104 @@
+/* Dark mode for the full-screen document view (PEER-35). Everything is scoped to
+   .pe-shell.pe-dark, which WorkspacePanel sets from the shared theme
+   (hooks/useThemePreference.js). Word export and printing build their own pages
+   (utils/docxExport.js, utils/printDocument.js), so they stay black on white. */
+
+.pe-shell.pe-dark {
+  --pl-canvas: #111513;
+  --pl-surface: #1a201d;
+  --pl-border: #2d3732;
+  --pl-text: #e4ebe7;
+  --pl-text-muted: #9db0a6;
+  --pl-primary-dark: #63d3a8;
+  --pe-page: #1e2421;
+  --pe-page-text: #e1e6e3;
+  --pe-hover: #25302b;
+  --pe-active: #1f3a2f;
+  --pe-active-border: #2f6b53;
+  color-scheme: dark;
+}
+
+/* ---- Header, pills, action bar ---- */
+.pe-dark .pe-head-btn:hover { background: var(--pe-hover); }
+.pe-dark .pe-head-btn.is-active { background: var(--pe-active); border-color: var(--pe-active-border); }
+.pe-dark .pe-pill { background: #232b27; color: #c9d4ce; }
+.pe-dark .pe-pill-error { background: #3a1d1d; color: #f3b0b0; }
+.pe-dark .pe-pill-pending { background: #3a2e14; color: #f0cf8a; }
+.pe-dark .pe-pill-editing { background: #1a2c40; color: #9cc8f3; }
+.pe-dark .pe-docbar { background: #16201b; }
+
+/* ---- Section tabs and their menus ---- */
+.pe-dark .pe-tab { background: #1d2420; }
+.pe-dark .pe-tab:hover { background: var(--pe-hover); }
+.pe-dark .pe-tab.is-active { background: var(--pl-surface); }
+.pe-dark .pe-tab-more:hover { background: #2b3631; }
+.pe-dark .pe-tab-add { border-color: #3c4a43; color: #c9d4ce; }
+.pe-dark .pe-tab-rename { background: #111513; color: var(--pl-text); }
+.pe-dark .pe-tab-menu button { color: var(--pl-text); }
+.pe-dark .pe-tab-menu button:hover { background: var(--pe-hover); }
+.pe-dark .pe-tab-menu .danger { color: #f2a19b; }
+.pe-dark .pe-owner { background: #1f3a2f; }
+.pe-dark .pe-section-note,
+.pe-dark .pe-preview-warn { background: #2e2714; border-color: #4d4120; color: #ecd59a; }
+.pe-dark .pe-tab-confirm { background: #321c1b; border-color: #4f2b28; color: #f1c4bf; }
+
+/* ---- Status strip and banners ---- */
+.pe-dark .pe-strip { background: #161c19; color: #b4c3bb; }
+.pe-dark .pe-banner-error { background: #3a1d1d; color: #f3b0b0; }
+.pe-dark .pe-banner-pending { background: #3a2e14; color: #f0cf8a; }
+
+/* ---- Write | Merge & Preview ---- */
+.pe-dark .pe-viewswitch { background: var(--pl-surface); border-color: var(--pe-active-border); }
+.pe-dark .pe-viewswitch button + button { border-left-color: var(--pe-active-border); }
+.pe-dark .pe-preview { background: var(--pl-canvas); }
+.pe-dark .pe-preview-toc button { color: var(--pl-text); }
+.pe-dark .pe-preview-toc button:hover { background: var(--pe-hover); }
+
+/* ---- Toolbar, menus and forms (editor/editor.css) ---- */
+.pe-dark .pe-btn,
+.pe-dark .pe-select,
+.pe-dark .pe-text-btn,
+.pe-dark .pe-swatch-none,
+.pe-dark .pe-notice { color: #cfd9d4; }
+.pe-dark .pe-btn:hover:not(:disabled) { background: var(--pe-hover); }
+.pe-dark .pe-btn.is-active { background: var(--pe-active); border-color: var(--pe-active-border); }
+.pe-dark .pe-link-form,
+.pe-dark .pe-notice { background: #161c19; }
+.pe-dark .pe-link-form input { background: #111513; color: var(--pl-text); }
+.pe-dark .pe-link-error { color: #f2a19b; }
+.pe-dark .pe-slash-item.is-active { background: var(--pe-active); }
+.pe-dark .pe-swatch.is-active { box-shadow: 0 0 0 2px var(--pl-surface), 0 0 0 4px var(--pl-primary, #1d9e75); }
+
+/* ---- The page (components/workspace-editor.css) ---- */
+.pe-dark .workspace-editor-root,
+.pe-dark .workspace-editor-canvas { background: var(--pl-canvas); }
+.pe-dark .workspace-editor-gdoc-page {
+  background: var(--pe-page);
+  box-shadow: 0 1px 3px 1px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+.pe-dark .workspace-editor-gdoc-page .ProseMirror {
+  color: var(--pe-page-text);
+  background-color: var(--pe-page);
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 1055px, #333d38 1055px, #333d38 1056px);
+}
+.pe-dark .workspace-editor-gdoc-page.read-only .ProseMirror,
+.pe-dark .pe-preview-page .ProseMirror { background-color: #1b201e; }
+.pe-dark .workspace-editor-gdoc-page .ProseMirror p.is-editor-empty:first-child::before { color: #7d8b84; }
+.pe-dark .workspace-editor-status { background: var(--pl-surface); border-top-color: var(--pl-border); color: var(--pl-text-muted); }
+
+/* ---- Document content ---- */
+.pe-dark .pe-doc a { color: #8ab4f8; }
+.pe-dark .pe-doc blockquote { border-left-color: #3f4d46; color: #b9c6bf; }
+.pe-dark .pe-doc pre,
+.pe-dark .pe-doc code { background: #141917; }
+.pe-dark .pe-doc hr { border-top-color: #3a4640; }
+.pe-dark .pe-doc li[data-type='taskItem'][data-checked='true'] > div { color: #84948c; }
+.pe-dark .pe-doc td,
+.pe-dark .pe-doc th { border-color: #3a4640; }
+.pe-dark .pe-doc th { background: #242c28; }
+.pe-dark .pe-doc .ProseMirror-gapcursor::after { border-top-color: var(--pe-page-text); }
+/* Highlights keep their colour; the text on them stays dark so it can be read. */
+.pe-dark .pe-doc mark[data-color],
+.pe-dark .pe-doc .pe-flag,
+.pe-dark .pe-doc .inline-feedback,
+.pe-dark .workspace-editor-gdoc-page .ProseMirror mark.flagged-paste { color: #1a1a1a; }

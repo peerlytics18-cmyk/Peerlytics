@@ -6,34 +6,14 @@ import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
 import { schema as editorSchema } from '../editor/schema.js';
 import { docToText, fragmentToHtml } from '../editor/html.js';
 import { COLLAB_FIELD } from './collab.js';
+import { joinSections } from './joinSections.js';
 
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const countWords = (text) => String(text || '').split(/\s+/).filter(Boolean).length;
+export { joinSections };
 
 /** { html, text } of one Yjs fragment. */
 export function serializeFragment(fragment, schema = editorSchema) {
   const node = yXmlFragmentToProseMirrorRootNode(fragment, schema);
   return { html: fragmentToHtml(node, { schema }), text: docToText(node) };
-}
-
-/**
- * Join the parts of a document: parts = [{ id, title, depth, html, text }] in outline order.
- * Returns { html, text, tabs: [{ id, title, depth, wordCount }] }. A document with a single
- * section is saved exactly as it was before sections, without a title.
- */
-export function joinSections(parts) {
-  const tabs = parts.map(({ id, title, depth, text }) => ({ id, title, depth: Math.min(depth, 2), wordCount: countWords(text) }));
-  if (parts.length === 1) return { html: parts[0].html, text: parts[0].text, tabs };
-  return {
-    html: parts
-      .map(({ id, title, depth, html }) => {
-        const level = Math.min(depth, 2) + 1;
-        return `<h${level} data-tab-id="${escapeHtml(id)}">${escapeHtml(title)}</h${level}>${html}`;
-      })
-      .join(''),
-    text: parts.map(({ title, text }) => `${title}\n${text}`.trim()).join('\n\n'),
-    tabs,
-  };
 }
 
 /** The whole document from sections in outline order and their Y.Docs: (id) => Y.Doc. */

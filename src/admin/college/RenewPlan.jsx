@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { collegeApi } from '../../api';
 import { subscribePlans } from '../../firebase/firestoreService';
-import { PAYMENT_METHODS, WORDS_PER_CHECK, formatNu, makeReference, planLength, toMillis } from '../../utils/billing.js';
+import { WORDS_PER_CHECK, paymentAppsOf, formatNu, makeReference, planLength, toMillis } from '../../utils/billing.js';
 import { paymentFormErrors } from '../adminLogic';
 import { useFlag } from '../../flags/FlagsProvider';
 import Icon from '../icons';
@@ -149,7 +149,7 @@ export default function RenewPlan({ go, user }) {
               <div>
                 <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>How to pay</div>
                 <ol className="how">
-                  <li>Open your bank's app (mBoB, mPAY, TPay or another) and choose Transfer.</li>
+                  <li>Open your bank's app ({paymentAppsOf(settings).filter((a) => a !== 'Other').slice(0, 3).map((a) => a.replace(/\s*\(.*\)$/, '')).join(', ')} or another) and choose Transfer.</li>
                   <li>Pay {formatNu(chosen.price)} to the account above.</li>
                   <li>Put <span className="mono">{reference}</span> in the remarks.</li>
                   <li>Note the journal number on the success screen.</li>
@@ -178,7 +178,7 @@ export default function RenewPlan({ go, user }) {
             <Field label="Payment app" error={errors.method}>
               <select value={form.method} onChange={set('method')}>
                 <option value="">Choose the app you paid with</option>
-                {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+                {paymentAppsOf(settings).map((m) => <option key={m}>{m}</option>)}
               </select>
             </Field>
             <Field label="Date paid" error={errors.paidOn}>

@@ -25,6 +25,11 @@ const UNSAFE_CSS = /url\s*\(|expression\s*\(|@import|behavior\s*:|javascript:/i;
 // The only picture sources kept: inline PNG, JPEG, GIF or WebP data (same as the editor).
 const SAFE_IMAGE = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
 
+/** True for a picture the sanitiser keeps: an inline PNG, JPEG, GIF or WebP data: URL. */
+export function isSafeImageSrc(src) {
+  return SAFE_IMAGE.test(String(src || ''));
+}
+
 /** Build a sanitiser for a given window (the browser's, or jsdom's in tests). */
 export function makeSanitizer(win) {
   const purify = createDOMPurify(win);

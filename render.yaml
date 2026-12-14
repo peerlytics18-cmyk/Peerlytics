@@ -9,8 +9,9 @@ services:
     region: singapore
     branch: main
     autoDeployTrigger: "off"
-    # The whole repo is needed: the backend also loads files from src/utils.
-    buildCommand: npm ci --prefix backend
+    # The whole repo is needed: the backend also loads files from src/utils, and runs live
+    # editing from collab/src at /collab (backend/src/collab/attach.js).
+    buildCommand: npm ci --prefix backend && npm ci --prefix collab
     startCommand: node backend/server.js
     healthCheckPath: /api/health
     envVars:

@@ -21,7 +21,7 @@ test.describe('website', () => {
     const errors = watchErrors(page);
     const response = await page.goto(BASE_URL);
     expect(response?.ok()).toBe(true);
-    await expect(page.getByTestId('app-version')).toContainText(/^Version \S+/);
+    await expect(page.getByTestId('app-version-text')).toHaveText(/^Version \S+/);
     // Signed out, "/" goes to /dashboard and then to the sign-in page, still under the base path.
     await expect(page).toHaveURL(new RegExp(`^${escape(BASE_URL)}`));
     await page.waitForLoadState('networkidle');
