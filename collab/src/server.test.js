@@ -102,6 +102,17 @@ async function until(check, ms = 3000) {
   }
 }
 
+/** until() for a check that has to wait for something: resolves with its first truthy answer. */
+async function asyncUntil(check, ms = 3000) {
+  const start = Date.now();
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() - start > ms) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 afterEach(async () => {
   while (open.length) {
     const item = open.pop();
@@ -534,4 +545,141 @@ test('readDocument falls back to storage for a document nobody has open', async 
   Y.applyUpdate(read, await server.readDocument(SECTION('s9')));
   assert.deepEqual(texts(read), ['Stored text']);
   assert.equal(await server.readDocument(SECTION('nothing')), null);
+});
+
+// ——— PEER-40: who wrote with which editor session ———
+
+const writeParagraph = (doc, text) =>
+  doc.transact(() => {
+    const p = new Y.XmlElement('paragraph');
+    doc.getXmlFragment(FIELD).insert(doc.getXmlFragment(FIELD).length, [p]);
+    p.insert(0, [new Y.XmlText(text)]);
+  });
+
+/** A world whose document already has stored text, so nobody is asked to copy old text in. */
+function storedWorld() {
+  const w = makeWorld();
+  const start = new Y.Doc();
+  start.clientID = 1;
+  writeParagraph(start, '');
+  w.storage.docs.set(DOC, Y.encodeStateAsUpdate(start));
+  return w;
+}
+
+test('each editor session is credited to the account that sent its changes, and stored', async () => {
+  const w = storedWorld();
+  const server = await start(w);
+  const a = connect(server, 'tok-a', { onStateless: () => {} });
+  const b = connect(server, 'tok-b');
+  await Promise.all([a.ready, b.ready]);
+  writeParagraph(a.document, 'Written by A.');
+  await until(() => b.document.getXmlFragment(FIELD).length === 2);
+  writeParagraph(b.document, 'x'.repeat(250)); // one large insertion
+  await until(() => a.document.getXmlFragment(FIELD).length === 3);
+
+  let authors;
+  await until(() => {
+    authors = w.storage.authors.stored.get(DOC);
+    return authors?.[b.document.clientID]?.chars === 250;
+  });
+  assert.equal(authors[a.document.clientID].uid, 'stu-a');
+  assert.equal(authors[a.document.clientID].chars, 'Written by A.'.length);
+  assert.equal(authors[b.document.clientID].uid, 'stu-b');
+  assert.equal(authors[b.document.clientID].bulk, 1);
+  assert.ok(authors[a.document.clientID].from <= authors[a.document.clientID].to);
+  assert.deepEqual(Object.keys(await server.readAuthors(DOC)).sort(), Object.keys(authors).sort());
+});
+
+test('a session id sent by a second account is credited to nobody', async () => {
+  const w = storedWorld();
+  const server = await start(w);
+  const a = connect(server, 'tok-a');
+  await a.ready;
+  writeParagraph(a.document, 'Mine.');
+  const idA = a.document.clientID;
+  const b = connect(server, 'tok-b');
+  await b.ready;
+  await until(() => b.document.getXmlFragment(FIELD).length === 2);
+  const clockA = Y.getState(a.document.store, idA);
+  // A leaves first: its own Yjs would pick a new id on seeing the forgery, which a test can't follow.
+  a.close();
+  open.splice(open.findIndex((item) => item.close === a.close), 1);
+  // B sends a change made with A's session id, its clock past A's last change. (Yjs itself
+  // would pick a new id on seeing its own, so the change is built in a document of its own.)
+  const forged = new Y.Doc();
+  forged.clientID = idA;
+  forged.getText('pad').insert(0, 'y'.repeat(clockA));
+  forged.getText('note').insert(0, 'Pretending to be A.');
+  Y.applyUpdate(b.document, Y.encodeStateAsUpdate(forged));
+  const authors = await asyncUntil(async () => {
+    const all = await server.readAuthors(DOC);
+    return all[idA]?.disputed ? all : null;
+  });
+  assert.equal(authors[idA].uid, 'stu-a');
+  assert.equal(authors[idA].disputed, true);
+});
+
+test('the one-time copy of old text is marked as copied, not as the copier\'s writing', async () => {
+  const w = makeWorld();
+  const server = await start(w);
+  let seed;
+  const asked = new Promise((resolve) => (seed = resolve));
+  const a = connect(server, 'tok-a', { onStateless: () => seed() });
+  await a.ready;
+  await asked;
+  // What the editor does when asked and there is older text: say so, then copy it.
+  a.provider.sendStateless(JSON.stringify({ type: 'seeding' }));
+  writeParagraph(a.document, 'Old text from Firestore.');
+  await until(() => paragraphText(a.document) === 'Old text from Firestore.');
+  const authors = await asyncUntil(async () => {
+    const all = await server.readAuthors(DOC);
+    return all[a.document.clientID] ? all : null;
+  });
+  const own = authors[a.document.clientID];
+  assert.equal(own.seededBelow, Y.getState(a.document.store, a.document.clientID));
+  assert.equal(own.chars, 0);
+  writeParagraph(a.document, 'Now my own.');
+  await asyncUntil(async () => (await server.readAuthors(DOC))[a.document.clientID].chars === 'Now my own.'.length);
+});
+
+test('a writer asked to copy older text who has none gets full credit for their typing', async () => {
+  const server = await start(makeWorld());
+  let seed;
+  const asked = new Promise((resolve) => (seed = resolve));
+  const a = connect(server, 'tok-a', { onStateless: () => seed() });
+  await a.ready;
+  await asked;
+  writeParagraph(a.document, 'Typed, not copied.'); // nothing to copy: no announcement
+  const authors = await asyncUntil(async () => {
+    const all = await server.readAuthors(DOC);
+    return all[a.document.clientID]?.chars ? all : null;
+  });
+  assert.equal(authors[a.document.clientID].chars, 'Typed, not copied.'.length);
+  assert.equal(authors[a.document.clientID].seededBelow, undefined);
+});
+
+test('only the writer asked to copy can mark a change as the copy, and only once', async () => {
+  const server = await start(makeWorld());
+  let seed;
+  const asked = new Promise((resolve) => (seed = resolve));
+  const a = connect(server, 'tok-a', { onStateless: () => seed() });
+  await a.ready;
+  await asked;
+  const b = connect(server, 'tok-b');
+  await b.ready;
+  b.provider.sendStateless(JSON.stringify({ type: 'seeding' })); // B was not asked
+  writeParagraph(b.document, 'B wrote this.');
+  a.provider.sendStateless(JSON.stringify({ type: 'seeding' }));
+  writeParagraph(a.document, 'Copied once.');
+  await until(() => b.document.getXmlFragment(FIELD).length === 2);
+  a.provider.sendStateless(JSON.stringify({ type: 'seeding' })); // a second time does nothing
+  writeParagraph(a.document, 'A wrote this.');
+  const authors = await asyncUntil(async () => {
+    const all = await server.readAuthors(DOC);
+    return all[a.document.clientID]?.chars && all[b.document.clientID] ? all : null;
+  });
+  assert.equal(authors[b.document.clientID].seededBelow, undefined);
+  assert.equal(authors[b.document.clientID].chars, 'B wrote this.'.length);
+  assert.equal(authors[a.document.clientID].chars, 'A wrote this.'.length);
+  assert.ok(authors[a.document.clientID].seededBelow > 0);
 });

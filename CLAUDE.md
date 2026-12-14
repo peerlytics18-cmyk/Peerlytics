@@ -54,6 +54,8 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Notifications and About (PEER-38).** Only the backend writes notifications, each in the person's own inbox `users/{uid}/notifications` through `backend/src/notifications/notice.js` (kind, who did it, and a link that `src/utils/notificationLinks.js` limits to screens inside the app); `firestore.rules` refuse client creates. Adding someone to a workspace asks the server to tell them (`POST /api/groups/:id/invite-notice`). The bell is `src/notifications/NotificationBell.jsx`, in the dashboard header and the admin header. `/about` (`AboutPage.jsx`) says what the app does and is linked from the login page and the footer.
 
+**Who wrote what (PEER-40).** The collab server records which account wrote with each Yjs client id (`collab/src/authors.js`, `collabAuthors`); at hand-in `src/collab/authorship.js` freezes per text block who wrote it on the report and submissions (`authorship`), and lecturers see it in `src/review/ContributionReview.jsx` ("Who wrote what" on the AI Report). A section's owner is never assumed to be its author. See `docs/editor.md`.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.

@@ -13,7 +13,11 @@ export function useLiveServer(server) {
 
 const noHold = { thaw() {}, seal() {} };
 
-/** { read(name) -> Uint8Array|null, freezeFile(groupId, fileId) -> { thaw, seal } } */
+/**
+ * { read(name) -> Uint8Array|null, authors(name) -> { clientId: { uid, ... } },
+ *   freezeFile(groupId, fileId) -> { thaw, seal } }
+ * authors() is who wrote with which editor session (collab/src/authors.js, PEER-40).
+ */
 export function liveSource(db, server = attached) {
   return {
     async read(name) {
@@ -21,6 +25,11 @@ export function liveSource(db, server = attached) {
       const snap = await db.collection('collabDocs').doc(name).get();
       const state = snap.exists ? snap.get('state') : null;
       return state ? new Uint8Array(state) : null;
+    },
+    async authors(name) {
+      if (server?.readAuthors) return server.readAuthors(name);
+      const snap = await db.collection('collabAuthors').doc(name).get();
+      return (snap.exists && snap.get('clients')) || {};
     },
     freezeFile: (groupId, fileId) => (server ? server.freezeFile(groupId, fileId) : noHold),
   };

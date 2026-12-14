@@ -21,10 +21,10 @@ const OFF = { status: 'off' };
 
 /**
  * The editor's view of one live document: its state plus { ydoc, provider, user, loadSeedHtml,
- * onSeed }. useSectionDocs builds the same shape for each section.
+ * onSeed, announceSeed }. useSectionDocs builds the same shape for each section.
  */
 export function collabObject(handle, { user, loadSeedHtml }) {
-  return { ...handle.state, ydoc: handle.ydoc, provider: handle.provider, user, loadSeedHtml, onSeed: handle.onSeed };
+  return { ...handle.state, ydoc: handle.ydoc, provider: handle.provider, user, loadSeedHtml, onSeed: handle.onSeed, announceSeed: handle.announceSeed };
 }
 
 export function useCollab({ enabled, offline = false, groupId, fileId, user, loadSeedHtml }) {

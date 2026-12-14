@@ -14,6 +14,7 @@ import { logger } from '../utils/logger';
 import { parseServerMessage } from './collab';
 
 export const CONNECT_TIMEOUT_MS = 8000;
+export const SEEDING_MESSAGE = JSON.stringify({ type: 'seeding' });
 
 /** The name of a device copy, so it can be thrown away when write access changes. */
 export const deviceCopyName = (uid, docName) => `peerlytics:${uid}:${docName}`;
@@ -85,6 +86,13 @@ export function openLiveDocument({ websocketProvider, name, uid, offline = false
         fn();
       }
       return () => seedListeners.delete(fn);
+    },
+    /**
+     * Say that the next change is the one-time copy of older text (PEER-40), so the server
+     * doesn't count it as this student's writing. Sent just before it, on the same socket.
+     */
+    announceSeed() {
+      provider.sendStateless(SEEDING_MESSAGE);
     },
     /** Close it. `forget`: also delete the device copy (its changes were refused). */
     destroy({ forget = false } = {}) {
