@@ -14,6 +14,7 @@ import {
   inviteMemberByEmail,
 } from '../firebase/firestoreService';
 import FileTypeBadge from './FileTypeBadge';
+import DeadlineInput from '../courses/DeadlineInput';
 import { logger } from '../utils/logger';
 import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME } from '../utils/ownership';
 
@@ -180,6 +181,10 @@ export default function WorkspaceDrive({
   }, [isReadOnly, workspaceId, pushToast, currentUser?.uid, currentUser?.name]);
 
   const doSaveDeadline = useCallback(async () => {
+    if (deadlineInput === null) {
+      pushToast?.('Check the deadline: a date as dd/mm/yyyy and a time as hh:mm.');
+      return;
+    }
     setSavingDeadline(true);
     try {
       await updateWorkspace(workspaceId, { deadline: deadlineInput ? new Date(deadlineInput).toISOString() : null });
@@ -354,14 +359,11 @@ export default function WorkspaceDrive({
               )}
             </div>
             <label style={{ display: 'block', fontSize: 12, color: sub, marginBottom: 6 }}>Submission deadline</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input
-                type="datetime-local"
-                value={deadlineInput}
-                disabled={isReadOnly || Boolean(workspace?.assignmentId)}
-                onChange={(e) => setDeadlineInput(e.target.value)}
-                style={{ padding: '8px 10px', borderRadius: 6, border: `1px solid ${border}`, background: bg, color: txt, fontSize: 13 }}
-              />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
+                <DeadlineInput id="workspace-deadline" value={deadlineInput} onChange={setDeadlineInput} darkMode={darkMode}
+                  disabled={isReadOnly || Boolean(workspace?.assignmentId)} />
+              </div>
               {!isReadOnly && !workspace?.assignmentId && (
                 <>
                   <button type="button" onClick={doSaveDeadline} disabled={savingDeadline}

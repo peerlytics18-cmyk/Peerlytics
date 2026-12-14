@@ -29,3 +29,29 @@ export function buildDeadline(dateText, timeText, now = Date.now()) {
   if (deadline.getTime() <= now) return { deadline: null, error: 'deadlinePast' };
   return { deadline, error: null };
 }
+
+// PEER-43: the workspace deadline fields use the same dd/mm/yyyy and hh:mm pickers as assignments
+// and keep their old value shape, "yyyy-mm-ddThh:mm" in local time (a datetime-local value).
+const pad = (n) => String(n).padStart(2, '0');
+
+/** "yyyy-mm-ddThh:mm" (or "yyyy-mm-dd") -> { date: "dd/mm/yyyy", time: "hh:mm" }, empty when unset. */
+export function splitLocalValue(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(value ?? ''));
+  if (!m) return { date: '', time: '' };
+  return { date: `${m[3]}/${m[2]}/${m[1]}`, time: m[4] ? `${m[4]}:${m[5]}` : '' };
+}
+
+/**
+ * Date and time text -> "yyyy-mm-ddThh:mm", "" when both are empty, or null when they don't
+ * make a date (the caller says so instead of saving no deadline). A date without a time is
+ * due at 23:59 that day. Past dates are allowed here; the server decides.
+ */
+export function joinLocalValue(dateText, timeText) {
+  const date = String(dateText ?? '').trim();
+  const time = String(timeText ?? '').trim();
+  if (!date && !time) return '';
+  const day = parseDate(date);
+  const t = TIME_RE.exec(time || '23:59');
+  if (!day || !t) return null;
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T${pad(Number(t[1]))}:${t[2]}`;
+}

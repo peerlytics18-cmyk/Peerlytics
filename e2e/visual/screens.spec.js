@@ -59,7 +59,7 @@ for (const dark of [false, true]) {
       await clickNav(page, label);
       await shot(page, `lecturer-${name}-${theme}`);
     }
-    await clickNav(page, 'Projects');
+    await clickNav(page, 'Workspaces');
     await page.getByText('Visual check workspace').first().click();
     await page.waitForTimeout(1200);
     await shot(page, `lecturer-files-${theme}`);
