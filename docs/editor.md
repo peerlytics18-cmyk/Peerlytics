@@ -87,6 +87,19 @@ What is handed in is built on the server from the live documents, never taken fr
 
 The deadline job uses the same `write.js`. When live editing runs in another process, the API reads `collabDocs` and cannot freeze; that server still closes the file once `files/{id}.submitted` is set or the deadline passes.
 
+## Who wrote what (PEER-40)
+
+Every piece of text in a live document keeps the Yjs client id of the editor session that typed it. A browser can choose any client id, so on its own that proves nothing. The collab server knows which signed-in account sent each change, so it records per document which account wrote with which client id (`collab/src/authors.js`, stored in `collabAuthors/{name}` with the document):
+
+- `from` / `to`: the first and last change from that session; `chars`: characters it inserted (kept or later deleted); `bulk`: changes that inserted 200 or more characters at once.
+- A client id sent by a second account is **disputed**: its text is credited to nobody, so nobody can make text look like someone else's.
+- The one-time copy of older text (seeding) is announced by the browser just before it is sent (`announceSeed` in `src/collab/liveDoc.js`), and only the browser that was asked can announce it, once. That text is credited to nobody ("copied in").
+- Text written before PEER-40 has no record and shows as "not recorded".
+
+At hand-in, `backend/src/submissions/liveContent.js` walks each section's text with `src/collab/authorship.js` and freezes `authorship` on the report and the submissions: the authors (with names), and per text block of the submitted HTML (`p`, `h1`-`h6`, `pre`, in order, section titles included) its runs `[author, length, ...]`, when it was written and who started it. Folders have none.
+
+Lecturers open it with **Who wrote what** on the AI Report screen (`src/review/ContributionReview.jsx`): the whole submitted document, **Highlight by student** to colour each run by its writer (fixed colours from the validated palette, with an underline, so colour is never the only cue), the share of the text per student, per section (owner and who actually wrote it) and per writing session. Clicking or pressing Enter on a paragraph shows its section and owner, who wrote how much, who started it, who else wrote in it, when, and the pastes recorded in it. A paragraph whose text doesn't match the record is left uncoloured and counted. The view says that owning a section is not writing it, and that the numbers are evidence, not a grade.
+
 ## Live editing inside the API
 
 On Render the API serves live editing itself at `/collab` (`backend/src/collab/attach.js`): the same Hocuspocus server and checks as `collab/src`, on the API's HTTP server and Firebase Admin SDK. Other WebSocket paths are refused. Without Admin credentials, with `COLLAB_ENABLED=false`, or when `collab/`'s packages are missing, live editing is off with one log line and the website keeps the old Firestore sync. On shutdown every open document is stored first. `node collab/src/index.js` still runs it alone on `COLLAB_PORT` for local work.

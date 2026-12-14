@@ -89,6 +89,7 @@ const COLLEGE_ROUTES = [
   ['DELETE', '/api/college/lecturers/le-1'],
   ['PATCH', '/api/college/lecturers/le-1', { name: 'Karma Wangdi' }],
   ['POST', '/api/college/lecturers/le-1/delete', { reason: 'Left the college' }],
+  ['POST', '/api/college/former-lecturers/le-0/hand-over', { reason: 'Lecturer left', successorId: 'le-1' }],
   ['PUT', '/api/college/seats/le'],
   ['DELETE', '/api/college/seats/le'],
   ['GET', '/api/college/courses'],
@@ -195,6 +196,27 @@ describe('accounts (PEER-35)', () => {
       assert.equal(r.body.code, 'INVALID_BODY', JSON.stringify(body));
     }
     assert.equal((await call('POST', '/api/college/lecturers/le-1/delete', { token: 'college', body: {} })).body.code, 'INVALID_BODY');
+    assert.equal(calls.length, 0);
+  });
+
+  test('PEER-41: who takes over goes to the store; a hand-over needs a successor and a reason', async () => {
+    await call('POST', '/api/billing/users/le-1/delete', { token: 'super', body: { reason: 'Left', successorId: 'le-2' } });
+    await call('DELETE', '/api/college/lecturers/le-1', { token: 'college', body: { successorId: 'le-2' } });
+    await call('POST', '/api/college/former-lecturers/le-0/hand-over', { token: 'college', body: { reason: 'Left', successorId: 'le-2' } });
+    assert.deepEqual(
+      calls.map(({ method, args }) => [method, ...args.slice(0, 3).map((a) => (a && typeof a === 'object' && 'uid' in a ? a.uid : a))]),
+      [
+        ['deleteAccount', 'le-1', { reason: 'Left', successorId: 'le-2' }, 'sa'],
+        ['removeLecturer', 'cst', 'le-1', 'ca'],
+        ['handOverFormer', 'cst', 'le-0', { reason: 'Left', successorId: 'le-2' }],
+      ]
+    );
+    assert.deepEqual(calls[1].args[3], { successorId: 'le-2' });
+    calls.length = 0;
+    for (const body of [{ reason: 'Left' }, { successorId: 'le-2' }, { reason: 'Left', successorId: 'a/b' }, { reason: 'Left', successorId: 'le-2', extra: 1 }]) {
+      assert.equal((await call('POST', '/api/college/former-lecturers/le-0/hand-over', { token: 'college', body })).body.code, 'INVALID_BODY', JSON.stringify(body));
+    }
+    assert.equal((await call('DELETE', '/api/college/lecturers/le-1', { token: 'college', body: { reason: 'x' } })).body.code, 'INVALID_BODY');
     assert.equal(calls.length, 0);
   });
 });

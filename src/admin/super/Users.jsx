@@ -6,11 +6,13 @@ import Icon from '../icons';
 import { downloadCsv } from '../csv';
 import { billingApi } from '../../api';
 import { subscribeAllUsers, subscribeColleges } from '../../firebase/firestoreService';
-import { ROLES_WITH_COLLEGE, USER_CSV_COLUMNS, accountNameError, deleteAccountErrors, reasonError, roleChangeErrors, userCsvRows, userRows } from '../adminLogic';
-import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, useAction, useLive } from '../ui';
+import { ROLES_WITH_COLLEGE, USER_CSV_COLUMNS, accountNameError, deleteAccountErrors, reasonError, successorOptions, roleChangeErrors, userCsvRows, userRows } from '../adminLogic';
+import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, SuccessorField, useAction, useLive } from '../ui';
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
 const ASSIGNABLE = ['student', 'lecturer', 'collegeAdmin'];
+// PEER-41: a lecturer who stops teaching at their college hands over their classes and modules.
+const leavesTeaching = (c) => c.row.role === 'lecturer' && Boolean(c.row.collegeId) && (c.role !== 'lecturer' || c.collegeId !== c.row.collegeId);
 
 export default function Users({ user }) {
   const users = useLive((cb) => subscribeAllUsers(cb), []);
@@ -39,6 +41,7 @@ export default function Users({ user }) {
         billingApi.setUserRole(changing.row.uid, changing.role, {
           collegeId: ROLES_WITH_COLLEGE.has(changing.role) ? changing.collegeId : null,
           reason: changing.reason.trim(),
+          successorId: leavesTeaching(changing) ? changing.successorId || undefined : undefined,
         }),
       `${changing.row.name} is now a ${ROLE_LABEL[changing.role].toLowerCase()}. They must sign in again.`
     );
@@ -72,7 +75,7 @@ export default function Users({ user }) {
     setErrors(e);
     if (Object.keys(e).length) return;
     const r = await run(
-      () => billingApi.deleteUser(deleting.row.uid, { reason: deleting.reason.trim() }),
+      () => billingApi.deleteUser(deleting.row.uid, { reason: deleting.reason.trim(), successorId: deleting.successorId || undefined }),
       `${deleting.row.name}’s account is deleted.`
     );
     if (r.ok) setDeleting(null);
@@ -144,7 +147,7 @@ export default function Users({ user }) {
                               variant="secondary"
                               disabled={locked || busy}
                               title={locked ? 'Super admins can’t be changed here' : undefined}
-                              onClick={() => { setChanging({ row: r, role: ASSIGNABLE.includes(r.role) ? r.role : 'student', collegeId: r.collegeId || '', reason: '' }); setErrors({}); }}
+                              onClick={() => { setChanging({ row: r, role: ASSIGNABLE.includes(r.role) ? r.role : 'student', collegeId: r.collegeId || '', reason: '', successorId: '' }); setErrors({}); }}
                             >
                               Change role
                             </Button>
@@ -168,7 +171,7 @@ export default function Users({ user }) {
                               size="sm"
                               variant="ghostDanger"
                               disabled={locked || busy}
-                              onClick={() => { setDeleting({ row: r, reason: '', confirm: '' }); setErrors({}); }}
+                              onClick={() => { setDeleting({ row: r, reason: '', confirm: '', successorId: '' }); setErrors({}); }}
                             >
                               Delete
                             </Button>
@@ -204,6 +207,15 @@ export default function Users({ user }) {
               </select>
             </Field>
           )}
+          {leavesTeaching(changing) && (
+            // PEER-41: the server refuses (HAND_OVER_REQUIRED) when they own classes or modules.
+            <SuccessorField
+              options={successorOptions(userRows(users.data || [], colleges.data || []), { uid: changing.row.uid, collegeId: changing.row.collegeId })}
+              value={changing.successorId}
+              required={false}
+              onChange={(successorId) => setChanging((c) => ({ ...c, successorId }))}
+            />
+          )}
           <Field label="Reason (written to the audit log)" error={errors.reason}>
             <textarea value={changing.reason} onChange={(e) => setChanging((c) => ({ ...c, reason: e.target.value }))} />
           </Field>
@@ -233,6 +245,15 @@ export default function Users({ user }) {
           <Banner tone="warn" title="This can’t be undone.">
             They can no longer sign in, and they are taken out of their workspaces and their college’s seat. Work already handed in for an assignment is kept.
           </Banner>
+          {deleting.row.role === 'lecturer' && (
+            // PEER-41: the server refuses (HAND_OVER_REQUIRED) when they own classes or modules.
+            <SuccessorField
+              options={successorOptions(userRows(users.data || [], colleges.data || []), { uid: deleting.row.uid, collegeId: deleting.row.collegeId })}
+              value={deleting.successorId}
+              required={false}
+              onChange={(successorId) => setDeleting((d) => ({ ...d, successorId }))}
+            />
+          )}
           <Field label="Reason (written to the audit log)" error={errors.reason}>
             <textarea value={deleting.reason} onChange={(e) => setDeleting((d) => ({ ...d, reason: e.target.value }))} />
           </Field>

@@ -5,13 +5,14 @@
 //   loadSection(groupId, fileId, sectionId) -> the section's Firestore data or null (PEER-32)
 //   hasSections(groupId, fileId) -> true once the file is split into sections
 //   watchSection(groupId, fileId, sectionId, onData) -> stop(); onData(data or null) on every change
-//   storage            -> { load(name), store(name, state) } (storage.js)
+//   storage            -> { load(name), store(name, state), authors?: { load, save } } (storage.js)
 import { Hocuspocus, OutgoingMessage } from '@hocuspocus/server';
 import { WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 import { canWriteSection, deadlineMs, decideAccess, documentName, parseDocumentName } from './access.js';
-import { createSeedCoordinator } from './seed.js';
+import { SEEDING_TYPE, createSeedCoordinator } from './seed.js';
 import { createCollabMetrics } from './metrics.js';
+import { createAuthorRegistry } from './authors.js';
 
 // The editor's Yjs fragment (src/collab/collab.js COLLAB_FIELD; y-prosemirror).
 export const FIELD = 'default';
@@ -42,6 +43,8 @@ export function createCollabServer({
   metrics = createCollabMetrics(),
 }) {
   const seeds = createSeedCoordinator();
+  // Who wrote with which client id (PEER-40). Storage without it keeps nothing.
+  const authors = createAuthorRegistry(storage.authors || { load: async () => null, save: async () => {} }, { log });
   const deadlineTimers = new Map(); // connection -> timer
   const closed = new WeakSet(); // connections the deadline made read-only for good
   // Open section documents: name -> { stop, connections: Map(connection -> uid) }. A change of
@@ -215,6 +218,7 @@ export function createCollabServer({
 
     async onLoadDocument({ documentName: name, document }) {
       metrics.documents.inc();
+      await authors.open(name);
       const state = await storage.load(name);
       if (state && state.byteLength) {
         Y.applyUpdate(document, state);
@@ -257,8 +261,27 @@ export function createCollabServer({
       });
     },
 
+    // The client asked to seed says its next change is the copy of older text (PEER-40).
+    async onStateless({ connection, documentName: name, payload }) {
+      let message;
+      try {
+        message = JSON.parse(payload);
+      } catch {
+        return;
+      }
+      if (message?.type === SEEDING_TYPE && !connection.readOnly) seeds.seeding(name, connection.socketId);
+    },
+
+    // A change from a connection: note which account wrote with which client id (authors.js).
+    // Read-only connections never get here; their changes are refused before they apply.
+    async onChange({ documentName: name, update, context, socketId }) {
+      if (!context?.uid || !update) return;
+      authors.record(name, context.uid, update, { seed: seeds.takeSeedChange(name, socketId) });
+    },
+
     async onStoreDocument({ documentName, document }) {
       try {
+        await authors.flush(documentName);
         await storage.store(documentName, Y.encodeStateAsUpdate(document));
       } catch (err) {
         metrics.storeErrors.inc();
@@ -270,6 +293,7 @@ export function createCollabServer({
     async afterUnloadDocument({ documentName }) {
       metrics.documents.dec();
       seeds.forget(documentName);
+      authors.forget(documentName);
     },
   });
 
@@ -341,6 +365,8 @@ export function createCollabServer({
         },
       };
     },
+    /** Who wrote with which client id in a document (authors.js): { clientId: { uid, ... } }. */
+    readAuthors: (name) => authors.read(name),
     /** A document's latest state: from memory while it is open, else as stored. Uint8Array or null. */
     async readDocument(name) {
       const open = server.documents.get(name);

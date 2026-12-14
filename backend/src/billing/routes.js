@@ -11,6 +11,9 @@ import { createMailer } from './mailer.js';
 import {
   accountEditBody,
   collegeEditBody,
+  deleteAccountBody,
+  handOverBody,
+  removeLecturerBody,
   appointBody,
   checkInfoQuery,
   checkPaymentBody,
@@ -239,7 +242,7 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   const deleteAccount = wrap(async (req, res) => {
     const uid = id(req, res);
     if (!uid) return undefined;
-    const body = parse(reasonBody, req.body, res);
+    const body = parse(deleteAccountBody, req.body, res);
     if (!body) return undefined;
     return res.json(await req.store.deleteAccount(uid, body, req.actor));
   });
@@ -277,7 +280,18 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   router.delete('/college/lecturers/:id', collegeAdmin, wrap(async (req, res) => {
     const uid = id(req, res);
     if (!uid) return undefined;
-    return res.json(await req.store.removeLecturer(req.user.collegeId, uid, req.actor));
+    const body = parse(removeLecturerBody, req.body || {}, res);
+    if (!body) return undefined;
+    return res.json(await req.store.removeLecturer(req.user.collegeId, uid, req.actor, body));
+  }));
+
+  // PEER-41: classes and modules of someone who is no longer a lecturer here go to another one.
+  router.post('/college/former-lecturers/:id/hand-over', collegeAdmin, wrap(async (req, res) => {
+    const uid = id(req, res);
+    if (!uid) return undefined;
+    const body = parse(handOverBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.handOverFormer(req.user.collegeId, uid, body, req.actor));
   }));
 
   router.put('/college/seats/:id', collegeAdmin, wrap(async (req, res) => {

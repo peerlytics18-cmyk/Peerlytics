@@ -26,10 +26,13 @@ function state(fragments) {
 }
 
 /** Just enough Firestore for readLiveFile: groups/{g}/files/{f}/sections and collabDocs. */
-function fakeDb({ sections = {}, collabDocs = {} } = {}) {
+function fakeDb({ sections = {}, collabDocs = {}, users = {} } = {}) {
   const docs = Object.entries(sections).map(([id, data]) => ({ id, data: () => data }));
   return {
+    // users/{uid} for the authors' names
+    getAll: async (...refs) => refs.map((ref) => ({ id: ref.id, exists: ref.id in users, get: (k) => users[ref.id]?.[k] })),
     collection(top) {
+      if (top === 'users') return { doc: (id) => ({ id }) };
       if (top === 'collabDocs') {
         return { doc: (id) => ({ get: async () => ({ exists: id in collabDocs, get: () => collabDocs[id] }) }) };
       }
@@ -42,7 +45,10 @@ const memorySource = (states) => ({ read: async (n) => states[n] ?? null });
 test('without sections the whole-file live document is the text', async () => {
   const source = memorySource({ [name()]: state({ default: ['Rivers & lakes.', 'Second.'] }) });
   const out = await readLiveFile({ db: fakeDb(), groupId: G, fileId: F, source });
-  assert.deepEqual(out, { html: '<p>Rivers &amp; lakes.</p><p>Second.</p>', text: 'Rivers & lakes.\n\nSecond.', tabs: null });
+  const { authorship, ...rest } = out;
+  assert.deepEqual(rest, { html: '<p>Rivers &amp; lakes.</p><p>Second.</p>', text: 'Rivers & lakes.\n\nSecond.', tabs: null });
+  // No records of who wrote it (text from before PEER-40): every block is 'not recorded'.
+  assert.deepEqual(authorship, { version: 1, authors: [], blocks: [{ n: 15, section: 0, runs: [-1, 15] }, { n: 7, section: 0, runs: [-1, 7] }] });
 });
 
 test('sections are joined in outline order with their titles, and who wrote what is frozen with them', async () => {
@@ -99,4 +105,47 @@ test('the live source reads the running collab server, else what collabDocs stor
   await running.read(name());
   running.freezeFile(G, F);
   assert.deepEqual(calls, [['read', name()], ['freeze', G, F]]);
+});
+
+test('who wrote which text comes from the collab server\'s records, per section, with names', async () => {
+  // Pema writes the introduction; Dorji writes the method, which Pema owns.
+  const write = (clientID, text) => {
+    const doc = new Y.Doc();
+    doc.clientID = clientID;
+    const p = new Y.XmlElement('paragraph');
+    doc.getXmlFragment('default').insert(0, [p]);
+    p.insert(0, [new Y.XmlText(text)]);
+    return { state: Y.encodeStateAsUpdate(doc) };
+  };
+  const intro = write(1, 'Why rivers matter.');
+  const method = write(2, 'We asked ten villages.');
+  const sections = {
+    default: { title: 'Intro', order: 0, parentId: null, ownerId: 'pema' },
+    b: { title: 'Method', order: 1, parentId: null, ownerId: 'pema' },
+  };
+  const authors = {
+    [name('default')]: { 1: { uid: 'pema', from: 10, to: 20, chars: 18 } },
+    [name('b')]: { 2: { uid: 'dorji', from: 30, to: 40, chars: 22 } },
+  };
+  const source = {
+    read: async (n) => ({ [name('default')]: intro.state, [name('b')]: method.state })[n] ?? null,
+    authors: async (n) => authors[n] || {},
+  };
+  const db = fakeDb({ sections, users: { pema: { name: 'Pema' }, dorji: { name: 'Dorji' } } });
+  const out = await readLiveFile({ db, groupId: G, fileId: F, source });
+  assert.deepEqual(out.authorship.authors.map((a) => [a.uid, a.name, a.chars]), [['pema', 'Pema', 18], ['dorji', 'Dorji', 22]]);
+  assert.deepEqual(out.authorship.blocks, [
+    { n: 5, title: true, section: 0, runs: [] },
+    { n: 18, section: 0, runs: [0, 18], from: 10, to: 20, origin: 0 },
+    { n: 6, title: true, section: 1, runs: [] },
+    { n: 22, section: 1, runs: [1, 22], from: 30, to: 40, origin: 1 },
+  ]);
+  assert.equal(out.tabs[1].ownerId, 'pema'); // the owner is kept, and is not the author
+});
+
+test('the live source reads who wrote what from the running server, else from collabAuthors', async () => {
+  const db = { collection: () => ({ doc: () => ({ get: async () => ({ exists: true, get: () => ({ 1: { uid: 'u' } }) }) }) }) };
+  assert.deepEqual(await liveSource(db, null).authors(name()), { 1: { uid: 'u' } });
+  const server = { readAuthors: async () => ({ 2: { uid: 'v' } }) };
+  assert.deepEqual(await liveSource(db, server).authors(name()), { 2: { uid: 'v' } });
 });

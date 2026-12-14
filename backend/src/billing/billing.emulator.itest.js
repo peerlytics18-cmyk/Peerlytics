@@ -708,3 +708,118 @@ describe('editing and removing an institution (PEER-36)', () => {
     await assert.rejects(store.removeCollege('cst', { reason: 'Again' }, actor), { code: 'COLLEGE_NOT_FOUND' });
   });
 });
+
+describe('handing over a lecturer’s classes and modules (PEER-41)', () => {
+  beforeEach(setUp);
+  const collegeAdmin = { uid: 'ca-1', email: 'ca@cst.edu.bt', name: 'College Admin', role: 'collegeAdmin', collegeId: 'cst' };
+  const superAdmin = { ...actor, role: 'superAdmin', collegeId: null };
+
+  async function account(uid, role, collegeId = null, extra = {}) {
+    const email = `${uid}@cst.edu.bt`;
+    await auth.createUser({ uid, email, displayName: uid });
+    await auth.setCustomUserClaims(uid, { role, collegeId });
+    await db.doc(`users/${uid}`).set({ name: uid, email, role, collegeId, ...extra });
+  }
+
+  /** lec-1 made class 4IT and module CTE308 in it, with one assignment group handed in to them. */
+  async function teaching() {
+    await account('lec-1', 'lecturer', 'cst');
+    await account('lec-2', 'lecturer', 'cst');
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturers: [{ uid: 'lec-1', name: 'lec-1' }], studentCount: 1 });
+    await db.doc('classes/c1/members/lec-1').set({ name: 'lec-1', role: 'lecturer' });
+    await db.doc('courses/m1').set({ classId: 'c1', className: '4IT', code: 'CTE308', title: 'Testing', ownerId: 'lec-1', lecturerIds: ['lec-1'], lecturerName: 'lec-1' });
+    await db.doc('groups/g1').set({ name: 'Group 1', collegeId: 'cst', courseId: 'm1', assignmentId: 'a1', memberIds: ['stu-1'], lecturerIds: ['lec-1'], submittedToLecturers: ['lec-1'] });
+  }
+
+  async function heldBy(uid) {
+    const [c, m, g, member, old] = await Promise.all(['classes/c1', 'courses/m1', 'groups/g1', `classes/c1/members/${uid}`, 'classes/c1/members/lec-1'].map((p) => db.doc(p).get()));
+    return {
+      class: [c.get('ownerId'), c.get('lecturerIds'), c.get('lecturers').map((l) => l.uid)],
+      module: [m.get('ownerId'), m.get('lecturerIds'), m.get('lecturerName')],
+      group: [g.get('lecturerIds'), g.get('submittedToLecturers')],
+      member: member.exists ? member.get('role') : null,
+      oldMember: old.exists,
+    };
+  }
+
+  test('deleting a lecturer who owns classes needs someone to take over', async () => {
+    await teaching();
+    assert.equal((await store.lecturers('cst')).lecturers.find((l) => l.uid === 'lec-1').mustHandOver, true);
+    assert.equal((await store.lecturers('cst')).lecturers.find((l) => l.uid === 'lec-2').mustHandOver, false);
+    await assert.rejects(store.deleteAccount('lec-1', { reason: 'Left' }, collegeAdmin), { code: 'HAND_OVER_REQUIRED' });
+    assert.equal((await db.doc('users/lec-1').get()).exists, true, 'nothing changed');
+    for (const bad of ['lec-1', 'ca-1', 'nobody']) {
+      await assert.rejects(store.deleteAccount('lec-1', { reason: 'Left', successorId: bad }, collegeAdmin), { code: 'SUCCESSOR_INVALID' });
+    }
+    await account('lec-x', 'lecturer', 'gcit');
+    await assert.rejects(store.deleteAccount('lec-1', { reason: 'Left', successorId: 'lec-x' }, collegeAdmin), { code: 'SUCCESSOR_INVALID' });
+  });
+
+  test('deleting with a successor: they own the class and module, teach the group and see what was handed in', async () => {
+    await teaching();
+    await store.deleteAccount('lec-1', { reason: 'Left', successorId: 'lec-2' }, collegeAdmin);
+    assert.deepEqual(await heldBy('lec-2'), {
+      class: ['lec-2', ['lec-2'], ['lec-2']],
+      module: ['lec-2', ['lec-2'], 'lec-2'],
+      group: [['lec-2'], ['lec-2']],
+      member: 'lecturer',
+      oldMember: false,
+    });
+    const [entry] = (await db.collection('auditLog').get()).docs.map((d) => d.data());
+    assert.deepEqual([entry.action, entry.details.handedTo, entry.details.classes, entry.details.modules, entry.details.groups], ['Account deleted', 'lec-2', 1, 1, 1]);
+  });
+
+  test('a lecturer who only joined someone else’s class leaves without a hand-over', async () => {
+    await teaching();
+    await account('lec-3', 'lecturer', 'cst');
+    await db.doc('classes/c1').update({ lecturerIds: ['lec-1', 'lec-3'], lecturers: [{ uid: 'lec-1', name: 'lec-1' }, { uid: 'lec-3', name: 'lec-3' }] });
+    await store.deleteAccount('lec-3', { reason: 'Left' }, collegeAdmin);
+    const c = (await db.doc('classes/c1').get()).data();
+    assert.deepEqual([c.ownerId, c.lecturerIds], ['lec-1', ['lec-1']]);
+  });
+
+  test('a super admin deletes a lecturer with a successor from the same college', async () => {
+    await teaching();
+    await assert.rejects(store.deleteAccount('lec-1', { reason: 'Left' }, superAdmin), { code: 'HAND_OVER_REQUIRED' });
+    await store.deleteAccount('lec-1', { reason: 'Left', successorId: 'lec-2' }, superAdmin);
+    assert.equal((await heldBy('lec-2')).module[0], 'lec-2');
+  });
+
+  test('removing a lecturer hands over too, before they become a free account', async () => {
+    await teaching();
+    await assert.rejects(store.removeLecturer('cst', 'lec-1', collegeAdmin), { code: 'HAND_OVER_REQUIRED' });
+    assert.equal((await auth.getUser('lec-1')).customClaims.role, 'lecturer', 'still a lecturer after the refusal');
+    await store.removeLecturer('cst', 'lec-1', collegeAdmin, { successorId: 'lec-2' });
+    assert.equal((await auth.getUser('lec-1')).customClaims.role, 'student');
+    assert.equal((await heldBy('lec-2')).class[0], 'lec-2');
+  });
+
+  test('classes and modules left by someone deleted earlier are listed and can be handed over', async () => {
+    await teaching();
+    // Before PEER-41: the account went, its classes and modules stayed with its uid.
+    await db.doc('users/lec-1').delete();
+    await auth.deleteUser('lec-1');
+    const before = await store.classes('cst');
+    assert.deepEqual(before.formerLecturers, [{ uid: 'lec-1', name: 'lec-1', classes: ['4IT'], modules: ['CTE308 Testing'] }]);
+    assert.equal(before.classes[0].orphaned, true);
+    assert.equal(before.classes[0].modules[0].orphaned, true);
+
+    await assert.rejects(store.handOverFormer('cst', 'lec-2', { successorId: 'lec-2', reason: 'Fix' }, collegeAdmin), { code: 'STILL_A_LECTURER' });
+    await assert.rejects(store.handOverFormer('cst', 'nobody', { successorId: 'lec-2', reason: 'Fix' }, collegeAdmin), { code: 'NOTHING_TO_HAND_OVER' });
+    await assert.rejects(store.handOverFormer('cst', 'lec-1', { successorId: 'ca-1', reason: 'Fix' }, collegeAdmin), { code: 'SUCCESSOR_INVALID' });
+
+    assert.deepEqual(await store.handOverFormer('cst', 'lec-1', { successorId: 'lec-2', reason: 'Lecturer left' }, collegeAdmin), { uid: 'lec-1', handedTo: 'lec-2', classes: 1, modules: 1, groups: 1 });
+    assert.equal((await heldBy('lec-2')).module[0], 'lec-2');
+    const after = await store.classes('cst');
+    assert.deepEqual([after.formerLecturers, after.classes[0].orphaned], [[], false]);
+    assert.ok((await auditActions()).includes('Teaching handed over'));
+  });
+
+  test('another college’s classes are never handed over', async () => {
+    await teaching();
+    await db.doc('classes/c1').update({ collegeId: 'gcit' });
+    await db.doc('groups/g1').update({ collegeId: 'gcit' });
+    await db.doc('users/lec-1').delete();
+    await assert.rejects(store.handOverFormer('cst', 'lec-1', { successorId: 'lec-2', reason: 'Fix' }, collegeAdmin), { code: 'NOTHING_TO_HAND_OVER' });
+  });
+});

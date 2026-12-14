@@ -12,6 +12,8 @@ export const adminSetRoleBody = z
     collegeId: z.string().trim().min(1).max(128).nullable().optional(),
     // Why the role changed, for the audit log. The admin screens always send one.
     reason: z.string().trim().max(500).optional(),
+    // PEER-41: who takes over the classes and modules of a lecturer who stops being one there.
+    successorId: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/).optional(),
   })
   .strict()
   .refine((b) => b.role !== 'superAdmin' || b.collegeId == null, {

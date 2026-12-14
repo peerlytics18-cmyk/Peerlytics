@@ -28,7 +28,7 @@ import {
   userCsvRows,
   waitingFor,
   subscriptionRows,
-  userRows,
+  userRows, successorError, successorOptions
 } from './adminLogic.js';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav.js';
 import { DAY_MS } from '../utils/billing.js';
@@ -298,4 +298,21 @@ test('super admin home: waiting work oldest first, plans ending soon or in grace
   ]);
   assert.equal(out.todo[0].text, 'The oldest has waited 3 days.');
   assert.deepEqual(superHome({}).todo, []);
+});
+
+test('PEER-41: who can take over a leaving lecturer: active lecturers of the same college, not them', () => {
+  const people = [
+    { uid: 'a', name: 'Zangmo', role: 'lecturer', collegeId: 'cst' },
+    { uid: 'b', name: 'Karma', role: 'lecturer', collegeId: 'cst' },
+    { uid: 'c', name: 'Other college', role: 'lecturer', collegeId: 'gcit' },
+    { uid: 'd', name: 'Student', role: 'student', collegeId: 'cst' },
+    { uid: 'e', name: 'Suspended', role: 'lecturer', collegeId: 'cst', suspended: true },
+    { uid: 'f', email: 'f@cst.edu.bt', role: 'lecturer', collegeId: 'cst' },
+  ];
+  assert.deepEqual(successorOptions(people, { uid: 'a', collegeId: 'cst' }).map((o) => o.name), ['f@cst.edu.bt', 'Karma']);
+  // The college admin's own list has no role or college: everyone in it is a lecturer there.
+  assert.deepEqual(successorOptions([{ uid: 'a', name: 'A' }, { uid: 'b', name: 'B' }], { uid: 'a' }).map((o) => o.uid), ['b']);
+  assert.equal(successorError(true, ''), 'Choose who takes over their classes and modules.');
+  assert.equal(successorError(true, 'b'), '');
+  assert.equal(successorError(false, ''), '');
 });
