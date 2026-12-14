@@ -192,6 +192,8 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     await commitAll(writes);
     // Their own inbox; deleting the profile leaves its subcollections behind.
     await db.recursiveDelete(inbox(db, uid));
+    // PEER-43: and the devices they turned push on for.
+    await db.recursiveDelete(db.collection('users').doc(uid).collection('fcmTokens'));
     // Last: if anything above failed, the account is still there and the delete can be tried again.
     await auth.deleteUser(uid);
     return { uid, deleted: true };

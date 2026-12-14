@@ -77,6 +77,7 @@ export function createApi(client) {
     deleteClass: (id) => client.request(`/api/classes/${seg(id)}`, { method: 'DELETE' }),
     listClassMembers: async (id) => (await client.request(`/api/classes/${seg(id)}/members`)).members,
     removeClassMember: (id, uid) => client.request(`/api/classes/${seg(id)}/members/${seg(uid)}`, { method: 'DELETE' }),
+    leaveClass: (id) => client.request(`/api/classes/${seg(id)}/leave`, { method: 'POST', body: {} }),
     listMyCourses: async () => (await client.request('/api/courses')).courses,
     createCourse: (body) => client.request('/api/courses', { method: 'POST', body }),
     getCourse: (id) => client.request(`/api/courses/${seg(id)}`),

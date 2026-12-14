@@ -14,7 +14,7 @@ Every advanced feature sits behind a flag in **Firebase Remote Config**. If a fl
 | `yjs_enabled` | boolean | `false` | Kezang (2.2) | The old Firestore document sync; no collab server connection |
 | `doc_tabs_enabled` | boolean | `false` | Kezang (2.3), Ngawang (3.9) | One document body, no sections. On: each document is split into sections with owners (PEER-32, `docs/editor.md`). Also off when `yjs_enabled` is off. Once documents have sections, turning it off again shows the old whole-file copy |
 | `offline_enabled` | boolean | `false` | Kezang (3.2) | No local copy on the device and no offline badge. Also off when `yjs_enabled` is off |
-| `push_enabled` | boolean | `false` | Sangay (3.8) | No push permission prompt; in-app and email notifications only |
+| `push_enabled` | boolean | `false` | Sangay (3.8) | No push permission prompt; in-app and email notifications only. On: Profile settings offers push per device (needs `VITE_FIREBASE_VAPID_KEY`), and the API sends a copy of each new notice (`backend/src/notifications/push.js`). |
 | `csv_invite_enabled` | boolean | `false` | Kezang (3.6) | No CSV upload; invites are one by one |
 | `docx_export_enabled` | boolean | `false` | Ngawang (4.4) | No "Download Word" or "Print / Save as PDF", and no Merge & Preview on documents without sections. On: Word files keep pictures; PDF comes from the browser's print dialog (PEER-33) |
 | `licensing_enabled` | boolean | `false` | Tshewang (3.10) | No **Colleges and licences** tab and no `/api/admin/colleges` routes (404 `FEATURE_DISABLED`). When on, licences are recorded but limits are not enforced yet |

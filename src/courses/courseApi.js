@@ -2,7 +2,7 @@
 // passes these methods as `courseApi`; each returns a promise and throws ApiError on failure.
 //
 //   listClasses()  createClass({ name })  useCode(code)  updateClass(id, { joinEnabled | newCodes })
-//   deleteClass(id)  listClassMembers(id)  removeClassMember(id, uid)
+//   deleteClass(id)  listClassMembers(id)  removeClassMember(id, uid)  leaveClass(id) (a student, PEER-43)
 //   listMyCourses()  createCourse({ classId, code, title, description })  getCourse(id)
 //   postAnnouncement(courseId, { body })  editAnnouncement(courseId, id, { body })  deleteAnnouncement(courseId, id)
 //   updateCourse(id, { code?, title?, description? })  deleteCourse(id)   (only without assignments)
@@ -30,6 +30,7 @@ export const COURSE_API_METHODS = Object.freeze([
   'deleteClass',
   'listClassMembers',
   'removeClassMember',
+  'leaveClass',
   'listMyCourses',
   'createCourse',
   'getCourse',

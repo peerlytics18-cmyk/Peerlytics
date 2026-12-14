@@ -6,6 +6,7 @@ import { sendError, zodDetails } from '../auth/errors.js';
 import { getAdmin } from '../auth/firebaseAdmin.js';
 import { limitPerUser } from '../auth/limitPerUser.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
+import { emptyBody } from '../auth/roles.js';
 import {
   announcementBody, assignmentBody, assignmentPatch, classBody, classPatch, courseBody, coursePatch, groupId, joinBody, joinGroupBody, moveBody,
   uidParam, uuidParam,
@@ -99,6 +100,14 @@ export function createCourseRouter({ getClients = getAdmin, store, now = Date.no
     const memberId = parse(uidParam, req.params.uid);
     const { role } = await courses.removeClassMember(req.user.uid, idOf(req), memberId);
     if (role === 'student') await mirror(memberId, '');
+    res.json({ ok: true });
+  }));
+
+  // PEER-43: a student leaves their own class.
+  router.post('/classes/:id/leave', student, wrap(async (req, res) => {
+    parse(emptyBody, req.body ?? {});
+    await courses.leaveClass(req.user.uid, idOf(req));
+    await mirror(req.user.uid, '');
     res.json({ ok: true });
   }));
 

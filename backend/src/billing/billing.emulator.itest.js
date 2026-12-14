@@ -855,11 +855,13 @@ describe('deleting your own account (PEER-42)', () => {
     await db.doc('groups/own').set({ name: 'Own', memberIds: ['stu-1', 'stu-2'], lecturerIds: [] });
     await db.doc('groups/course').set({ name: 'Group 1', assignmentId: 'a1', memberIds: ['stu-1'], lecturerIds: ['lec-1'] });
     await db.doc('users/stu-1/notifications/n1').set({ message: 'hi' });
+    await db.doc('users/stu-1/fcmTokens/tok').set({ token: 'tok' });
 
     assert.deepEqual(await store.deleteOwnAccount(me('stu-1', 'student')), { uid: 'stu-1', deleted: true });
     await assert.rejects(auth.getUser('stu-1'), { code: 'auth/user-not-found' });
     const [profile, place, member, klass, note] = await Promise.all(['users/stu-1', 'studentClasses/stu-1', 'classes/c1/members/stu-1', 'classes/c1', 'users/stu-1/notifications/n1'].map((p) => db.doc(p).get()));
     assert.deepEqual([profile.exists, place.exists, member.exists, klass.get('studentCount'), note.exists], [false, false, false, 1, false]);
+    assert.equal((await db.doc('users/stu-1/fcmTokens/tok').get()).exists, false, 'PEER-43: push tokens go too');
     assert.deepEqual((await db.doc('groups/own').get()).get('memberIds'), ['stu-2']);
     assert.deepEqual((await db.doc('groups/course').get()).get('memberIds'), ['stu-1'], 'handed-in group work keeps its members');
     const [entry] = (await db.collection('auditLog').get()).docs.map((d) => d.data());

@@ -4,7 +4,10 @@
 //   STEP 1  writing score  = avg(grammar, clarity, structure, content)  → 0–10
 //   STEP 2  behaviour analysis (time / edits / paste / ai)
 //   STEP 3  conservative penalties
-//   STEP 4  final = base − penalties, clamped 0–10
+//   STEP 4  final = base − penalties, clamped 0–10. PEER-43: when the student was given tasks,
+//           base = (1 − w) × writing + w × tasks, where w is the assignment's Tasks weight and
+//           tasks = 10 × (their tasks done by the deadline ÷ their tasks). Penalties are taken
+//           off afterwards in full, so a good task record never hides a paste or AI flag.
 //   STEP 5  flags
 //   STEP 6  lecturer note
 //   STEP 7  JSON output { scores, baseScore, penalties, recommendedScore, flags,
@@ -49,6 +52,10 @@ export function gradeSubmission({
   // Lecturer-configured expected active-writing time (minutes). Low-effort thresholds
   // derive from it: < 25% of expected → −2, < 50% → −1. Falls back to fixed defaults.
   timeCapMinutes = 0,
+  // PEER-43: { assigned, done } for this student's own group tasks (utils/tasks.js), and the
+  // assignment's Tasks weight (0–1). No tasks assigned → the writing score alone.
+  tasks = null,
+  tasksWeight = 0,
 } = {}) {
   // ── STEP 1: writing score (0–10) ──
   const scores = {
@@ -57,7 +64,13 @@ export function gradeSubmission({
     structure: clamp(num(writing.structure)),
     content: clamp(num(writing.content)),
   };
-  const baseScore = round1((scores.grammar + scores.clarity + scores.structure + scores.content) / 4);
+  const writingScore = round1((scores.grammar + scores.clarity + scores.structure + scores.content) / 4);
+  const assigned = Math.max(0, Math.floor(num(tasks?.assigned)));
+  const done = Math.min(assigned, Math.max(0, Math.floor(num(tasks?.done))));
+  const weight = clamp(num(tasksWeight), 0, 1);
+  const tasksScore = assigned > 0 ? round1((done / assigned) * 10) : null;
+  const tasksUsed = tasksScore !== null && weight > 0;
+  const baseScore = tasksUsed ? round1((1 - weight) * writingScore + weight * tasksScore) : writingScore;
 
   // ── STEP 2/3: behaviour analysis + conservative penalties ──
   const penalties = { time: 0, edits: 0, paste: 0, ai: 0 };
@@ -114,14 +127,18 @@ export function gradeSubmission({
     aiProbability: round2(aiProbability),
     aiLevel: aiProbability > AI_HIGH ? 'high' : aiProbability >= 0.4 ? 'medium' : 'low',
     effort: penalties.time === 2 ? 'very low' : penalties.time === 1 ? 'low' : 'adequate',
+    tasksAssigned: assigned,
+    tasksDone: done,
   };
+  const taskPart = { writingScore, tasksScore, tasksWeight: tasksUsed ? weight : 0 };
 
-  const lecturerNote = buildLecturerNote({ baseScore, recommendedScore, penalties, flags, behaviorSummary, scores });
+  const lecturerNote = buildLecturerNote({ baseScore, recommendedScore, penalties, flags, behaviorSummary, scores, taskPart });
 
-  return { scores, baseScore, penalties, recommendedScore, flags, behaviorSummary, lecturerNote };
+  return { scores, baseScore, ...taskPart, penalties, recommendedScore, flags, behaviorSummary, lecturerNote };
 }
 
-function buildLecturerNote({ baseScore, recommendedScore, penalties, flags, behaviorSummary, scores }) {
+function buildLecturerNote({ baseScore, recommendedScore, penalties, flags, behaviorSummary, scores, taskPart = {} }) {
+  const writingBase = taskPart.writingScore ?? baseScore;
   // Lead with the writing-quality basis (grammar, clarity,
   // structure, content) so the lecturer sees what the base score reflects.
   let bits;
@@ -133,12 +150,15 @@ function buildLecturerNote({ baseScore, recommendedScore, penalties, flags, beha
     const weakest = axes.slice().sort((a, b) => a[1] - b[1])[0];
     const strongest = axes.slice().sort((a, b) => b[1] - a[1])[0];
     bits = [
-      `Writing base ${baseScore}/10 from the writing analysis ` +
+      `Writing base ${writingBase}/10 from the writing analysis ` +
       `(grammar ${scores.grammar}, clarity ${scores.clarity}, structure ${scores.structure}, content ${scores.content}).`,
       `Strongest: ${strongest[0]}; weakest: ${weakest[0]}.`,
     ];
   } else {
-    bits = [`Writing base ${baseScore}/10.`];
+    bits = [`Writing base ${writingBase}/10.`];
+  }
+  if (taskPart.tasksWeight > 0) {
+    bits.push(`Tasks ${taskPart.tasksScore}/10 (${behaviorSummary.tasksDone} of ${behaviorSummary.tasksAssigned} of their tasks done by the deadline), weighted ${Math.round(taskPart.tasksWeight * 100)}%: base ${baseScore}/10.`);
   }
   const deductions = [];
   if (penalties.time) deductions.push(`low time (−${penalties.time})`);

@@ -8,6 +8,7 @@ const { createApp } = await import('./app.js');
 const { startDeadlineReminders } = await import('./services/reminderService.js');
 const { startServerDeadlines } = await import('./src/jobs/deadlines/index.js');
 const { attachCollab } = await import('./src/collab/attach.js');
+const { startPush } = await import('./src/notifications/push.js');
 
 const config = loadConfig();
 
@@ -39,6 +40,8 @@ const server = app.listen(PORT, () => {
   startDeadlineReminders();
   // Every minute: submit and lock workspaces past their deadline (dormant without the Admin SDK key).
   startServerDeadlines();
+  // PEER-43: push copies of new notices, while the push_enabled flag is on.
+  startPush().catch((err) => console.warn('⚠ Push relay not started:', err.message));
 });
 
 // Live editing on the same server, at /collab (off without Firebase Admin credentials).

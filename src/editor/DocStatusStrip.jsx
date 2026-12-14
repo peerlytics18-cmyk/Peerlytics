@@ -1,5 +1,6 @@
-// The line between the tabs and the page: the state of what is on screen, who else is
-// writing, when it last changed and its length. A problem also shows as a banner with what
+// The line between the tabs and the page: who else is writing, when it last changed and its
+// length. PEER-43: the saved/unsaved state is the pill in the header only; showing it here too
+// said "Unsaved changes" twice and announced it twice to screen readers. A problem also shows as a banner with what
 // happens to the writer's text, and a retry when one helps.
 import React, { useEffect, useState } from 'react';
 import { formatNames, timeAgo } from './docStatus';
@@ -15,14 +16,12 @@ export default function DocStatusStrip({ status, others = [], lastEdited = null,
   const showBanner = status.detail && (status.tone === 'error' || status.tone === 'pending');
   return (
     <>
-      <div className="pe-strip" role="status" aria-live="polite">
-        <span className="pe-strip-state">
-          <span className={`pe-dot pe-dot-${status.tone}`} aria-hidden="true" />
-          <strong>{status.label}</strong>
-        </span>
-        <span>
-          Currently editing: <strong>{others.length ? formatNames(others) : 'only you'}</strong>
-        </span>
+      <div className="pe-strip">
+        {others.length > 0 && (
+          <span>
+            Also editing: <strong>{formatNames(others)}</strong>
+          </span>
+        )}
         {lastEdited?.at && (
           <span>
             Last edited: <strong>{timeAgo(lastEdited.at)}</strong>

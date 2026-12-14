@@ -70,6 +70,16 @@ describe('classes and modules on Firestore', () => {
     assert.equal('joinCode' in again || 'lecturerCode' in again, false, 'students never see the codes');
   });
 
+  test('PEER-43: a student leaves their class and can join another', async () => {
+    await assert.rejects(store.leaveClass('stu1', ee1.id), code('CLASS_NOT_FOUND'));
+    await store.leaveClass('stu1', it1.id);
+    assert.deepEqual(await store.listClasses('stu1'), []);
+    assert.equal((await db.doc(`classes/${it1.id}`).get()).get('studentCount'), 0);
+    assert.equal((await db.doc(`classes/${it1.id}/members/stu1`).get()).exists, false);
+    await assert.rejects(store.leaveClass('stu1', it1.id), code('CLASS_NOT_FOUND'));
+    assert.equal((await store.joinClass(stu1, it1.joinCode)).studentCount, 1);
+  });
+
   test('lecturers join many classes, with the lecturer code only', async () => {
     await assert.rejects(store.joinClass(lec2, it1.joinCode), code('JOIN_CODE_INVALID'));
     await assert.rejects(store.joinClass(stu2, it1.lecturerCode), code('JOIN_CODE_INVALID'));
@@ -298,6 +308,9 @@ describe('PEER-37: editing and deleting modules, announcements, assignments and 
     const { groups } = await page();
     assert.equal(groups.length, 2);
     for (const g of groups) assert.equal((await db.doc(`groups/${g.id}`).get()).get('courseCode'), 'NET102');
+    // PEER-43: every group keeps the assignment's weights for the suggested grade.
+    const weights = (await db.doc(`assignments/${a.id}`).get()).get('rubric');
+    for (const g of groups) assert.deepEqual((await db.doc(`groups/${g.id}`).get()).get('rubric'), weights);
     await assert.rejects(store.updateCourse(other, mod.id, { title: 'Mine now' }), code('COURSE_NOT_FOUND'));
   });
 
