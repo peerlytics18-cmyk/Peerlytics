@@ -173,14 +173,18 @@ A notification's `link` is never an address: it is `{ view: 'workspace', groupId
 | Route | Who | Body |
 |---|---|---|
 | `PATCH /api/billing/users/:uid` | superAdmin | `{ "name": "…" }` (1 to 100 characters) |
-| `POST /api/billing/users/:uid/delete` | superAdmin | `{ "reason": "…" }` |
+| `POST /api/billing/users/:uid/delete` | superAdmin | `{ "reason": "…", "successorId"?: "…" }` |
 | `PATCH /api/college/lecturers/:uid` | collegeAdmin | `{ "name": "…" }` |
-| `POST /api/college/lecturers/:uid/delete` | collegeAdmin | `{ "reason": "…" }` |
+| `POST /api/college/lecturers/:uid/delete` | collegeAdmin | `{ "reason": "…", "successorId"?: "…" }` |
+| `DELETE /api/college/lecturers/:uid` (remove, PEER-41 body) | collegeAdmin | `{ "successorId"?: "…" }` |
+| `POST /api/college/former-lecturers/:uid/hand-over` | collegeAdmin | `{ "reason": "…", "successorId": "…" }` |
 
 - A super admin can edit or delete anyone except a super admin (`403 SUPERADMIN_LOCKED`). A college admin only a lecturer of their own college, taken from the token (`404 LECTURER_NOT_FOUND` otherwise). Nobody can do it to themselves here (`403 CANNOT_CHANGE_SELF`); they use Profile settings.
 - Editing changes the name in Firebase Auth, `users/{uid}` and the person's seat.
 - Deleting takes the person out of every workspace's `lecturerIds` and `submittedToLecturers`, and out of `memberIds` except in an assignment's groups, so work handed in stays with its group. It deletes their seat, any open `lecturerInvites/{email}` and `users/{uid}`, then the Firebase Auth account.
 - Both write an `auditLog` entry in the same batch.
+- PEER-41, handing over: classes and modules keep their lecturer's uid, so a lecturer who owns a class or module, or is its only lecturer, can't be deleted or removed without `successorId` (`409 HAND_OVER_REQUIRED`). The successor must be an active lecturer of the same college (`400 SUCCESSOR_INVALID`). They become the owner (`ownerId`, `lecturerName`), take the leaver's place in `lecturerIds`, `lecturers` and the class's `members`, and in the groups' `lecturerIds` and `submittedToLecturers`, so they see what was handed in. `GET /api/college/lecturers` says per lecturer whether a hand-over is needed (`mustHandOver`).
+- Classes and modules left by someone who is no longer a lecturer at the college (deleted or removed before PEER-41) are listed by `GET /api/college/classes` in `formerLecturers`, and `hand-over` gives them to a lecturer (`409 STILL_A_LECTURER` for a current one, `404 NOTHING_TO_HAND_OVER` when nothing is left). The code is `backend/src/billing/handOver.js`.
 
 ## 6. Setup and migration
 

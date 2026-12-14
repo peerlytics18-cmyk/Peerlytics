@@ -31,6 +31,7 @@ import { singleCheckMethods } from './singleChecks.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
+import { handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
 
 export class StoreError extends Error {
   constructor(status, code) {
@@ -121,6 +122,33 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     // A college admin reaches only their own college's lecturers; anyone else looks absent.
     if (actor.role !== 'superAdmin' && (role !== 'lecturer' || !actor.collegeId || collegeId !== actor.collegeId)) fail(404, 'LECTURER_NOT_FOUND');
     return { uid, role, collegeId, email: record.email || stored?.email || null, name: stored?.name || record.displayName || null };
+  }
+
+  /** PEER-41: the lecturer at this college who takes over someone's classes and modules. */
+  async function successorFor(uid, successorId, collegeId) {
+    if (!successorId) return null;
+    const p = successorId === uid ? null : await profile(successorId);
+    if (!p || p.role !== 'lecturer' || !collegeId || p.collegeId !== collegeId || p.suspended) fail(400, 'SUCCESSOR_INVALID');
+    return { uid: successorId, name: p.name || p.email || 'Lecturer', email: p.email || null };
+  }
+
+  /** Commit batch writes in pieces under Firestore's 500 per batch. */
+  async function commitAll(writes) {
+    for (const part of chunks(writes, 450)) {
+      const batch = db.batch();
+      for (const write of part) write(batch);
+      await batch.commit();
+    }
+  }
+
+  /** A college's classes and their modules, as snapshots (PEER-36, PEER-41). */
+  async function collegeTeachingDocs(collegeId) {
+    const classDocs = (await col('classes').where('collegeId', '==', collegeId).get()).docs;
+    const courseDocs = [];
+    for (const ids of chunks(classDocs.map((d) => d.id))) {
+      courseDocs.push(...(await col('courses').where('classId', 'in', ids).get()).docs);
+    }
+    return { classDocs, courseDocs };
   }
 
   async function requireCollege(collegeId) {
@@ -576,17 +604,16 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
      * Their handed-in work, reports and grades stay: they belong to the group and the lecturer.
      * Groups made for an assignment keep their students, so the course's places stay right.
      */
-    async deleteAccount(uid, { reason }, actor) {
+    async deleteAccount(uid, { reason, successorId }, actor) {
       const who = await manageable(uid, actor);
-      const groups = col('groups');
-      const [asLecturer, asMember] = await Promise.all([
-        groups.where('lecturerIds', 'array-contains', uid).get(),
-        groups.where('memberIds', 'array-contains', uid).get(),
+      // PEER-41: a lecturer's classes and modules go to the lecturer the admin picked.
+      const [teaching, asMember, successor] = await Promise.all([
+        teachingOf(db, uid),
+        col('groups').where('memberIds', 'array-contains', uid).get(),
+        successorFor(uid, successorId, who.collegeId),
       ]);
-      const writes = [];
-      for (const g of asLecturer.docs) {
-        writes.push((b) => b.update(g.ref, { lecturerIds: FieldValue.arrayRemove(uid), submittedToLecturers: FieldValue.arrayRemove(uid) }));
-      }
+      if (!successor && needsSuccessor(uid, teaching)) fail(409, 'HAND_OVER_REQUIRED');
+      const writes = handOverWrites(uid, successor, teaching);
       for (const g of asMember.docs) {
         if (g.get('assignmentId')) continue;
         writes.push((b) => b.update(g.ref, { memberIds: FieldValue.arrayRemove(uid) }));
@@ -598,14 +625,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         b.set(auditRef(), auditEntry(actor, 'Account deleted', {
           target: `${who.name || who.email || uid}${who.role ? ` · ${who.role}` : ''}`,
           reason,
-          details: { uid, role: who.role, collegeId: who.collegeId, workspaces: asLecturer.size + asMember.size },
+          details: { uid, role: who.role, collegeId: who.collegeId, workspaces: teaching.groups.length + asMember.size, ...(successor ? { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) } : {}) },
         }))
       );
-      for (const part of chunks(writes, 450)) {
-        const batch = db.batch();
-        for (const write of part) write(batch);
-        await batch.commit();
-      }
+      await commitAll(writes);
       // Last: if anything above failed, the account is still there and the delete can be tried again.
       await auth.deleteUser(uid);
       return { uid, deleted: true };
@@ -615,11 +638,16 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
 
     async lecturers(collegeId) {
       const college = await requireCollege(collegeId);
-      const [profiles, seats, invitesSnap] = await Promise.all([
+      const [profiles, seats, invitesSnap, { classDocs, courseDocs }] = await Promise.all([
         collegeLecturerProfiles(college),
         seatsOf(collegeId),
         col('lecturerInvites').where('collegeId', '==', collegeId).get(),
+        collegeTeachingDocs(collegeId),
       ]);
+      const teachingBy = (uid) => ({
+        classes: classDocs.filter((d) => (d.get('lecturerIds') || []).includes(uid)),
+        courses: courseDocs.filter((d) => (d.get('lecturerIds') || []).includes(uid)),
+      });
       const groups = await groupsOfLecturers(profiles.map((p) => p.uid));
       const rows = profiles.map((p) => ({
         uid: p.uid,
@@ -628,6 +656,8 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         hasSeat: seats.has(p.uid),
         accountSince: toMillis(p.createdAt) ?? null, // PEER-36
         courses: groups.filter((g) => (g.lecturerIds || []).includes(p.uid)).length,
+        // PEER-41: leaving would leave a class or module without its lecturer.
+        mustHandOver: needsSuccessor(p.uid, teachingBy(p.uid)),
       }));
       rows.sort((a, b) => a.name.localeCompare(b.name));
       const joined = new Set(rows.map((r) => r.email.toLowerCase()));
@@ -694,16 +724,45 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     },
 
     /** The lecturer leaves the college: no seat, no lecturer role. Their classes stay. */
-    async removeLecturer(collegeId, uid, actor) {
+    async removeLecturer(collegeId, uid, actor, { successorId } = {}) {
       const college = await requireCollege(collegeId);
       const lecturer = await profile(uid);
       if (!lecturer || lecturer.role !== 'lecturer' || lecturer.collegeId !== collegeId) fail(404, 'LECTURER_NOT_FOUND');
+      // PEER-41: as a free account they can't teach here, so their classes and modules move first.
+      const [teaching, successor] = await Promise.all([teachingOf(db, uid, { collegeId }), successorFor(uid, successorId, collegeId)]);
+      if (!successor && needsSuccessor(uid, teaching)) fail(409, 'HAND_OVER_REQUIRED');
+      await commitAll([
+        ...handOverWrites(uid, successor, teaching),
+        (b) => b.delete(col('colleges').doc(collegeId).collection('seats').doc(uid)),
+        (b) => b.set(auditRef(), auditEntry(actor, 'Lecturer removed', {
+          target: `${lecturer.name || lecturer.email} · ${college.name}`,
+          details: { uid, collegeId, ...(successor ? { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) } : {}) },
+        })),
+      ]);
       await applyRole({ auth, db, uid, role: 'student', revoke: true });
-      const batch = db.batch();
-      batch.delete(col('colleges').doc(collegeId).collection('seats').doc(uid));
-      batch.set(auditRef(), auditEntry(actor, 'Lecturer removed', { target: `${lecturer.name || lecturer.email} · ${college.name}`, details: { uid, collegeId } }));
-      await batch.commit();
       return { uid };
+    },
+
+    /**
+     * PEER-41: classes and modules still held by someone who is no longer a lecturer here (deleted
+     * or removed before hand-over existed) go to one of the college's lecturers.
+     */
+    async handOverFormer(collegeId, uid, { successorId, reason }, actor) {
+      const college = await requireCollege(collegeId);
+      const held = await profile(uid);
+      if (held?.role === 'lecturer' && held.collegeId === collegeId) fail(409, 'STILL_A_LECTURER');
+      const [teaching, successor] = await Promise.all([teachingOf(db, uid, { collegeId }), successorFor(uid, successorId, collegeId)]);
+      const counts = teachingCounts(teaching);
+      if (!counts.classes && !counts.modules && !counts.groups) fail(404, 'NOTHING_TO_HAND_OVER');
+      await commitAll([
+        ...handOverWrites(uid, successor, teaching),
+        (b) => b.set(auditRef(), auditEntry(actor, 'Teaching handed over', {
+          target: `${held?.name || held?.email || 'A former lecturer'} → ${successor.name} · ${college.name}`,
+          reason,
+          details: { uid, collegeId, handedTo: successor.uid, handedToName: successor.name, ...counts },
+        })),
+      ]);
+      return { uid, handedTo: successor.uid, ...counts };
     },
 
     async assignSeat(collegeId, uid, actor) {
@@ -745,27 +804,40 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     /** Courses (workspaces) of the college's lecturers: names and counts only, never content or grades. */
     /** The college's classes with their lecturers, student count and modules (PEER-36). */
     async classes(collegeId) {
-      await requireCollege(collegeId);
-      const classSnap = await col('classes').where('collegeId', '==', collegeId).get();
-      const ids = classSnap.docs.map((d) => d.id);
-      const modules = new Map(ids.map((id) => [id, []]));
-      for (let i = 0; i < ids.length; i += 30) {
-        const snap = await col('courses').where('classId', 'in', ids.slice(i, i + 30)).get();
-        for (const d of snap.docs) {
-          modules.get(d.get('classId'))?.push({ id: d.id, code: d.get('code') || '', title: d.get('title') || 'Untitled', lecturer: d.get('lecturerName') || '' });
-        }
+      const college = await requireCollege(collegeId);
+      const [{ classDocs, courseDocs }, profiles] = await Promise.all([collegeTeachingDocs(collegeId), collegeLecturerProfiles(college)]);
+      // PEER-41: people a class or module still names who are no longer lecturers here.
+      const current = new Set(profiles.map((p) => p.uid));
+      const former = new Map();
+      const formerOf = (uid, name) => {
+        if (!former.has(uid)) former.set(uid, { uid, name: name || '', classes: [], modules: [] });
+        const f = former.get(uid);
+        if (!f.name && name) f.name = name;
+        return f;
+      };
+      const modules = new Map(classDocs.map((d) => [d.id, []]));
+      for (const d of courseDocs) {
+        const gone = (d.get('lecturerIds') || []).filter((id) => !current.has(id));
+        gone.forEach((id) => formerOf(id, d.get('ownerId') === id ? d.get('lecturerName') : '').modules.push(`${d.get('code') || ''} ${d.get('title') || ''}`.trim()));
+        modules.get(d.get('classId'))?.push({ id: d.id, code: d.get('code') || '', title: d.get('title') || 'Untitled', lecturer: d.get('lecturerName') || '', orphaned: gone.length > 0 });
       }
-      const classes = classSnap.docs
+      for (const d of classDocs) {
+        for (const l of d.get('lecturers') || []) if (!current.has(l.uid)) formerOf(l.uid, l.name).classes.push(d.get('name') || 'Class');
+        for (const id of d.get('lecturerIds') || []) if (!current.has(id) && !former.get(id)?.classes.includes(d.get('name') || 'Class')) formerOf(id, '').classes.push(d.get('name') || 'Class');
+      }
+      const classes = classDocs
         .map((d) => ({
           id: d.id,
           name: d.get('name') || 'Class',
           lecturers: (d.get('lecturers') || []).map((l) => l.name || 'Lecturer'),
+          orphaned: (d.get('lecturerIds') || []).some((id) => !current.has(id)),
           students: Number(d.get('studentCount')) || 0,
           createdAt: toMillis(d.get('createdAt')) ?? null,
           modules: modules.get(d.id).sort((a, b) => a.code.localeCompare(b.code) || a.title.localeCompare(b.title)),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { classes, students: classes.reduce((n, c) => n + c.students, 0) };
+      const formerLecturers = [...former.values()].map((f) => ({ ...f, name: f.name || 'A deleted account' })).sort((a, b) => a.name.localeCompare(b.name));
+      return { classes, students: classes.reduce((n, c) => n + c.students, 0), formerLecturers };
     },
 
     /** Audit entries about this college only, newest first (PEER-36). */

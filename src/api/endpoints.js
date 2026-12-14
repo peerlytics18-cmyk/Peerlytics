@@ -35,6 +35,7 @@ export const COLLEGE_API_METHODS = [
   'removeLecturer',
   'editLecturer',
   'deleteLecturer',
+  'handOverFormer',
   'assignSeat',
   'removeSeat',
   'getCollegeCourses',
@@ -164,7 +165,8 @@ export function createApi(client) {
       client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason } }),
     editUser: (uid, { name }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
     /** Delete an account for good, with the reason for the audit log (PEER-35). */
-    deleteUser: (uid, { reason }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
+    deleteUser: (uid, { reason, successorId }) =>
+      client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason, ...(successorId ? { successorId } : {}) } }),
 
     // ── collegeAdmin: their own college (the server takes the college from the token) ──
     getCollegeOverview: () => client.request('/api/college/overview'),
@@ -175,10 +177,14 @@ export function createApi(client) {
     getCollegeClasses: () => client.request('/api/college/classes'),
     getCollegeActivity: () => client.request('/api/college/activity'),
     withdrawInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
-    removeLecturer: (uid) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+    removeLecturer: (uid, { successorId } = {}) =>
+      client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE', ...(successorId ? { body: { successorId } } : {}) }),
+    /** PEER-41: classes and modules of someone no longer a lecturer here go to another lecturer. */
+    handOverFormer: (uid, { successorId, reason }) =>
+      client.request(`/api/college/former-lecturers/${encodeURIComponent(uid)}/hand-over`, { method: 'POST', body: { successorId, reason } }),
     editLecturer: (uid, { name }) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
-    deleteLecturer: (uid, { reason }) =>
-      client.request(`/api/college/lecturers/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason } }),
+    deleteLecturer: (uid, { reason, successorId }) =>
+      client.request(`/api/college/lecturers/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason, ...(successorId ? { successorId } : {}) } }),
     assignSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'PUT' }),
     removeSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     getCollegeCourses: () => client.request('/api/college/courses'),

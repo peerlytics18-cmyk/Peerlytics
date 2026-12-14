@@ -1,5 +1,5 @@
 // The layout for college admins and super admins:
-// the same header, 220px sidebar and page padding as the student and lecturer dashboard (PEER-39), and the mint canvas and the mint canvas. Each role has its own
+// the same header, 220px sidebar and page padding as the student and lecturer dashboard (PEER-39), and the mint canvas. Each role has its own
 // sidebar and home screen; access is enforced by firestore.rules and the backend, the sidebar
 // only shows what the role can use.
 import NotificationBell from '../notifications/NotificationBell';

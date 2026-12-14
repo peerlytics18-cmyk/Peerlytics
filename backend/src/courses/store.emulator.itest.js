@@ -113,6 +113,10 @@ describe('classes and modules on Firestore', () => {
     assert.match(joinCode, /^[A-HJKMNP-Z2-9]{8}$/);
     assert.deepEqual(page.assignments, [shown], 'students do not see the code');
     assert.deepEqual((await store.getCourse('lec1', course.id)).assignments, [assignment]);
+    // PEER-41: only the module's own lecturers get its controls, and only its owner may delete it.
+    assert.deepEqual([page.teaches, page.isOwner], [false, false]);
+    const mine = await store.getCourse('lec1', course.id);
+    assert.deepEqual([mine.teaches, mine.isOwner], [true, true]);
     assert.equal(page.nextAssignment.title, 'Report');
     assert.deepEqual(page.members.map((m) => [m.name, m.role]), [['LEC1', 'lecturer'], ['STU1', 'student'], ['STU2', 'student']]);
     assert.equal(JSON.stringify(page.members).includes('@'), false, 'no email addresses');

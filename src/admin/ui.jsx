@@ -122,6 +122,30 @@ export function Field({ label, hint, error, children, id: given }) {
   );
 }
 
+/**
+ * PEER-41: who takes over a leaving lecturer's classes and modules. Required when they own any
+ * (the server refuses otherwise); with nobody to pick, the admin is told to invite someone first.
+ */
+export function SuccessorField({ options, value, onChange, required, error }) {
+  if (!options.length) {
+    return required ? (
+      <Banner tone="bad" title="Nobody can take over their classes and modules.">Invite another lecturer first, then come back.</Banner>
+    ) : null;
+  }
+  return (
+    <Field
+      label={required ? 'Who takes over their classes and modules' : 'Who takes over their classes and modules (optional)'}
+      hint="They become the owner, so they can edit or delete them. Students, groups and handed-in work stay as they are."
+      error={error}
+    >
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{required ? 'Choose a lecturer' : 'Nobody: they own no classes or modules'}</option>
+        {options.map((o) => <option key={o.uid} value={o.uid}>{o.name}{o.email ? ` (${o.email})` : ''}</option>)}
+      </select>
+    </Field>
+  );
+}
+
 /** Tabs with arrow-key movement (WAI-ARIA tabs pattern). */
 export function Tabs({ tabs, value, onChange, label }) {
   const refs = useRef({});
