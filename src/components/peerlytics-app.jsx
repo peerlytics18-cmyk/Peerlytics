@@ -23,7 +23,6 @@ import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import {
-  inviteLecturerByEmail,
   subscribeGroup,
   subscribeGroupsForUser,
   subscribeGroupMembers,
@@ -32,7 +31,6 @@ import {
   getDocumentContent,
   subscribeGradeOverrides,
   addActivity,
-  inviteMemberByEmail,
   saveGradeOverride,
   clearGradeOverride,
   subscribeInboxForLecturer,
@@ -56,16 +54,13 @@ import { courseApi } from '../api';
 import { isCourseApiReady } from '../courses/courseApi';
 import { readPendingJoinCode } from '../courses/joinCode';
 import { createWorkspace, recheckWork } from '../api';
-import { FREE_PEOPLE, FREE_WORKSPACES } from '../utils/billing';
 import InviteBanner from './InviteBanner';
 import { logOut } from '../firebase/authService';
-import { createActivityEntry, formatRelativeTime, formatDuration, formatDate, formatDateTime } from '../utils/workspaceHelpers';
+import { createActivityEntry, formatRelativeTime, formatDuration, formatDateTime } from '../utils/workspaceHelpers';
 import { isUsable as isAuthorshipUsable } from '../review/contribution';
-import { effectiveDeadline, isExtended } from '../deadlines/effectiveDeadline';
-import ExtensionForm from '../deadlines/ExtensionForm';
-import DeadlineInput from '../courses/DeadlineInput';
+import { effectiveDeadline } from '../deadlines/effectiveDeadline';
+import WorkspacesScreen from './WorkspacesScreen';
 import { missingReportMessage } from '../utils/missingReport';
-import { workspaceSections } from '../utils/workspaceSections';
 import { useGroupTasks } from '../hooks/useGroupTasks';
 import PasteEventList from '../review/PasteEventList';
 import { taskCounts } from '../utils/tasks';
@@ -102,46 +97,6 @@ const NavIconReport = (p) => (
 const NavIconGrading = (p) => (
   <Svg {...p}><circle cx="12" cy="8" r="6" /><path d="M9 14l-2 6 5-3 5 3-2-6" /></Svg>
 );
-const NavIconBell = (p) => (
-  <Svg {...p}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></Svg>
-);
-
-// Deterministic, distinct gradient per workspace so each card reads differently
-// instead of every tile showing the same "WS".
-const WS_GRADIENTS = [
-  ['#1D9E75', '#4facfe'], ['#6a5acd', '#4facfe'], ['#e67e22', '#f1c40f'],
-  ['#e74c3c', '#e67e22'], ['#16a085', '#1abc9c'], ['#8e44ad', '#e84393'],
-  ['#2980b9', '#6dd5fa'], ['#11998e', '#38ef7d'],
-];
-const wsGradient = (key) => {
-  const s = String(key || '');
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return WS_GRADIENTS[h % WS_GRADIENTS.length];
-};
-const wsInitials = (name) =>
-  String(name || 'W').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || 'W';
-
-/** Rounded workspace icon: per-name gradient tile with a folder glyph + initials. */
-const WorkspaceIcon = ({ name, id, size = 44 }) => {
-  const [a, b] = wsGradient(id || name);
-  return (
-    <div style={{
-      width: size, height: size, borderRadius: size * 0.27,
-      background: `linear-gradient(135deg, ${a}, ${b})`,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      color: '#fff', fontWeight: 800, fontSize: size * 0.34, letterSpacing: 0.5,
-      boxShadow: `0 4px 12px ${a}40`, position: 'relative', flexShrink: 0,
-    }}>
-      <svg width={size * 0.92} height={size * 0.92} viewBox="0 0 24 24" fill="none"
-        style={{ position: 'absolute', opacity: 0.18 }}>
-        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
-          fill="#fff" />
-      </svg>
-      <span style={{ position: 'relative' }}>{wsInitials(name)}</span>
-    </div>
-  );
-};
 
 const PenaltyChip = ({ label }) => (
   <span style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(231,76,60,0.12)', border: '1px solid rgba(231,76,60,0.35)', fontSize: 11, fontWeight: 600, color: '#e74c3c' }}>
@@ -216,8 +171,6 @@ const PeerlyticsDashboard = () => {
   }, []);
   const [activityLog, setActivityLog] = useState([]);
   const [toasts, setToasts] = useState([]);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [lecturerEmail, setLecturerEmail] = useState('');
   const [submissionReports, setSubmissionReports] = useState([]);
   const [rechecking, setRechecking] = useState(false);
   const [groupMeta, setGroupMeta] = useState(null);
@@ -243,7 +196,6 @@ const PeerlyticsDashboard = () => {
       pushToast(err?.code === 'permission-denied' ? 'Only the workspace owner can rename it' : err.message || 'Rename failed');
     }
   };
-  const [hoveredWsId, setHoveredWsId] = useState(null);
   useEffect(() => {
     if (!wsContextMenu) return undefined;
     const close = () => setWsContextMenu(null);
@@ -672,11 +624,6 @@ const PeerlyticsDashboard = () => {
     }
   }, [isLecturer, activeGroupId, selectedSubmission?.workspaceId, workspaceSubmissions, workspaceReports]);
 
-  const profileWorkspaces = useMemo(
-    () => availableGroups.map((g) => ({ id: g.id, name: g.name, deadline: effectiveDeadline(g) })),
-    [availableGroups]
-  );
-
   const translations = {
     en: {
       signIn: 'Sign In',
@@ -750,7 +697,6 @@ const PeerlyticsDashboard = () => {
   // penalties). Contribution roster/ranking/free-rider logic lives in ../utils/scoring
   // and is applied via enrichMembers.
 
-  const currentGroup = groupMeta || { name: 'Loading group…', members: [], createdDate: '—', deadline: '—' };
   const allMembers = useMemo(() => rawMembers, [rawMembers]);
 
   useEffect(() => {
@@ -1367,176 +1313,6 @@ const PeerlyticsDashboard = () => {
               </button>
             </div>
           )}
-          {/* DASHBOARD VIEW — superseded by the AnalyticsPanel-based Analysis block below */}
-          {false && (
-            <div>
-              <div style={{ marginBottom: '30px' }}>
-                <h1 style={{ margin: '0 0 8px 0', fontSize: '32px', fontWeight: '700' }}>
-                  Welcome back, {currentUser.name}!
-                </h1>
-                <p style={{ margin: '0', color: darkMode ? '#9a9a9a' : '#666', fontSize: '14px' }}>
-                  {isLecturer ? 'Monitor group progress and fairness metrics.' : 'Track your contributions and collaborate with peers.'}
-                </p>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '30px' }}>
-                <div style={{
-                  background: darkMode ? 'rgba(29, 158, 117, 0.1)' : 'rgba(29, 158, 117, 0.05)',
-                  border: `1px solid ${darkMode ? 'rgba(29, 158, 117, 0.3)' : 'rgba(29, 158, 117, 0.2)'}`,
-                  borderRadius: '12px',
-                  padding: '20px',
-                  borderLeft: '4px solid #1D9E75',
-                }}>
-                  <div style={{ fontSize: '12px', color: darkMode ? '#9a9a9a' : '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600' }}>
-                    Total Edits
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '700', color: '#1D9E75' }}>
-                    {studentMembers.reduce((a, b) => a + b.edits, 0)}
-                  </div>
-                </div>
-
-                <div style={{
-                  background: darkMode ? 'rgba(79, 172, 254, 0.1)' : 'rgba(79, 172, 254, 0.05)',
-                  border: `1px solid ${darkMode ? 'rgba(79, 172, 254, 0.3)' : 'rgba(79, 172, 254, 0.2)'}`,
-                  borderRadius: '12px',
-                  padding: '20px',
-                  borderLeft: '4px solid #4facfe',
-                }}>
-                  <div style={{ fontSize: '12px', color: darkMode ? '#9a9a9a' : '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600' }}>
-                    Avg Effort Score
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '700', color: '#4facfe' }}>
-                    {Math.round(studentMembers.reduce((a, b) => a + b.effortScore, 0) / (studentMembers.length || 1))}
-                  </div>
-                </div>
-
-                <div style={{
-                  background: darkMode ? 'rgba(255, 193, 7, 0.1)' : 'rgba(255, 193, 7, 0.05)',
-                  border: `1px solid ${darkMode ? 'rgba(255, 193, 7, 0.3)' : 'rgba(255, 193, 7, 0.2)'}`,
-                  borderRadius: '12px',
-                  padding: '20px',
-                  borderLeft: '4px solid #ffc107',
-                }}>
-                  <div style={{ fontSize: '12px', color: darkMode ? '#9a9a9a' : '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600' }}>
-                    Fairness Balance
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '700', color: '#ffc107' }}>
-                    {Math.round(studentMembers.reduce((a, b) => a + b.fairnessScore, 0) / (studentMembers.length || 1))}%
-                  </div>
-                </div>
-              </div>
-
-              <div style={{
-                background: darkMode ? 'rgba(28, 28, 28, 0.6)' : 'rgba(255, 255, 255, 0.8)',
-                border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`,
-                borderRadius: '12px',
-                padding: '20px',
-                marginBottom: '24px',
-              }}>
-                <h2 style={{ margin: '0 0 16px', fontSize: '16px', fontWeight: '600' }}>Live Activity</h2>
-                {activityLog.slice(0, 8).map((a) => (
-                  <div key={a.id || a.action} style={{ fontSize: '13px', marginBottom: '10px', color: darkMode ? '#9a9a9a' : '#666' }}>
-                    <strong style={{ color: '#1D9E75' }}>{a.user}</strong> — {a.action}
-                    <span style={{ marginLeft: 8, opacity: 0.75, fontSize: 11 }}>{a.time}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Leaderboard */}
-              <div style={{
-                background: darkMode ? 'rgba(28, 28, 28, 0.6)' : 'rgba(255, 255, 255, 0.8)',
-                border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`,
-                borderRadius: '12px',
-                padding: '24px',
-                backdropFilter: 'blur(10px)',
-              }}>
-                <h2 style={{ margin: '0 0 20px 0', fontSize: '18px', fontWeight: '600' }}>Group Leaderboard</h2>
-                <div style={{ display: 'grid', gap: '12px' }}>
-                  {studentMembers.map((member, idx) => (
-                    <div key={member.id} style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '16px',
-                      padding: '16px',
-                      background: darkMode ? 'rgba(29, 158, 117, 0.08)' : 'rgba(29, 158, 117, 0.03)',
-                      borderRadius: '8px',
-                      border: `1px solid ${darkMode ? 'rgba(29, 158, 117, 0.2)' : 'rgba(29, 158, 117, 0.1)'}`,
-                      transition: 'all 0.3s',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = darkMode ? 'rgba(29, 158, 117, 0.15)' : 'rgba(29, 158, 117, 0.08)';
-                      e.currentTarget.style.transform = 'translateX(4px)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = darkMode ? 'rgba(29, 158, 117, 0.08)' : 'rgba(29, 158, 117, 0.03)';
-                      e.currentTarget.style.transform = 'translateX(0)';
-                    }}
-                    >
-                      <div style={{
-                        width: '36px',
-                        height: '36px',
-                        background: idx === 0 ? '#ffc107' : idx === 1 ? '#c0c0c0' : idx === 2 ? '#cd7f32' : '#666',
-                        borderRadius: '50%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 'bold',
-                        color: 'white',
-                        fontSize: '14px',
-                      }}>
-                        {idx + 1}
-                      </div>
-
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: '600', marginBottom: '4px' }}>{member.name}</div>
-                        <div style={{ fontSize: '12px', color: darkMode ? '#9a9a9a' : '#666', display: 'flex', gap: '12px' }}>
-                          <span>{member.edits} edits</span>
-                          <span>{formatDuration(member.timeSpent)}</span>
-                          <span>{member.tasksAssigned ? `${member.tasksDone} of ${member.tasksAssigned} tasks` : 'No tasks'}</span>
-                        </div>
-                      </div>
-
-                      <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'flex-end',
-                        gap: '8px',
-                      }}>
-                        <div style={{
-                          background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)',
-                          color: 'white',
-                          padding: '6px 12px',
-                          borderRadius: '6px',
-                          fontWeight: '600',
-                          fontSize: '13px',
-                        }}>
-                          {member.effortScore} pts
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end', maxWidth: 160 }}>
-                          {(member.badges || []).slice(0, 2).map((b) => (
-                            <span
-                              key={b.label}
-                              style={{
-                                fontSize: 10,
-                                padding: '2px 6px',
-                                borderRadius: 4,
-                                background: `${b.color || '#1D9E75'}22`,
-                                color: b.color || '#1D9E75',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {b.label}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* CONTRIBUTION TRACKER */}
           {(activeTab === 'contribution' || activeTab === 'analytics') && isLecturer && (
             <div>
@@ -2321,116 +2097,28 @@ const PeerlyticsDashboard = () => {
 
           {/* WORKSPACES — drive-style list */}
           {activeTab === 'projects' && (
-            <div style={{ padding: 32, overflow: 'auto' }}>
-              {isLecturer && isCourseApiReady(courseApi) && (
+            <WorkspacesScreen
+              lecturerHome={isLecturer && isCourseApiReady(courseApi) ? (
                 <Suspense fallback={null}>
                   <LecturerHome api={courseApi} language={language} darkMode={darkMode} submissions={submissions} onGo={setActiveTab} />
                 </Suspense>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
-                <div>
-                  <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>
-                  <p style={{ margin: 0, fontSize: 13, color: darkMode ? '#9a9a9a' : '#666' }}>
-                    {isLecturer ? 'Manage your workspaces, invite students, and review submissions.' : 'Your collaborative workspaces. Click a workspace to open its files.'}
-                  </p>
-                </div>
-                <button type="button" onClick={createGroup} disabled={groupCreateLoading}
-                  style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: groupCreateLoading ? 'wait' : 'pointer' }}>
-                  {groupCreateLoading ? 'Creating…' : '+ New Workspace'}
-                </button>
-              </div>
-
-              {/* Create workspace form */}
-              <div style={{ background: darkMode ? 'rgba(28, 28, 28,0.6)' : '#fff', border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 14, padding: 20, marginBottom: 28, backdropFilter: 'blur(10px)' }}>
-                <h3 style={{ margin: '0 0 14px', fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#222' }}>Create a new Workspace</h3>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-                  <input value={groupCreateName} onChange={e => setGroupCreateName(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && createGroup()}
-                    placeholder="Workspace name"
-                    style={{ flex: 2, minWidth: 180, padding: '10px 12px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fafafa', color: darkMode ? '#ededed' : '#111', fontSize: 13 }} />
-                  <div style={{ flex: 1, minWidth: 240 }}>
-                    <DeadlineInput id="new-workspace-deadline" value={groupCreateDeadline} onChange={setGroupCreateDeadline} darkMode={darkMode} language={language} />
-                  </div>
-                  <button type="button" onClick={createGroup} disabled={groupCreateLoading}
-                    style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: groupCreateLoading ? 'not-allowed' : 'pointer' }}>
-                    Create
-                  </button>
-                </div>
-                {!isLecturer && (
-                  <p style={{ margin: '12px 0 0', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
-                    You have made {availableGroups.filter((g) => g.ownerId === currentUser?.uid).length} of {FREE_WORKSPACES} free workspaces, with up to {FREE_PEOPLE} people in each. Workspaces your lecturer sets up don&apos;t count.
-                  </p>
-                )}
-              </div>
-
-              {/* Workspace grid */}
-              {availableGroups.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '60px 24px', color: darkMode ? '#9a9a9a' : '#888' }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: darkMode ? '#9a9a9a' : '#888', marginBottom: 16 }}>No workspaces</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: darkMode ? '#ededed' : '#333', marginBottom: 8 }}>No workspaces yet</div>
-                  <div style={{ fontSize: 14 }}>{isLecturer ? 'Create your first workspace above.' : 'Create a workspace above, or wait until a teammate invites you by email.'}</div>
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gap: 28 }}>
-                {workspaceSections(availableGroups).map((section, index, all) => (
-                <section key={section.key} aria-label={section.title}>
-                  {(all.length > 1 || section.assignment) && (
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12 }}>
-                      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#1a1a1a' }}>{section.title}</h2>
-                      {section.subtitle && <span style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#777' }}>{section.subtitle} · {section.items.length} {section.items.length === 1 ? 'group' : 'groups'}</span>}
-                    </div>
-                  )}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-                  {section.items.map(ws => {
-                    const isActive = activeWorkspaceId === ws.id;
-                    return (
-                      <div key={ws.id}
-                        onClick={() => openWorkspace(ws)}
-                        onContextMenu={(e) => { e.preventDefault(); setWsContextMenu({ x: e.clientX, y: e.clientY, ws }); }}
-                        onMouseEnter={() => setHoveredWsId(ws.id)}
-                        onMouseLeave={() => setHoveredWsId((id) => (id === ws.id ? null : id))}
-                        style={{
-                          position: 'relative',
-                          background: darkMode ? 'rgba(28, 28, 28,0.7)' : '#fff',
-                          border: `2px solid ${isActive ? '#1D9E75' : (darkMode ? '#2e2e2e' : '#e0e0e0')}`,
-                          borderRadius: 14, padding: 20, cursor: 'pointer',
-                          transition: 'all 0.15s',
-                          boxShadow: isActive ? '0 0 0 3px rgba(29,158,117,0.15)' : 'none',
-                        }}>
-                        {/* Hover trash — delete this workspace (with confirm) */}
-                        {hoveredWsId === ws.id && canDeleteWorkspace(currentUser?.uid, ws) && (
-                          <button
-                            type="button"
-                            title="Delete workspace"
-                            onClick={(e) => { e.stopPropagation(); setConfirmDeleteWs(ws); }}
-                            className="pl-fade-in"
-                            style={{
-                              position: 'absolute', top: 10, right: 10, width: 28, height: 28,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              borderRadius: 7, border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`,
-                              background: darkMode ? '#161616' : '#fff', color: '#e74c3c', cursor: 'pointer', fontSize: 14,
-                            }}
-                          >
-                            🗑
-                          </button>
-                        )}
-                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-                          <WorkspaceIcon name={ws.name} id={ws.id} />
-                          {isActive && <span style={{ fontSize: 10, fontWeight: 700, color: '#1D9E75', background: 'rgba(29,158,117,0.12)', padding: '3px 8px', borderRadius: 6 }}>Active</span>}
-                        </div>
-                        <div style={{ fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#1a1a1a', marginBottom: 4 }}>{ws.name}</div>
-                        <div style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#777', lineHeight: 1.5 }}>
-                          {ws.memberIds?.length || 0} members · {effectiveDeadline(ws) ? `Due ${formatDate(effectiveDeadline(ws))}${isExtended(ws) ? ' (extended)' : ''}` : 'No deadline'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                </section>
-                ))}
-                </div>
-              )}
-            </div>
+              ) : null}
+              isLecturer={isLecturer}
+              darkMode={darkMode}
+              language={language}
+              currentUser={currentUser}
+              groups={availableGroups}
+              activeWorkspaceId={activeWorkspaceId}
+              onOpen={openWorkspace}
+              onContextMenu={(e, ws) => { e.preventDefault(); setWsContextMenu({ x: e.clientX, y: e.clientY, ws }); }}
+              onAskDelete={setConfirmDeleteWs}
+              name={groupCreateName}
+              onName={setGroupCreateName}
+              deadline={groupCreateDeadline}
+              onDeadline={setGroupCreateDeadline}
+              creating={groupCreateLoading}
+              onCreate={createGroup}
+            />
           )}
 
           {/* STUDENT REPORTS — lecturer overview grouped by class/section */}
@@ -2525,7 +2213,6 @@ const PeerlyticsDashboard = () => {
             />
           )}
 
-          {/* ← LEGACY GROUPS view (unreachable — no sidebar item) */}
         </div>
       </div>
       
