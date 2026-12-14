@@ -18,7 +18,7 @@ const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
-import { LanguageButton, MenuButton, SignOutButton, ThemeButton } from './HeaderButtons';
+import { MenuButton, SignOutButton } from './HeaderButtons';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -942,8 +942,7 @@ const PeerlyticsDashboard = () => {
         </div>
 
         <div className="pl-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <LanguageButton language={language} darkMode={darkMode} onToggle={() => savePreferences({ language: language === 'en' ? 'dz' : 'en' })} />
-          <ThemeButton darkMode={darkMode} onToggle={toggleThemeSaved} />
+          {/* PEER-44: theme and language live in Profile settings only (the avatar), not here too. */}
 
           {/* Notifications (PEER-38) */}
           {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} />}
@@ -1225,7 +1224,7 @@ const PeerlyticsDashboard = () => {
                       item.disabled
                         ? darkMode ? 'text-ink-700 cursor-default' : 'text-slate-300 cursor-default'
                         : isActive
-                          ? 'bg-sky-400/15 text-sky-400 font-bold'
+                          ? darkMode ? 'bg-brand-500/15 text-brand-300 font-bold' : 'bg-brand-500/10 text-brand-700 font-bold'
                           : darkMode
                             ? 'text-ink-400 hover:bg-white/5 hover:text-ink-100'
                             : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -1308,7 +1307,7 @@ const PeerlyticsDashboard = () => {
           overflowY: (activeTab === 'drive' || activeTab === 'editor') ? 'hidden' : 'auto',
           padding: (activeTab === 'drive' || activeTab === 'editor') ? 0 : '30px',
         }}>
-          {backTo && (
+          {backTo && activeTab !== 'drive' && (
             <div style={{ padding: (activeTab === 'drive' || activeTab === 'editor') ? '10px 22px 0' : '0 0 14px' }}>
               <button
                 type="button"
@@ -2099,6 +2098,8 @@ const PeerlyticsDashboard = () => {
                 pushActivity={pushActivity}
                 onOpenFile={(file) => { setOpenFile(file); setActiveTab('editor'); }}
                 onDelete={() => { setActiveWorkspaceId(null); setGroupMeta(null); setActiveTab('projects'); }}
+                backLabel={backTo}
+                onBack={() => navigate(-1)}
               />
             </div>
           )}
