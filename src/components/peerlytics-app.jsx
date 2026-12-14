@@ -523,13 +523,12 @@ const PeerlyticsDashboard = () => {
     setSelectedGroup(availableGroups[0].id);
   }, [isLecturer, selectedGroup, availableGroups]);
 
-  const lecturerWorkspaceIds = useMemo(
-    () =>
-      availableGroups
-        .filter((g) => (g.lecturerIds || []).includes(currentUser?.uid))
-        .map((g) => g.id),
-    [availableGroups, currentUser?.uid]
-  );
+  // Keyed by the joined ids, so the same workspaces in a new array don't subscribe again.
+  const lecturerWorkspaceKey = availableGroups
+    .filter((g) => (g.lecturerIds || []).includes(currentUser?.uid))
+    .map((g) => g.id)
+    .join(',');
+  const lecturerWorkspaceIds = useMemo(() => (lecturerWorkspaceKey ? lecturerWorkspaceKey.split(',') : []), [lecturerWorkspaceKey]);
 
   // Submissions subscription
   useEffect(() => {
@@ -538,7 +537,7 @@ const PeerlyticsDashboard = () => {
       ? subscribeInboxForLecturer(currentUser.uid, lecturerWorkspaceIds, setSubmissions)
       : subscribeSubmissionsForUser(currentUser.uid, setSubmissions);
     return unsub;
-  }, [currentUser?.uid, isLecturer, lecturerWorkspaceIds.join(',')]);
+  }, [currentUser?.uid, isLecturer, lecturerWorkspaceIds]);
 
   const workspaceSubmissions = useMemo(
     () => (activeGroupId ? submissions.filter((s) => s.workspaceId === activeGroupId) : submissions),
@@ -671,7 +670,7 @@ const PeerlyticsDashboard = () => {
         submittedAt: r.submittedAt || r.updatedAt,
       });
     }
-  }, [isLecturer, activeGroupId, workspaceSubmissions.length, workspaceReports.length]);
+  }, [isLecturer, activeGroupId, selectedSubmission?.workspaceId, workspaceSubmissions, workspaceReports]);
 
   const profileWorkspaces = useMemo(
     () => availableGroups.map((g) => ({ id: g.id, name: g.name, deadline: effectiveDeadline(g) })),

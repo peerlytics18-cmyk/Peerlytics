@@ -494,7 +494,7 @@ export default function WorkspacePanel({
   // milliseconds are accumulated and flushed to Firestore as whole minutes; the leftover
   // fraction is written on unmount so short/exact sessions are preserved.
   useEffect(() => {
-    if (!openFile || readOnly) return undefined;
+    if (!openFile?.id || readOnly) return undefined;
     activeMsRef.current = 0;
     lastTickRef.current = Date.now();
     let flushedMin = 0;
@@ -576,7 +576,7 @@ export default function WorkspacePanel({
       removePresence(groupId, currentUser.uid).catch(() => {});
       unsub();
     };
-  }, [groupId, openFile?.id, currentUser?.uid, userName]);
+  }, [groupId, openFile?.id, openFile?.name, currentUser?.uid, userName]);
 
   // Remind before the deadline and save one last time just before it. After it firestore.rules
   // refuse every write, and the server hands in what is saved (backend/src/jobs/deadlines).

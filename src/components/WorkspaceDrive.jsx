@@ -85,8 +85,8 @@ export default function WorkspaceDrive({
     return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
   }, [contextMenu]);
 
-  const folders = tree.folders || tree || [];
-  const rootFiles = tree.rootFiles || [];
+  const folders = useMemo(() => tree.folders || tree || [], [tree]);
+  const rootFiles = useMemo(() => tree.rootFiles || [], [tree]);
   const currentFolder = currentFolderId ? folders.find((f) => f.id === currentFolderId) : null;
 
   // Desktop items in view: at root → folders + root files; inside a folder → that folder's files.
