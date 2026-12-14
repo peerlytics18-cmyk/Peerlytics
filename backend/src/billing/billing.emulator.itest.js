@@ -247,12 +247,25 @@ describe('college admin', () => {
     assert.deepEqual((await store.lecturers('cst')).lecturers, []);
   });
 
-  test('courses show names and counts only, never document text or grades', async () => {
+  test('PEER-41: modules with their class, assignments and groups; other workspaces apart; names and counts only', async () => {
     await lecturer('le-1', 'one@cst.edu.bt', { collegeId: 'cst' });
-    await db.doc('groups/g1').set({ name: 'CTE412 project', lecturerIds: ['le-1'], memberIds: ['a', 'b'], deadline: '2027-01-01T10:00' });
-    await db.doc('groups/g2').set({ name: 'Elsewhere', lecturerIds: ['someone'], memberIds: ['c'] });
-    const courses = await store.courses('cst');
-    assert.deepEqual(courses, [{ id: 'g1', name: 'CTE412 project', lecturers: ['le-1'], students: 2, deadline: '2027-01-01T10:00', covered: false }]);
+    await db.doc('classes/c1').set({ name: '4IT', collegeId: 'cst', lecturerIds: ['le-1'], lecturers: [], studentCount: 30 });
+    await db.doc('courses/m1').set({ classId: 'c1', code: 'CTE412', title: 'Project', lecturerIds: ['le-1'], ownerId: 'le-1' });
+    await db.doc('courses/m2').set({ classId: 'c1', code: 'CTE300', title: 'Left behind', lecturerIds: ['gone'], ownerId: 'gone' });
+    await db.doc('assignments/a1').set({ courseId: 'm1', title: 'Report', deadline: new Date(NOW + 5 * DAY_MS) });
+    await db.doc('assignments/a0').set({ courseId: 'm1', title: 'Old', deadline: new Date(NOW - DAY_MS) });
+    await db.doc('groups/g1').set({ name: 'Group 1', courseId: 'm1', assignmentId: 'a1', lecturerIds: ['le-1'], memberIds: ['a', 'b'], submittedToLecturers: ['le-1'] });
+    await db.doc('groups/g2').set({ name: 'Group 2', courseId: 'm1', assignmentId: 'a1', lecturerIds: ['le-1'], memberIds: [] });
+    await db.doc('groups/own').set({ name: 'Reading club', lecturerIds: ['le-1'], memberIds: ['c'], deadline: '2027-01-01T10:00' });
+    await db.doc('groups/x').set({ name: 'Elsewhere', lecturerIds: ['someone'], memberIds: ['c'] });
+    const { modules, workspaces } = await store.courses('cst');
+    assert.deepEqual(modules, [
+      { id: 'm2', code: 'CTE300', title: 'Left behind', className: '4IT', lecturers: [], orphaned: true, students: 30, assignments: 0, groups: 0, handedIn: 0, nextDeadline: null, covered: false },
+      { id: 'm1', code: 'CTE412', title: 'Project', className: '4IT', lecturers: ['le-1'], orphaned: false, students: 30, assignments: 2, groups: 2, handedIn: 1, nextDeadline: NOW + 5 * DAY_MS, covered: false },
+    ]);
+    assert.deepEqual(workspaces.map((w) => [w.name, w.students]), [['Reading club', 1]]);
+    assert.equal((await store.overview('cst')).courses, 2);
+    assert.equal((await store.lecturers('cst')).lecturers[0].courses, 1, 'modules taught, not groups');
   });
 
   describe('AI checks', () => {

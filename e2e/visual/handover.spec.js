@@ -70,6 +70,12 @@ test('a college admin hands classes and modules to another lecturer', async ({ p
   await expect(page.getByRole('row', { name: /Pema Gone/ })).toHaveCount(0);
   expect((await db.doc('courses/vis-ho-c2-m').get()).get('ownerId')).toBe('vis-ho-taker');
 
+  // The Modules screen lists modules (not groups), with their class and lecturer.
+  await page.getByRole('button', { name: 'Modules', exact: true }).click();
+  await expect(page.getByRole('row', { name: /HO401/ })).toContainText('Tashi Taker');
+  await expect(page.getByRole('row', { name: /HO301/ })).toContainText('3IT');
+  await shot(page, 'modules');
+
   // 2. Deleting a lecturer who owns a class asks who takes over.
   await page.getByRole('button', { name: 'Lecturers', exact: true }).click();
   await page.getByRole('row', { name: /Lhamo Leaver/ }).getByRole('button', { name: 'Delete account' }).click();

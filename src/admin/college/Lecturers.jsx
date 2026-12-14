@@ -130,14 +130,14 @@ export default function Lecturers({ user }) {
             <div className="tw">
               <table className="table">
                 <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Courses</th><th scope="col">Seat</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+                  <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col" className="r">Modules</th><th scope="col">Seat</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody>
                   {lecturers.map((l) => (
                     <tr key={l.uid}>
                       <td><strong>{l.name}</strong>{l.accountSince ? <span className="s">Account since {formatDate(l.accountSince)}</span> : null}</td>
                       <td>{l.email}</td>
-                      <td className="num">{l.courses}</td>
+                      <td className="r num">{l.courses}</td>
                       <td>{l.hasSeat ? <Pill tone="ok">Has seat</Pill> : <Pill tone="mute">No seat</Pill>}</td>
                       <td>
                         <div className="acts">
