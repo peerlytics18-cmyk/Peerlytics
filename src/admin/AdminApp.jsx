@@ -11,7 +11,7 @@ const AdminShell = lazy(() => import('./AdminShell'));
 export default function AdminApp() {
   const navigate = useNavigate();
   const { user, isSuperAdmin } = useAuth();
-  const { theme, setTheme, darkMode, toggleTheme } = useThemePreference();
+  const { theme, setTheme, darkMode } = useThemePreference();
   // The theme saved in the profile follows the person to every device (AdminProfile.jsx).
   useEffect(() => {
     if (user?.theme) setTheme(user.theme);
@@ -35,7 +35,6 @@ export default function AdminApp() {
         darkMode={darkMode}
         theme={theme}
         setTheme={setTheme}
-        onToggleDark={toggleTheme}
         onLogout={onLogout}
       />
     </Suspense>

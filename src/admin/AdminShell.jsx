@@ -6,6 +6,7 @@ import NotificationBell from '../notifications/NotificationBell';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import UserAvatar from '../components/UserAvatar';
+import { SignOutButton } from '../components/HeaderButtons';
 import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
@@ -47,7 +48,7 @@ function useCount(subscribe, enabled) {
   return count;
 }
 
-export default function AdminShell({ role, user, darkMode, theme, setTheme, onToggleDark, onLogout }) {
+export default function AdminShell({ role, user, darkMode, theme, setTheme, onLogout }) {
   const [view, setView] = useState(() => {
     try {
       return resolveAdminView(role, sessionStorage.getItem(VIEW_KEY)) || ADMIN_HOME[role];
@@ -81,16 +82,15 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onTo
       <ToastProvider>
         <header className="top">
           <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
-          <span className="role-tag">{ROLE_LABEL[role]}</span>
           <span className="spacer" />
-          {/* PEER-39: the same buttons, sizes and order as the student and lecturer header. */}
-          <button type="button" className="hbtn" onClick={onToggleDark}>{darkMode ? 'Light' : 'Dark'}</button>
+          {/* PEER-44: the same header as students and lecturers: bell, name chip (with the role) and
+              Log out. Theme and language are in Profile settings only, not repeated here. */}
           {/* PEER-38: payments and registrations to check, answers to theirs. */}
           {user?.uid && (
             <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} />
           )}
           <UserAvatar user={{ ...user, role: ROLE_LABEL[role] }} darkMode={darkMode} onProfileClick={() => setProfileOpen(true)} />
-          <button type="button" className="hbtn" onClick={() => confirmLeave(leaveGuard) && onLogout()}>Logout</button>
+          <SignOutButton label="Log out" darkMode={darkMode} onClick={() => confirmLeave(leaveGuard) && onLogout()} />
         </header>
         {profileOpen && (
           <AdminProfile user={user} roleLabel={ROLE_LABEL[role]} theme={theme} setTheme={setTheme} darkMode={darkMode} onClose={() => setProfileOpen(false)} />

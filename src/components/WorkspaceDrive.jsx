@@ -38,6 +38,8 @@ export default function WorkspaceDrive({
   pushActivity,
   onOpenFile,
   onDelete,
+  backLabel = null, // PEER-44: "Back to …" sits in this header, not on a strip above it
+  onBack,
 }) {
   const [tree, setTree] = useState([]); // array of folders, with .folders and .rootFiles props
   const [members, setMembers] = useState([]);
@@ -220,6 +222,12 @@ export default function WorkspaceDrive({
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: bg, color: txt }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 22px', borderBottom: `1px solid ${border}` }}>
+        {backLabel && (
+          <button type="button" onClick={onBack} title={backLabel} aria-label={backLabel}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, flex: 'none', borderRadius: 8, border: `1px solid ${border}`, background: 'transparent', color: txt, cursor: 'pointer', fontSize: 16 }}>
+            <span aria-hidden="true">←</span>
+          </button>
+        )}
         <div style={{ fontSize: 16, fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {workspace?.name || 'Workspace'}
         </div>
@@ -244,8 +252,8 @@ export default function WorkspaceDrive({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 22px', borderBottom: `1px solid ${border}` }}>
             <div style={{ fontSize: 14, fontWeight: 600, flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
               <button type="button" onClick={() => setCurrentFolderId(null)}
-                style={{ background: 'none', border: 'none', color: currentFolder ? '#1D9E75' : txt, fontWeight: 600, fontSize: 14, cursor: 'pointer', padding: 0 }}>
-                {workspace?.name || 'Workspace'}
+                style={{ background: 'none', border: 'none', color: currentFolder ? '#1D9E75' : sub, fontWeight: 600, fontSize: 13, cursor: 'pointer', padding: 0 }}>
+                All files
               </button>
               {currentFolder && <><span style={{ color: sub }}>/</span><span>{currentFolder.name}</span></>}
             </div>
