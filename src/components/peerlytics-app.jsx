@@ -18,6 +18,7 @@ const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
+import { LanguageButton, SignOutButton, ThemeButton } from './HeaderButtons';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -677,7 +678,7 @@ const PeerlyticsDashboard = () => {
       email: 'Email',
       password: 'Password',
       login: 'Login',
-      logout: 'Logout',
+      logout: 'Log out',
       dashboard: 'Dashboard',
       workspace: 'My Workspace',
       groups: 'Groups',
@@ -975,32 +976,9 @@ const PeerlyticsDashboard = () => {
       }}>
         <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
 
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <button onClick={() => savePreferences({ language: language === 'en' ? 'dz' : 'en' })} style={{
-            background: darkMode ? '#1c1c1c' : '#e8ecf1',
-            border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
-            color: darkMode ? '#ededed' : '#0d0d0d',
-            padding: '6px 12px',
-            borderRadius: '6px',
-            fontSize: '12px',
-            cursor: 'pointer',
-            transition: 'all 0.2s',
-          }}>
-            {language === 'en' ? 'རྫོང་ཁ' : 'EN'}
-          </button>
-
-          <button onClick={toggleThemeSaved} style={{
-            background: darkMode ? '#1c1c1c' : '#e8ecf1',
-            border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
-            color: darkMode ? '#ededed' : '#0d0d0d',
-            padding: '6px 12px',
-            borderRadius: '6px',
-            fontSize: '12px',
-            cursor: 'pointer',
-            transition: 'all 0.2s',
-          }}>
-            {darkMode ? 'Light' : 'Dark'}
-          </button>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <LanguageButton language={language} darkMode={darkMode} onToggle={() => savePreferences({ language: language === 'en' ? 'dz' : 'en' })} />
+          <ThemeButton darkMode={darkMode} onToggle={toggleThemeSaved} />
 
           {/* Notifications (PEER-38) */}
           {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} />}
@@ -1011,18 +989,7 @@ const PeerlyticsDashboard = () => {
             darkMode={darkMode}
           />
 
-          <button onClick={() => setShowLogoutConfirm(true)} style={{
-            background: darkMode ? '#1c1c1c' : '#e8ecf1',
-            border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`,
-            color: darkMode ? '#ededed' : '#0d0d0d',
-            padding: '6px 12px',
-            borderRadius: '6px',
-            fontSize: '12px',
-            cursor: 'pointer',
-            transition: 'all 0.2s',
-          }}>
-            {t('logout')}
-          </button>
+          <SignOutButton label={t('logout')} darkMode={darkMode} onClick={() => setShowLogoutConfirm(true)} />
         </div>
       </div>
 

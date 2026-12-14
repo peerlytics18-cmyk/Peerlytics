@@ -35,3 +35,11 @@ test('the backgrounds have no animation', () => {
     assert.doesNotMatch(variable(name), /animation|<animate/);
   }
 });
+
+test('PEER-43: the art is only soft waves, without the line-and-dot shapes', () => {
+  for (const name of ['pl-page-light', 'pl-page-dark']) {
+    const decoded = decodeURIComponent(variable(name).match(/data:image\/svg\+xml,([^"]+)"/)[1]);
+    assert.doesNotMatch(decoded, /<line|<circle/);
+    for (const [, alpha] of decoded.matchAll(/rgba\([\d,]+,([\d.]+)\)/g)) assert.ok(Number(alpha) <= 0.09, alpha);
+  }
+});
