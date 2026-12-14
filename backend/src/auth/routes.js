@@ -8,6 +8,7 @@ import { adminSetRoleBody, applyRole, claimsToRole, emptyBody, uidParam } from '
 import { getAdmin } from './firebaseAdmin.js';
 import { SetupError, acceptInvite, findInvite, setupAccount } from './accountSetup.js';
 import { collegeIdsOf } from '../billing/auditColleges.js';
+import { findSuccessor, handOverWrites, needsSuccessor, teachingCounts, teachingOf } from '../billing/handOver.js';
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
@@ -69,10 +70,29 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
       const { role: previous, collegeId: previousCollege } = claimsToRole(record.customClaims);
       if (previous === 'superAdmin') return sendError(res, 403, 'SUPERADMIN_LOCKED');
       if (collegeId && !(await db.collection('colleges').doc(collegeId).get()).exists) return sendError(res, 404, 'COLLEGE_NOT_FOUND');
+      const leaves = previous === 'lecturer' && previousCollege && (role !== 'lecturer' || collegeId !== previousCollege);
+      // PEER-41: a lecturer who stops teaching at that college hands over their classes and
+      // modules first, as when they are deleted or removed (billing/handOver.js).
+      let handedOver = null;
+      if (leaves) {
+        const [teaching, successor] = await Promise.all([
+          teachingOf(db, uid, { collegeId: previousCollege }),
+          findSuccessor(db, uid, parsed.data.successorId, previousCollege),
+        ]);
+        if (successor === false) return sendError(res, 400, 'SUCCESSOR_INVALID');
+        if (!successor && needsSuccessor(uid, teaching)) return sendError(res, 409, 'HAND_OVER_REQUIRED');
+        const writes = handOverWrites(uid, successor, teaching);
+        for (let i = 0; i < writes.length; i += 450) {
+          const batch = db.batch();
+          writes.slice(i, i + 450).forEach((write) => write(batch));
+          await batch.commit();
+        }
+        if (successor) handedOver = { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) };
+      }
       await applyRole({ auth, db, uid, role, collegeId, revoke: true });
       // A lecturer who is no longer one at that college gives their seat back, so the college
       // admin's seat count is right and the place can go to someone else.
-      if (previous === 'lecturer' && previousCollege && (role !== 'lecturer' || collegeId !== previousCollege)) {
+      if (leaves) {
         await db.collection('colleges').doc(previousCollege).collection('seats').doc(uid).delete();
       }
       // Write-once audit entry (firestore.rules: clients can read it as superAdmin, never write).
@@ -87,7 +107,7 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
           action: 'Role changed',
           target: record.email || uid,
           reason,
-          details: { uid, from: previous ?? null, to: role, collegeId, ...(previousCollege && previousCollege !== collegeId ? { fromCollegeId: previousCollege } : {}) },
+          details: { uid, from: previous ?? null, to: role, collegeId, ...(previousCollege && previousCollege !== collegeId ? { fromCollegeId: previousCollege } : {}), ...(handedOver || {}) },
           collegeIds: collegeIdsOf(collegeId, previousCollege), // PEER-36: both institutions see it
         });
       return res.json({ uid, role, collegeId });

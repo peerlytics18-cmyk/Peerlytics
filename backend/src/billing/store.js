@@ -31,7 +31,7 @@ import { singleCheckMethods } from './singleChecks.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
-import { handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
+import { findSuccessor, handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
 
 export class StoreError extends Error {
   constructor(status, code) {
@@ -126,10 +126,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
 
   /** PEER-41: the lecturer at this college who takes over someone's classes and modules. */
   async function successorFor(uid, successorId, collegeId) {
-    if (!successorId) return null;
-    const p = successorId === uid ? null : await profile(successorId);
-    if (!p || p.role !== 'lecturer' || !collegeId || p.collegeId !== collegeId || p.suspended) fail(400, 'SUCCESSOR_INVALID');
-    return { uid: successorId, name: p.name || p.email || 'Lecturer', email: p.email || null };
+    const successor = await findSuccessor(db, uid, successorId, collegeId);
+    if (successor === false) fail(400, 'SUCCESSOR_INVALID');
+    return successor;
   }
 
   /** Commit batch writes in pieces under Firestore's 500 per batch. */

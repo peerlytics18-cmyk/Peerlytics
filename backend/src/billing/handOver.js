@@ -21,6 +21,19 @@ export async function teachingOf(db, uid, { collegeId = null } = {}) {
   return { classes, courses, groups };
 }
 
+/**
+ * The lecturer who takes over: { uid, name, email }; null when none was named; false when the
+ * one named can't (not an active lecturer of `collegeId`, or the leaving person themselves).
+ */
+export async function findSuccessor(db, uid, successorId, collegeId) {
+  if (!successorId) return null;
+  if (successorId === uid || !collegeId) return false;
+  const snap = await db.collection('users').doc(successorId).get();
+  const p = snap.exists ? { name: snap.get('name'), email: snap.get('email'), role: snap.get('role'), collegeId: snap.get('collegeId'), suspended: snap.get('suspended') } : null;
+  if (!p || p.role !== 'lecturer' || p.collegeId !== collegeId || p.suspended) return false;
+  return { uid: successorId, name: p.name || p.email || 'Lecturer', email: p.email || null };
+}
+
 /** True when leaving would leave a class or module without its owner or without any lecturer. */
 export function needsSuccessor(uid, { classes, courses }) {
   return [...classes, ...courses].some((d) => d.get('ownerId') === uid || (d.get('lecturerIds') || []).every((id) => id === uid));

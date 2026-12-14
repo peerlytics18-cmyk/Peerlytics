@@ -11,6 +11,8 @@ import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pi
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
 const ASSIGNABLE = ['student', 'lecturer', 'collegeAdmin'];
+// PEER-41: a lecturer who stops teaching at their college hands over their classes and modules.
+const leavesTeaching = (c) => c.row.role === 'lecturer' && Boolean(c.row.collegeId) && (c.role !== 'lecturer' || c.collegeId !== c.row.collegeId);
 
 export default function Users({ user }) {
   const users = useLive((cb) => subscribeAllUsers(cb), []);
@@ -39,6 +41,7 @@ export default function Users({ user }) {
         billingApi.setUserRole(changing.row.uid, changing.role, {
           collegeId: ROLES_WITH_COLLEGE.has(changing.role) ? changing.collegeId : null,
           reason: changing.reason.trim(),
+          successorId: leavesTeaching(changing) ? changing.successorId || undefined : undefined,
         }),
       `${changing.row.name} is now a ${ROLE_LABEL[changing.role].toLowerCase()}. They must sign in again.`
     );
@@ -144,7 +147,7 @@ export default function Users({ user }) {
                               variant="secondary"
                               disabled={locked || busy}
                               title={locked ? 'Super admins can’t be changed here' : undefined}
-                              onClick={() => { setChanging({ row: r, role: ASSIGNABLE.includes(r.role) ? r.role : 'student', collegeId: r.collegeId || '', reason: '' }); setErrors({}); }}
+                              onClick={() => { setChanging({ row: r, role: ASSIGNABLE.includes(r.role) ? r.role : 'student', collegeId: r.collegeId || '', reason: '', successorId: '' }); setErrors({}); }}
                             >
                               Change role
                             </Button>
@@ -203,6 +206,15 @@ export default function Users({ user }) {
                 {(colleges.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
+          )}
+          {leavesTeaching(changing) && (
+            // PEER-41: the server refuses (HAND_OVER_REQUIRED) when they own classes or modules.
+            <SuccessorField
+              options={successorOptions(userRows(users.data || [], colleges.data || []), { uid: changing.row.uid, collegeId: changing.row.collegeId })}
+              value={changing.successorId}
+              required={false}
+              onChange={(successorId) => setChanging((c) => ({ ...c, successorId }))}
+            />
           )}
           <Field label="Reason (written to the audit log)" error={errors.reason}>
             <textarea value={changing.reason} onChange={(e) => setChanging((c) => ({ ...c, reason: e.target.value }))} />

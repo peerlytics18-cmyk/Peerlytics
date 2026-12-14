@@ -129,10 +129,10 @@ export function createApi(client) {
      * superAdmin: set someone else's role. They are signed out and must sign in again.
      * A collegeAdmin needs a collegeId; the reason goes to the audit log.
      */
-    setUserRole: (uid, role, { collegeId, reason } = {}) =>
+    setUserRole: (uid, role, { collegeId, reason, successorId } = {}) =>
       client.request(`/api/admin/users/${encodeURIComponent(uid)}/role`, {
         method: 'POST',
-        body: { role, ...(collegeId ? { collegeId } : {}), ...(reason ? { reason } : {}) },
+        body: { role, ...(collegeId ? { collegeId } : {}), ...(reason ? { reason } : {}), ...(successorId ? { successorId } : {}) },
       }),
 
     // ── superAdmin: billing (backend/src/billing/routes.js). Each writes an audit log entry. ──
