@@ -31,6 +31,27 @@ async function clickNav(page, label) {
   await page.waitForTimeout(700);
 }
 
+// A phone (390px): the student's workspaces, editor and Modules page (PEER-43).
+test('student screens on a phone', async ({ page }) => {
+  await signIn(page, 'student@visual.test', { width: 390 });
+  await shot(page, 'phone-student-projects');
+  await page.getByText('Visual check workspace').first().click();
+  await page.waitForTimeout(1200);
+  await page.getByText('Report', { exact: true }).first().dblclick().catch(() => {});
+  await page.getByText('Project report').first().dblclick();
+  await page.waitForTimeout(1500);
+  await shot(page, 'phone-student-editor');
+  await page.getByRole('button', { name: '← Close' }).click();
+  // The sidebar is behind the menu button on a phone, and closes once a screen is picked.
+  await page.getByRole('button', { name: 'Open the menu' }).click();
+  await shot(page, 'phone-student-menu');
+  await clickNav(page, 'Modules');
+  await expect(page.getByRole('button', { name: 'Open the menu' })).toBeVisible();
+  await shot(page, 'phone-student-courses');
+  const width = await page.evaluate(() => globalThis.document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+});
+
 for (const dark of [false, true]) {
   const theme = dark ? 'dark' : 'light';
 

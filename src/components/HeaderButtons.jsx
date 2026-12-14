@@ -43,9 +43,19 @@ export function ThemeButton({ darkMode, onToggle }) {
 
 export function SignOutButton({ label, onClick, darkMode }) {
   return (
-    <button type="button" onClick={onClick} title={label} style={{ ...box(darkMode), padding: '0 12px' }}>
+    <button type="button" onClick={onClick} title={label} aria-label={label} style={{ ...box(darkMode), padding: '0 12px' }}>
       <Svg><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></Svg>
-      <span>{label}</span>
+      <span className="pl-hide-phone">{label}</span>
+    </button>
+  );
+}
+
+/** Opens the sidebar on a phone; hidden on wider screens (pl-only-phone). */
+export function MenuButton({ open, onToggle, darkMode }) {
+  const label = open ? 'Close the menu' : 'Open the menu';
+  return (
+    <button type="button" className="pl-only-phone" onClick={onToggle} aria-label={label} aria-expanded={open} title={label} style={box(darkMode)}>
+      <Svg>{open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}</Svg>
     </button>
   );
 }

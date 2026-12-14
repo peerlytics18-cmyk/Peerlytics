@@ -72,3 +72,23 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pl-spinner, .pl-modal-enter, .pl-fade-in, .pl-pulse, .pl-skeleton { animation: none !important; }
 }
+
+/* PEER-43: phones. Below 768px the dashboard sidebar slides over the page from a menu button,
+   the header keeps only icons, and the page loses its wide padding. Inline styles need !important. */
+.pl-only-phone { display: none !important; }
+.pl-nav-backdrop { display: none; }
+@media (max-width: 767px) {
+  .pl-only-phone { display: inline-flex !important; }
+  .pl-hide-phone { display: none !important; }
+  .pl-header { padding: 8px 10px !important; gap: 6px; }
+  .pl-header-actions { gap: 6px !important; }
+  .pl-header-logo img { height: 32px !important; }
+  .pl-sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 160;
+    transform: translateX(-100%); transition: transform 0.2s ease;
+  }
+  .pl-sidebar.pl-sidebar-open { transform: none; box-shadow: 0 0 40px rgba(0,0,0,0.3); }
+  .pl-nav-backdrop.pl-nav-backdrop-open { display: block; position: fixed; inset: 0; z-index: 155; background: rgba(0,0,0,0.4); }
+  .pl-content { padding: 16px !important; }
+  .pl-content.pl-content-flush { padding: 0 !important; }
+}

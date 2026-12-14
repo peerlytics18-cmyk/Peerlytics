@@ -18,7 +18,7 @@ const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
-import { LanguageButton, SignOutButton, ThemeButton } from './HeaderButtons';
+import { LanguageButton, MenuButton, SignOutButton, ThemeButton } from './HeaderButtons';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -160,6 +160,9 @@ const PeerlyticsDashboard = () => {
   const [groupCreateDeadline, setGroupCreateDeadline] = useState('');
   const [groupCreateLoading, setGroupCreateLoading] = useState(false);
   const [offlineMode, setOfflineMode] = useState(false);
+  // PEER-43: the sidebar on a phone, closed again whenever the screen changes.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [activeTab]);
   // Real browser network status — drives the offline banner (separate from the manual toggle).
   const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   useEffect(() => {
@@ -920,7 +923,7 @@ const PeerlyticsDashboard = () => {
       )}
       <InviteBanner darkMode={darkMode} />
       {/* NAVBAR */}
-      <div style={{
+      <div className="pl-header" style={{
         background: darkMode ? 'rgba(13, 13, 13, 0.92)' : 'rgba(255, 255, 255, 0.98)',
         backdropFilter: 'blur(10px)',
         borderBottom: `1px solid ${darkMode ? '#2e2e2e' : '#dce5e0'}`,
@@ -933,9 +936,12 @@ const PeerlyticsDashboard = () => {
         top: 0,
         zIndex: 100,
       }}>
-        <Logo variant="banner" darkMode={darkMode} height={44} width="auto" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <MenuButton open={navOpen} onToggle={() => setNavOpen((o) => !o)} darkMode={darkMode} />
+          <span className="pl-header-logo"><Logo variant="banner" darkMode={darkMode} height={44} width="auto" /></span>
+        </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div className="pl-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <LanguageButton language={language} darkMode={darkMode} onToggle={() => savePreferences({ language: language === 'en' ? 'dz' : 'en' })} />
           <ThemeButton darkMode={darkMode} onToggle={toggleThemeSaved} />
 
@@ -1133,8 +1139,9 @@ const PeerlyticsDashboard = () => {
 
       {/* MAIN LAYOUT */}
       <div style={{ display: 'flex', height: 'calc(100vh - 65px)' }}>
+        <div className={`pl-nav-backdrop ${navOpen ? 'pl-nav-backdrop-open' : ''}`} onClick={() => setNavOpen(false)} aria-hidden="true" />
         {/* SIDEBAR */}
-        <aside className={`w-[220px] overflow-y-auto p-3 flex flex-col gap-1 backdrop-blur-md border-r ${
+        <aside onClick={(e) => { if (e.target.closest('button')) setNavOpen(false); }} className={`pl-sidebar ${navOpen ? 'pl-sidebar-open' : ''} w-[220px] shrink-0 overflow-y-auto p-3 flex flex-col gap-1 backdrop-blur-md border-r ${
           darkMode ? 'bg-[#202020] border-[#333333]' : 'bg-white border-slate-200 shadow-[2px_0_12px_rgba(45,74,62,0.04)]'
         }`}>
           {/* Main nav — spec: Projects · Analytics · Storage · Calendar */}
@@ -1292,8 +1299,9 @@ const PeerlyticsDashboard = () => {
         </aside>
 
         {/* CONTENT AREA */}
-        <div style={{
+        <div className={`pl-content ${(activeTab === 'drive' || activeTab === 'editor') ? 'pl-content-flush' : ''}`} style={{
           flex: 1,
+          minWidth: 0,
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',

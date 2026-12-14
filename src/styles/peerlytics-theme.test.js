@@ -43,3 +43,12 @@ test('PEER-43: the art is only soft waves, without the line-and-dot shapes', () 
     for (const [, alpha] of decoded.matchAll(/rgba\([\d,]+,([\d.]+)\)/g)) assert.ok(Number(alpha) <= 0.09, alpha);
   }
 });
+
+test('PEER-43: on a phone the sidebar slides over the page and the menu button shows', () => {
+  const phone = css.slice(css.indexOf('@media (max-width: 767px)'));
+  assert.ok(phone.length > 30, 'phone rules exist');
+  assert.match(phone, /\.pl-only-phone \{ display: inline-flex !important; \}/);
+  assert.match(phone, /\.pl-sidebar \{[^}]*position: fixed;[^}]*transform: translateX\(-100%\)/);
+  assert.match(phone, /\.pl-sidebar\.pl-sidebar-open \{ transform: none;/);
+  assert.match(css, /^\.pl-only-phone \{ display: none !important; \}/m);
+});

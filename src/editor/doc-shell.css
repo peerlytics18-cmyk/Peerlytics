@@ -215,6 +215,7 @@
 @media (max-width: 760px) {
   .pe-head { padding: 8px 12px; gap: 8px; }
   .pe-head-icon { display: none; }
+  .pe-head-logo { display: none !important; } /* the Logo sets display inline */
   .pe-head-title { font-size: 15px; }
   .pe-pill { max-width: 130px; padding: 5px 9px; }
   .pe-docbar { padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; }
