@@ -1,0 +1,25 @@
+/* Citations, footnotes and equations (PEER-49): the dialogs, inside components/Dialog.jsx. */
+.rf { display: grid; gap: 12px; color: var(--fg); }
+.rf label { font-weight: 600; }
+.rf-field { display: grid; gap: 5px; }
+.rf-field small { color: var(--muted); font-size: 12px; }
+.rf textarea.st-in { resize: vertical; }
+.rf-code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.rf-bar, .rf-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.rf-bar .st-in { flex: 1; min-width: 0; }
+.rf-list { max-height: 240px; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+.rf-list li { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; }
+.rf-list li + li { border-top: 1px solid var(--line); }
+.rf-list label { flex: 1; display: flex; gap: 10px; font-weight: 400; cursor: pointer; overflow-wrap: anywhere; }
+.rf input[type='checkbox'], .rf input[type='radio'] { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.rf .pe-text-btn { color: var(--fg); background: var(--surface); border-color: var(--line); }
+.rf-none { color: var(--muted); }
+.rf-how { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0; padding: 0; border: 0; }
+.rf-how legend { margin-bottom: 6px; padding: 0; font-weight: 700; }
+.rf-how label { display: inline-flex; gap: 7px; font-weight: 400; }
+.rf-page { display: inline-flex; align-items: center; gap: 8px; }
+.rf-page .st-in { width: 90px; min-height: 32px; padding: 4px 10px; }
+.pd-body .rf-preview { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); color: var(--fg); overflow-wrap: anywhere; }
+.rf-preview strong { display: block; margin-bottom: 3px; color: var(--muted); font-size: 12px; }
+.rf-pieces { display: flex; flex-wrap: wrap; gap: 6px; }
+.rf-drawn { display: grid; place-items: center; min-height: 72px; padding: 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; font-size: 18px; }

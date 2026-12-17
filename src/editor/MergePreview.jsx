@@ -2,10 +2,11 @@
 // handed in, with a contents list, who owns each section, how far along it is, and what still
 // needs doing. The page is the same merged text that is saved and submitted
 // (src/collab/sectionsExport.js), shown only through the sanitiser.
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import { buildPrintHtml, printPage } from '../utils/printDocument';
-import { finishHtml } from './finish';
+import { finishHtml, followInside } from './finish';
+import { hasMath, loadMath } from './math';
 import { HeaderFooter, pageVars } from './PageFrame';
 import { normalizePageSetup } from '../utils/pageSetup';
 import { previewSummary } from './previewSummary';
@@ -14,19 +15,23 @@ import { previewSummary } from './previewSummary';
  * html: the merged document, or null while sections load. sections: useSections' list (may be
  * empty). tabs: the export's per-section word counts. words: the total for a single body.
  */
-export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, onError }) {
+export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, refs = null, onError }) {
   const pageRef = useRef(null);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const [printing, setPrinting] = useState(false);
   const clean = useMemo(() => (html == null ? null : sanitizeHtml(html)), [html]);
-  const parts = useMemo(() => (clean == null ? null : finishHtml(clean, { setup, title })), [clean, setup, title]);
-  // Contents links go to their heading without changing the app's address.
-  const onLinkClick = (e) => {
-    const id = e.target.closest?.('.doc-toc a')?.getAttribute('href')?.slice(1);
-    if (!id) return;
-    e.preventDefault();
-    pageRef.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  const needsMath = hasMath(clean);
+  const [mathReady, setMathReady] = useState(false);
+  useEffect(() => {
+    if (needsMath) loadMath().then(() => setMathReady(true), () => {}); // without it, the LaTeX text shows
+  }, [needsMath]);
+  const parts = useMemo(
+    () => (clean == null ? null : finishHtml(clean, { setup, title, refs })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mathReady: draw the equations once they can be
+    [clean, setup, title, refs, mathReady]
+  );
+  // Contents, citations and notes go to their place without changing the app's address.
+  const onLinkClick = (e) => followInside(e, pageRef.current);
   const summary = useMemo(
     () => previewSummary(sections.length > 1 ? sections : [], tabs, { uid, words: sections.length > 1 ? null : words }),
     [sections, tabs, uid, words]
@@ -41,7 +46,7 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
     if (clean == null) return;
     setPrinting(true);
     try {
-      await printPage(buildPrintHtml({ title, subtitle, html: clean, pageSetup: setup }));
+      await printPage(buildPrintHtml({ title, subtitle, html: clean, pageSetup: setup, refs }));
     } catch {
       onError?.('The print window could not open. Try again.');
     } finally {
@@ -116,7 +121,7 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
                 {parts.front && <div onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: parts.front }} />}
                 {!setup.cover.on && <h1 className="pe-preview-title">{title}</h1>}
                 {/* sanitised above (utils/sanitizeHtml.js) */}
-                <div ref={pageRef} dangerouslySetInnerHTML={{ __html: parts.html }} />
+                <div ref={pageRef} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: parts.html }} />
               </div>
               <HeaderFooter setup={setup} where="footer" />
             </article>

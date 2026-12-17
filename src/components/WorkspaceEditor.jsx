@@ -11,6 +11,9 @@ import { setFeedbackTr } from '../editor/plugins';
 import { compressImage, imageFitError } from '../editor/images';
 import { TOOL } from '../editor/find';
 import EditorToolbar, { CaptionForm, LinkForm } from '../editor/EditorToolbar';
+import { citeAt, putInside, refreshCites, refsKey, removeInside } from '../editor/refs';
+import { CiteDialog, EquationDialog, NoteDialog } from '../editor/RefDialogs';
+import { MAX_NOTES, NOTE_MARK, citeHref, newRefId } from '../utils/citations';
 import FindBar from '../editor/FindBar';
 import Outline from '../editor/Outline';
 import SlashMenu from '../editor/SlashMenu';
@@ -60,6 +63,9 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     pageSetup = null,
     onPageSetup = null,
     coverDefaults = null,
+    // { sources, notes } of the document (PEER-49) and onSaveRef('sources' | 'notes', id, value | null).
+    refs = null,
+    onSaveRef = null,
     darkMode = false,
   },
   ref
@@ -70,6 +76,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const fileInputRef = useRef(null);
   const viewRef = useRef(null);
   const slashKeys = useRef(null);
+  const onOpenRef = useRef(null);
   const saveTimer = useRef(null);
   const lastLenRef = useRef(0);
   const pendingPasteRef = useRef(null);
@@ -82,6 +89,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const [setupOpen, setSetupOpen] = useState(false);
   const [captionOpen, setCaptionOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
+  const [refOpen, setRefOpen] = useState(null); // { kind, range } of the citation, footnote or equation box
   const [outlineOpen, setOutlineOpen] = useState(false);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const pageCount = pages.pages;
@@ -134,7 +142,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       c.provider.awareness.setLocalStateField('user', c.user);
     }
 
-    const state = createEditorState({ html: c ? '' : initialHtml, live: liveOpts, placeholder: readOnly ? '' : placeholder, slashKeys });
+    const state = createEditorState({ html: c ? '' : initialHtml, live: liveOpts, placeholder: readOnly ? '' : placeholder, slashKeys, onOpenRef });
     const view = new EditorView(mountRef.current, {
       state,
       nodeViews,
@@ -291,6 +299,40 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     if (view) view.dispatch(setFeedbackTr(view.state, feedback?.items || []));
   }, [feedback?.items]);
 
+  // ---- Citations, footnotes and equations (PEER-49) ----
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) view.dispatch(view.state.tr.setMeta(refsKey, { refs }).setMeta('addToHistory', false));
+  }, [refs]);
+
+  const openRef = (kind, range = null) => {
+    if (!canEdit() || !onSaveRef) return false;
+    if (kind === 'fn' && !range && Object.keys(refs?.notes || {}).length >= MAX_NOTES) {
+      setNotice(`A document can have ${MAX_NOTES} footnotes.`);
+      return true;
+    }
+    setRefOpen({ kind, range: range || (kind === 'cite' ? citeAt(viewRef.current.state) : null) });
+    return true;
+  };
+  onOpenRef.current = (range) => openRef(range.kind, range);
+
+  // Saved in the background: offline, Firestore keeps it and sends it later.
+  const saveRef = (kind, id, value) => {
+    onSaveRef(kind, id, value).catch(() => setNotice(`The ${kind === 'notes' ? 'footnote' : 'source'} could not be saved. Try again.`));
+  };
+  /** Close the box and run cmd(range) on the text; the range is found again, as others may have typed meanwhile. */
+  const finishRef = (cmd) => {
+    const view = viewRef.current;
+    const { range } = refOpen;
+    setRefOpen(null);
+    if (!view || !canEdit()) return;
+    const same = range ? refsKey.getState(view.state).ranges.filter((r) => r.href === range.href) : [];
+    const now = same.sort((a, b) => Math.abs(a.from - range.from) - Math.abs(b.from - range.from))[0] || null;
+    if (cmd && range && !now) setNotice('Someone else deleted it meanwhile.');
+    else if (cmd && !cmd(now)(view.state, view.dispatch)) setNotice('It can’t go here. Put the cursor in a line of text first.');
+    view.focus();
+  };
+
   // ---- Pictures ----
   const pickImage = useCallback(() => {
     if (!canEdit()) return false;
@@ -356,7 +398,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} />
+        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} />
       )}
       {editable && findOpen && (
         <FindBar
@@ -415,6 +457,45 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       )}
       {belowToolbar}
       {setupOpen && onPageSetup && <PageSetupDialog setup={setup} coverDefaults={coverDefaults} darkMode={darkMode} onSave={onPageSetup} onClose={() => setSetupOpen(false)} />}
+      {refOpen?.kind === 'cite' && (
+        <CiteDialog
+          sources={refs?.sources || {}}
+          range={refOpen.range}
+          darkMode={darkMode}
+          onInsert={(ids, text) => finishRef((range) => putInside(citeHref(ids), text, range))}
+          onSave={(id, source) => {
+            const before = refs?.sources[id];
+            saveRef('sources', id, source);
+            if (!before) return;
+            refreshCites(id, before, source)(view.state, view.dispatch);
+            if (exportAll) setNotice('Citations in this section follow the correction. Check the ones in other sections.');
+          }}
+          onDelete={(id) => saveRef('sources', id, null)}
+          onClose={() => finishRef()}
+        />
+      )}
+      {refOpen?.kind === 'fn' && (
+        <NoteDialog
+          initial={refOpen.range ? refs?.notes[refOpen.range.ids[0]] : ''}
+          darkMode={darkMode}
+          onSave={(text) => {
+            const id = refOpen.range?.ids[0] || newRefId();
+            saveRef('notes', id, text);
+            finishRef(refOpen.range ? undefined : () => putInside(`#fn-${id}`, NOTE_MARK));
+          }}
+          onRemove={refOpen.range ? () => finishRef((range) => removeInside(range)) : null}
+          onClose={() => finishRef()}
+        />
+      )}
+      {refOpen?.kind === 'eq' && (
+        <EquationDialog
+          initial={refOpen.range?.text}
+          darkMode={darkMode}
+          onSave={(latex) => finishRef((range) => putInside(range?.href || `#eq-${newRefId()}`, latex, range))}
+          onRemove={refOpen.range ? () => finishRef((range) => removeInside(range)) : null}
+          onClose={() => finishRef()}
+        />
+      )}
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
       <div className="pe-work">
       {outlineOpen && editable && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
@@ -426,7 +507,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
             {pages.lines.map((top) => <div key={top} className="pe-pageline" style={{ top }} aria-hidden="true" />)}
             {pages.breaks.map((top) => <div key={top} className="pe-breakline" style={{ top }} aria-hidden="true"><span>New page</span></div>)}
             <HeaderFooter setup={setup} where="footer" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
-            {!readOnly && <SlashMenu view={view} state={editorState} keys={slashKeys} container={pageRef.current} ctx={{ pickImage }} />}
+            {!readOnly && <SlashMenu view={view} state={editorState} keys={slashKeys} container={pageRef.current} ctx={{ pickImage, openRef }} />}
           </div>
         </div>
       </div>

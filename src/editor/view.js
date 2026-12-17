@@ -10,9 +10,9 @@ import { toggleTaskItem } from './commands.js';
  *   html: the saved text (ignored under live editing: the Yjs fragment is the content)
  *   live: { fragment, awareness } or null
  */
-export function createEditorState({ html = '', live = null, placeholder = '', slashKeys, dom } = {}) {
+export function createEditorState({ html = '', live = null, placeholder = '', slashKeys, onOpenRef, dom } = {}) {
   const doc = live ? schema.topNodeType.createAndFill() : htmlToDoc(html || '<p></p>', { dom });
-  return EditorState.create({ schema, doc, plugins: buildPlugins(schema, { live, placeholder, slashKeys }) });
+  return EditorState.create({ schema, doc, plugins: buildPlugins(schema, { live, placeholder, slashKeys, onOpenRef }) });
 }
 
 /** A checklist item with a real checkbox the writer can tick. */

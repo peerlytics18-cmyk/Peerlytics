@@ -14,6 +14,7 @@ import { ySyncPlugin, yCursorPlugin, yUndoPlugin, undoCommand as yUndo, redoComm
 import { resolveAnchor, textIndex } from '../feedback/anchors.js';
 import { backspaceSettings, changeIndent, setHeading, splitKeepingSettings, togglePageBreak, toggleList, toggleMark, toggleBlockquote, setCodeBlock } from './commands.js';
 import { findPlugin } from './find.js';
+import { deleteInside, refsPlugin } from './refs.js';
 import { slashQuery } from './slash.js';
 
 // ---- Undo / redo: Yjs keeps each person's own history under live editing ----
@@ -56,7 +57,8 @@ function buildKeymap(schema, live) {
     'Shift-Enter': hardBreak,
     'Mod-Enter': hardBreak,
     Enter: chainCommands(splitListItem(nodes.listItem), splitListItem(nodes.taskItem), newlineInCode, createParagraphNear, liftEmptyBlock, splitKeepingSettings),
-    Backspace: backspaceSettings,
+    Backspace: chainCommands(deleteInside(-1), backspaceSettings),
+    Delete: deleteInside(1),
     'Mod-]': changeIndent(1),
     'Mod-[': changeIndent(-1),
     'Mod-Shift-Enter': togglePageBreak,
@@ -245,7 +247,7 @@ function collabPlugins({ fragment, awareness }) {
  * Every plugin for one editor.
  *   live: { fragment, awareness } under live editing, or null (then local undo history)
  */
-export function buildPlugins(schema, { live = null, placeholder = '', slashKeys = { current: null } } = {}) {
+export function buildPlugins(schema, { live = null, placeholder = '', slashKeys = { current: null }, onOpenRef } = {}) {
   return [
     ...(live ? collabPlugins(live) : [history()]),
     buildInputRules(schema),
@@ -259,6 +261,7 @@ export function buildPlugins(schema, { live = null, placeholder = '', slashKeys 
     placeholderPlugin(placeholder),
     feedbackPlugin(),
     captionPlugin(),
+    refsPlugin(onOpenRef),
     findPlugin(),
   ];
 }

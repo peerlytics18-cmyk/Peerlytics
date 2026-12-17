@@ -4,6 +4,7 @@
 import { setBlockType, splitBlockAs, toggleMark as pmToggleMark, wrapIn, lift } from 'prosemirror-commands';
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
+import { insideLink } from '../utils/citations.js';
 import { BLOCK_DEFAULTS, IMAGE_WIDTHS, LINE_HEIGHTS, MAX_CAPTION, MAX_INDENT, SPACES, safeFontFamily } from './blockStyle.js';
 import { safeColor, safeFontSize, safeHref, safeImageSrc } from './schema.js';
 
@@ -125,7 +126,7 @@ export function linkRange(state) {
   const type = state.schema.marks.link;
   const { $from } = state.selection;
   const mark = type.isInSet($from.marks()) || ($from.nodeAfter && type.isInSet($from.nodeAfter.marks));
-  if (!mark) return null;
+  if (!mark || insideLink(mark.attrs.href)) return null; // a citation is not a link to edit
   // Runs of adjacent text carrying this link; return the one the cursor touches.
   const start = $from.start();
   let run = null;

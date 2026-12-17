@@ -7,6 +7,7 @@
 // documents/{fileId} and in versions parses back unchanged.
 import { Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { insideLink } from '../utils/citations.js';
 import { BLOCK_DEFAULTS, blockHtmlAttrs, imageHtmlAttrs, readBlockAttrs, readImageAttrs, safeFontFamily, textStyleCss } from './blockStyle.js';
 
 export const FONT_SIZES = ['8pt', '9pt', '10pt', '11pt', '12pt', '14pt', '16pt', '18pt', '20pt', '24pt', '30pt', '36pt'];
@@ -32,10 +33,10 @@ export function safeFontSize(value) {
   return null;
 }
 
-/** Links may go to web pages and email addresses only. */
+/** Links may go to web pages, email addresses, and this document's own citations, notes and equations. */
 export function safeHref(value) {
   const v = String(value ?? '').trim();
-  if (/^(https?:|mailto:)/i.test(v)) return v;
+  if (/^(https?:|mailto:)/i.test(v) || insideLink(v)) return v;
   if (/^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v)) return `https://${v}`;
   return null;
 }
