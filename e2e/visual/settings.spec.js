@@ -65,3 +65,27 @@ for (const [who, email, name] of [PEOPLE[0], PEOPLE[3]]) {
     await page.waitForURL(/\/login/);
   });
 }
+
+test('blocked notifications: the steps go away once they are allowed', async ({ page }) => {
+  // Headless Chrome always answers "denied", so the browser's answer is played here.
+  await page.addInitScript(() => {
+    globalThis.answer = 'denied';
+    Object.defineProperty(globalThis.Notification, 'permission', { get: () => globalThis.answer });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const settings = await openSettings(page, PEOPLE[3][1]);
+  await settings.getByRole('tab', { name: 'Notifications' }).click();
+  await expect(settings.getByText('Blocked', { exact: true })).toBeVisible();
+  await expect(settings.getByRole('listitem')).toHaveCount(3);
+  await shot(page, 'push-blocked');
+  await page.setViewportSize({ width: 390, height: 780 });
+  await shot(page, 'push-blocked-phone');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => {
+    globalThis.answer = 'granted';
+    globalThis.dispatchEvent(new Event('focus')); // back from the browser's settings
+  });
+  await expect(settings.getByRole('button', { name: 'Turn on' })).toBeVisible();
+  await expect(settings.getByRole('listitem')).toHaveCount(0);
+  await shot(page, 'push-allowed');
+});
