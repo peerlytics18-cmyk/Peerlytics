@@ -1,9 +1,10 @@
 // Editing commands for the toolbar, the slash menu and keyboard shortcuts. Each one is a
 // plain ProseMirror command, (state, dispatch?) => boolean: called without dispatch it only
 // says whether it would work, which the toolbar uses to grey out buttons.
-import { setBlockType, toggleMark as pmToggleMark, wrapIn, lift } from 'prosemirror-commands';
-import { liftListItem, wrapInList } from 'prosemirror-schema-list';
+import { setBlockType, splitBlockAs, toggleMark as pmToggleMark, wrapIn, lift } from 'prosemirror-commands';
+import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { TextSelection } from 'prosemirror-state';
+import { BLOCK_DEFAULTS, LINE_HEIGHTS, MAX_INDENT, SPACES, safeFontFamily } from './blockStyle.js';
 import { safeColor, safeFontSize, safeHref, safeImageSrc } from './schema.js';
 
 // ---- What is active at the cursor ----
@@ -60,7 +61,7 @@ export function inTable(state) {
 
 export const toggleMark = (markType, attrs) => pmToggleMark(markType, attrs);
 
-/** Change textStyle attributes (colour, size) on the selection, keeping the other one. */
+/** Change textStyle attributes (colour, size, font) on the selection, keeping the others. */
 function setTextStyle(patch) {
   return (state, dispatch) => {
     const type = state.schema.marks.textStyle;
@@ -70,7 +71,7 @@ function setTextStyle(patch) {
       const attrs = { ...current, ...patch };
       if (dispatch) {
         const marks = (state.storedMarks || state.selection.$from.marks()).filter((m) => m.type !== type);
-        const keep = attrs.color || attrs.fontSize ? [...marks, type.create(attrs)] : marks;
+        const keep = attrs.color || attrs.fontSize || attrs.fontFamily ? [...marks, type.create(attrs)] : marks;
         dispatch(state.tr.setStoredMarks(keep));
       }
       return true;
@@ -82,9 +83,9 @@ function setTextStyle(patch) {
         if (!node.isText) return;
         const start = Math.max(pos, from);
         const end = Math.min(pos + node.nodeSize, to);
-        const attrs = { ...(type.isInSet(node.marks)?.attrs || { color: null, fontSize: null }), ...patch };
+        const attrs = { ...(type.isInSet(node.marks)?.attrs || { color: null, fontSize: null, fontFamily: null }), ...patch };
         tr.removeMark(start, end, type);
-        if (attrs.color || attrs.fontSize) tr.addMark(start, end, type.create(attrs));
+        if (attrs.color || attrs.fontSize || attrs.fontFamily) tr.addMark(start, end, type.create(attrs));
       });
       dispatch(tr.scrollIntoView());
     }
@@ -94,6 +95,8 @@ function setTextStyle(patch) {
 
 export const setTextColor = (color) => setTextStyle({ color: color ? safeColor(color) : null });
 export const setFontSize = (size) => setTextStyle({ fontSize: size ? safeFontSize(size) : null });
+
+export const setFontFamily = (name) => setTextStyle({ fontFamily: name ? safeFontFamily(name) : null });
 
 /** Highlighter pen: a colour, or null to remove it. */
 export function setMarker(color) {
@@ -172,36 +175,87 @@ export function setLink(href) {
 
 // ---- Blocks ----
 
-/** Heading 1-3, or paragraph for level 0. Keeps the block's alignment. */
+/** The paragraph settings (alignment, spacing, indent, page break) of the block at the cursor. */
+function blockSettings(state) {
+  const { attrs } = currentBlock(state);
+  return Object.fromEntries(Object.keys(BLOCK_DEFAULTS).map((name) => [name, attrs[name] ?? null]));
+}
+
+/** Heading 1-3, or paragraph for level 0. Keeps the block's settings. */
 export function setHeading(level) {
   return (state, dispatch) => {
     const { heading, paragraph } = state.schema.nodes;
-    const align = currentBlock(state).attrs.textAlign ?? null;
-    if (!level) return setBlockType(paragraph, { textAlign: align })(state, dispatch);
-    if (blockActive(state, heading, { level })) return setBlockType(paragraph, { textAlign: align })(state, dispatch);
-    return setBlockType(heading, { level, textAlign: align })(state, dispatch);
+    const keep = blockSettings(state);
+    if (!level) return setBlockType(paragraph, keep)(state, dispatch);
+    if (blockActive(state, heading, { level })) return setBlockType(paragraph, keep)(state, dispatch);
+    return setBlockType(heading, { level, ...keep })(state, dispatch);
   };
 }
 
-export function setTextAlign(align) {
+/** Change settings on every paragraph and heading in the selection; patch may be (attrs) => patch. */
+function setBlockSettings(patch) {
   return (state, dispatch) => {
     const { paragraph, heading } = state.schema.nodes;
-    const value = align === 'left' ? null : align;
     const { from, to } = state.selection;
     const tr = state.tr;
-    let changed = false;
+    let found = false;
     state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.type === paragraph || node.type === heading) {
-        if (node.attrs.textAlign !== value) tr.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign: value });
-        changed = true;
-        return false;
-      }
-      return true;
+      if (node.type !== paragraph && node.type !== heading) return true;
+      found = true;
+      const change = typeof patch === 'function' ? patch(node.attrs) : patch;
+      if (Object.entries(change).some(([k, v]) => node.attrs[k] !== v)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...change });
+      return false;
     });
-    if (!changed) return false;
+    if (!found) return false;
     if (dispatch) dispatch(tr);
     return true;
   };
+}
+
+export const setTextAlign = (align) => setBlockSettings({ textAlign: align === 'left' ? null : align });
+
+/** '1', '1.15', '1.5' or '2'; null is the document's normal spacing. */
+export const setLineHeight = (value) => setBlockSettings({ lineHeight: LINE_HEIGHTS.includes(value) ? value : null });
+
+/** Space before ('spaceBefore') or after ('spaceAfter') in points; null is normal. */
+export const setSpace = (side, value) => setBlockSettings({ [side]: SPACES.includes(value) ? value : null });
+
+/** One step in (1) or out (-1). In a list the item moves a level instead. */
+export function changeIndent(step) {
+  return (state, dispatch) => {
+    const list = parentList(state);
+    if (list) {
+      const item = list.node.type === state.schema.nodes.taskList ? state.schema.nodes.taskItem : state.schema.nodes.listItem;
+      return (step > 0 ? sinkListItem : liftListItem)(item)(state, dispatch);
+    }
+    if (step < 0 && !currentBlock(state).attrs.indent) return false;
+    return setBlockSettings(({ indent }) => ({ indent: Math.min(MAX_INDENT, Math.max(0, (indent || 0) + step)) || null }))(state, dispatch);
+  };
+}
+
+/** Start the paragraph at the cursor on a new page, or stop doing so. Not inside lists and tables. */
+export function togglePageBreak(state, dispatch) {
+  const { $from } = state.selection;
+  const { paragraph, heading } = state.schema.nodes;
+  if ($from.depth !== 1 || ($from.parent.type !== paragraph && $from.parent.type !== heading)) return false;
+  if (dispatch) dispatch(state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, pageBreak: $from.parent.attrs.pageBreak ? null : true }));
+  return true;
+}
+
+/** Enter: the next paragraph keeps the spacing, indent and alignment, but not the page break. */
+export const splitKeepingSettings = splitBlockAs((node, atEnd) => {
+  const { paragraph, heading } = node.type.schema.nodes;
+  if (node.type !== paragraph && node.type !== heading) return null;
+  const { level, ...attrs } = { ...node.attrs, pageBreak: null };
+  return node.type === heading && !atEnd ? { type: heading, attrs: { level, ...attrs } } : { type: paragraph, attrs };
+});
+
+/** Backspace at the start of a paragraph takes its page break off first, then one indent. */
+export function backspaceSettings(state, dispatch) {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset > 0) return false;
+  if ($from.parent.attrs.pageBreak) return togglePageBreak(state, dispatch);
+  return parentList(state) ? false : changeIndent(-1)(state, dispatch);
 }
 
 export function alignmentAt(state) {

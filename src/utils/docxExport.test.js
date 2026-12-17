@@ -106,3 +106,30 @@ test('only safe data: pictures are converted, each once, and failures are skippe
   assert.deepEqual(seen, [WEBP_SRC, 'data:image/jpeg;base64,/9j/4AAQ']);
   assert.deepEqual([...images.keys()], [WEBP_SRC]);
 });
+
+test('PEER-47: fonts, sizes, colours, spacing, indents and page breaks reach Word', async () => {
+  const { xml } = await wordXml(
+    '<p style="line-height: 2; margin-top: 12pt; margin-bottom: 0pt; margin-left: 72pt" data-page-break="true"><span style="color: rgb(197, 34, 31); font-size: 14pt; font-family: &quot;Times New Roman&quot;, serif">styled</span></p>'
+  );
+  assert.match(xml, /<w:pageBreakBefore\/>/);
+  assert.match(xml, /<w:spacing [^>]*w:before="240"/);
+  assert.match(xml, /<w:spacing [^>]*w:line="480"/);
+  assert.match(xml, /<w:ind [^>]*w:left="1440"/);
+  assert.match(xml, /w:ascii="Times New Roman"/);
+  assert.match(xml, /<w:color w:val="c5221f"\/>/i);
+  assert.match(xml, /<w:sz w:val="28"\/>/);
+});
+
+test('PEER-47: paper, margins, header, footer and page numbers reach Word', async () => {
+  const { xml, files } = await wordXml('<p>x</p>', {
+    pageSetup: { paper: 'a4', landscape: true, margins: { top: 2.54, right: 1.27, bottom: 2.54, left: 5 }, header: 'CTE101 & more', numbers: 'footer', numberAlign: 'right', numberFormat: 'page-n-of-total', skipFirst: true },
+  });
+  assert.match(xml, /<w:pgSz [^>]*w:w="16838"[^>]*w:h="11906"[^>]*w:orient="landscape"/);
+  assert.match(xml, /<w:pgMar [^>]*w:right="720"/);
+  assert.match(xml, /<w:titlePg\/>/);
+  const parts = Object.entries(files).filter(([n]) => /word\/(header|footer)\d*\.xml$/.test(n)).map(([n, f]) => [n, strFromU8(f)]);
+  assert.match(parts.find(([n]) => n.includes('header'))[1], /CTE101 &amp; more/);
+  const footer = parts.find(([n]) => n.includes('footer'))[1];
+  assert.match(footer, /PAGE<\/w:instrText>/);
+  assert.match(footer, /NUMPAGES<\/w:instrText>/);
+});

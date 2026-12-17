@@ -23,6 +23,7 @@ import {
 } from 'firebase/firestore';
 import { getFirestoreDb } from './config';
 import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
+import { normalizePageSetup } from '../utils/pageSetup.js';
 import { logger } from '../utils/logger';
 
 function db() {
@@ -455,7 +456,8 @@ export async function saveWorkspaceFile(groupId, file) {
 
 // Who owns a file decides who may rename or delete it (firestore.rules), so saving never
 // writes those fields: a member's autosave can't undo the owner's rename or a move.
-const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId'];
+// The page setup has its own save (savePageSetup), so an old copy can't overwrite a new one.
+const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId', 'pageSetup'];
 
 /**
  * Persist file metadata + document body. `create: true` makes a new file owned by `userId`;
@@ -484,6 +486,11 @@ export async function persistOpenFile(groupId, userId, file, { html = '', text =
   }
   await saveWorkspaceFile(groupId, payload);
   return payload;
+}
+
+/** Paper, margins, header, footer and page numbers of a document (PEER-47, utils/pageSetup.js). */
+export async function savePageSetup(groupId, fileId, setup) {
+  await updateDoc(doc(db(), 'groups', groupId, 'files', fileId), { pageSetup: normalizePageSetup(setup) });
 }
 
 export async function deleteWorkspaceFile(groupId, fileId) {

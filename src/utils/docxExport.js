@@ -5,6 +5,9 @@
 // WebP the editor stores, so utils/docxImages.js converts them in the browser first.
 // `docx` is loaded only when someone downloads, so it is not in the main bundle.
 
+import { safeFontFamily } from '../editor/blockStyle.js';
+import { PLACES, hasSlots, headerFooterSlots, normalizePageSetup, pageSize } from './pageSetup.js';
+
 const HEADINGS = { H1: 'HEADING_1', H2: 'HEADING_2', H3: 'HEADING_3', H4: 'HEADING_4', H5: 'HEADING_5', H6: 'HEADING_6' };
 const ALIGN = { left: 'LEFT', center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFIED' };
 const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR', 'SECTION', 'ARTICLE']);
@@ -26,9 +29,50 @@ export function docxFileName(name) {
   return `${base || 'Document'}.docx`;
 }
 
-function alignmentOf(el, docx) {
-  const m = /text-align\s*:\s*(left|center|right|justify)/i.exec(el.getAttribute?.('style') || '');
-  return m ? docx.AlignmentType[ALIGN[m[1].toLowerCase()]] : undefined;
+// The editor's paragraph and text styles (editor/blockStyle.js) read from the style attribute.
+const styleOf = (el) =>
+  Object.fromEntries(
+    (el.getAttribute?.('style') || '').split(';').map((d) => d.split(/:(.*)/s).map((s) => s?.trim())).filter(([k, v]) => k && v).map(([k, v]) => [k.toLowerCase(), v])
+  );
+const twips = (value) => {
+  const m = /^(\d+(?:\.\d+)?)pt$/.exec(value || '');
+  return m ? Math.round(Number(m[1]) * 20) : undefined;
+};
+
+/** Alignment, spacing, indent and page break of a paragraph. */
+function paragraphStyle(el, docx) {
+  const css = styleOf(el);
+  const align = ALIGN[(css['text-align'] || '').toLowerCase()];
+  const lines = /^\d(\.\d+)?$/.test(css['line-height'] || '') ? Number(css['line-height']) : null;
+  const spacing = {
+    ...(lines ? { line: Math.round(lines * 240), lineRule: docx.LineRuleType.AUTO } : {}),
+    ...(twips(css['margin-top']) !== undefined ? { before: twips(css['margin-top']) } : {}),
+    ...(twips(css['margin-bottom']) !== undefined ? { after: twips(css['margin-bottom']) } : {}),
+  };
+  const left = twips(css['margin-left']);
+  return {
+    ...(align ? { alignment: docx.AlignmentType[align] } : {}),
+    ...(Object.keys(spacing).length ? { spacing } : {}),
+    ...(left ? { indent: { left } } : {}),
+    ...(el.getAttribute?.('data-page-break') === 'true' ? { pageBreakBefore: true } : {}),
+  };
+}
+
+/** "#c5221f", "#abc" or "rgb(1, 2, 3)" as Word's RRGGBB. */
+function wordColor(value) {
+  const hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(value || '')?.[1];
+  if (hex) return hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const rgb = /^rgba?\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})/.exec(value || '');
+  return rgb ? rgb.slice(1).map((n) => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('') : null;
+}
+
+/** Colour, size and font of a piece of text. */
+function textStyle(el) {
+  const css = styleOf(el);
+  const color = wordColor(css.color);
+  const size = twips(css['font-size']);
+  const font = safeFontFamily(css['font-family']);
+  return { ...(color ? { color } : {}), ...(size ? { size: size / 10 } : {}), ...(font ? { font } : {}) };
 }
 
 /** A picture as a Word image, or null when it wasn't converted (unsafe or unreadable). */
@@ -63,7 +107,7 @@ function runsOf(node, docx, style = {}, images = null) {
       if (run) out.push(run);
       continue;
     }
-    const s = { ...style };
+    const s = { ...style, ...(tag === 'SPAN' ? textStyle(child) : {}) };
     if (tag === 'STRONG' || tag === 'B') s.bold = true;
     if (tag === 'EM' || tag === 'I') s.italics = true;
     if (tag === 'U') s.underline = {};
@@ -107,13 +151,13 @@ function blocksOf(root, docx, ctx, list = null) {
       continue;
     }
     flushLoose();
-    const alignment = alignmentOf(node, docx);
+    const look = paragraphStyle(node, docx);
 
     if (HEADINGS[tag]) {
-      out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], alignment, children: runsOf(node, docx, {}, ctx.images) }));
+      out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], ...look, children: runsOf(node, docx, {}, ctx.images) }));
     } else if (tag === 'P' || tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE') {
       if (tag !== 'P' && hasBlockChild(node)) out.push(...blocksOf(node, docx, ctx, list));
-      else out.push(new docx.Paragraph({ alignment, children: runsOf(node, docx, {}, ctx.images) }));
+      else out.push(new docx.Paragraph({ ...look, children: runsOf(node, docx, {}, ctx.images) }));
     } else if (tag === 'UL' || tag === 'OL') {
       const level = list ? Math.min(list.level + 1, 8) : 0;
       const numbered = tag === 'OL' ? { instance: (ctx.instance += 1) } : null;
@@ -130,7 +174,9 @@ function blocksOf(root, docx, ctx, list = null) {
         else if (c.nodeType === 1 && c.tagName === 'P') c.childNodes.forEach((g) => own.appendChild(g.cloneNode(true)));
         else own.appendChild(c.cloneNode(true));
       }
-      out.push(new docx.Paragraph({ ...marker, alignment, children: runsOf(own, docx, {}, ctx.images) }));
+      // The text's own paragraph sets the look; the list decides the indent.
+      const { indent: _indent, pageBreakBefore: _break, ...itemLook } = paragraphStyle([...node.children].find((c) => c.tagName === 'P') || node, docx);
+      out.push(new docx.Paragraph({ ...marker, ...itemLook, children: runsOf(own, docx, {}, ctx.images) }));
       for (const sub of nested) {
         const holder = node.ownerDocument.createElement('div');
         holder.appendChild(sub.cloneNode(true));
@@ -139,7 +185,7 @@ function blocksOf(root, docx, ctx, list = null) {
     } else if (tag === 'BLOCKQUOTE') {
       const parts = hasBlockChild(node) ? [...node.children] : [node];
       for (const part of parts) {
-        if (part.textContent.trim()) out.push(new docx.Paragraph({ indent: { left: 720 }, alignment: alignmentOf(part, docx), children: runsOf(part, docx, { italics: true }, ctx.images) }));
+        if (part.textContent.trim()) out.push(new docx.Paragraph({ ...paragraphStyle(part, docx), indent: { left: 720 }, children: runsOf(part, docx, { italics: true }, ctx.images) }));
       }
     } else if (tag === 'PRE') {
       const lines = node.textContent.replace(/\n$/, '').split('\n');
@@ -168,13 +214,46 @@ function blocksOf(root, docx, ctx, list = null) {
   return out;
 }
 
+const cm = (n) => Math.round((n / 2.54) * 1440);
+
+/** Paper, margins, header and footer of the Word document (utils/pageSetup.js). */
+function pageOf(docx, setup) {
+  const { w, h } = pageSize(setup);
+  const m = setup.margins;
+  const width = cm(w - m.left - m.right);
+  const slots = headerFooterSlots(setup);
+  const runs = (parts) =>
+    parts.map((p) => new docx.TextRun({ size: 18, color: '555555', ...(typeof p === 'string' ? { text: p } : { children: [p.field === 'page' ? docx.PageNumber.CURRENT : docx.PageNumber.TOTAL_PAGES] }) }));
+  // Left, centre and right on one line, as Word does it: with tab stops.
+  const lineOf = (where) =>
+    new docx.Paragraph({
+      spacing: { line: 240, after: 0 },
+      tabStops: [{ type: docx.TabStopType.CENTER, position: Math.round(width / 2) }, { type: docx.TabStopType.RIGHT, position: width }],
+      children: PLACES.flatMap((place, i) => [...(i ? [new docx.TextRun({ children: [new docx.Tab()] })] : []), ...runs(slots[where][place])]),
+    });
+  const out = {
+    properties: {
+      titlePage: setup.skipFirst,
+      page: {
+        // docx turns the sheet itself, so it gets the upright size.
+        size: { width: cm(Math.min(w, h)), height: cm(Math.max(w, h)), orientation: setup.landscape ? docx.PageOrientation.LANDSCAPE : docx.PageOrientation.PORTRAIT },
+        margin: { top: cm(m.top), right: cm(m.right), bottom: cm(m.bottom), left: cm(m.left), header: cm(m.top / 2), footer: cm(m.bottom / 2) },
+      },
+    },
+  };
+  if (hasSlots(slots.header)) out.headers = { default: new docx.Header({ children: [lineOf('header')] }) };
+  if (hasSlots(slots.footer)) out.footers = { default: new docx.Footer({ children: [lineOf('footer')] }) };
+  return out;
+}
+
 /**
  * Build the Word document from an HTML body element.
  * @param {typeof import('docx')} docx  the library (passed in so tests and the lazy load share this code)
  * @param {Element} body  e.g. new DOMParser().parseFromString(html, 'text/html').body
- * @param {{ title?: string, images?: Map<string, { data: Uint8Array, type: 'png'|'jpg', width: number, height: number }> }} [meta]
+ * @param {{ title?: string, images?: Map<string, { data: Uint8Array, type: 'png'|'jpg', width: number, height: number }>, pageSetup?: object }} [meta]
  */
-export function buildDocx(docx, body, { title = '', images = new Map() } = {}) {
+export function buildDocx(docx, body, { title = '', images = new Map(), pageSetup = null } = {}) {
+  const setup = normalizePageSetup(pageSetup);
   const children = blocksOf(body, docx, { instance: 0, images });
   const decimal = Array.from({ length: 9 }, (_, level) => ({
     level,
@@ -187,16 +266,22 @@ export function buildDocx(docx, body, { title = '', images = new Map() } = {}) {
     title: title || undefined,
     creator: 'Peerlytics',
     numbering: { config: [{ reference: NUMBERED, levels: decimal }] },
-    sections: [{ children: children.length ? children : [new docx.Paragraph('')] }],
+    styles: {
+      default: {
+        document: { run: { font: 'Arial', size: 22 }, paragraph: { spacing: { line: 360, after: 165 } } },
+        ...Object.fromEntries([40, 32, 26].map((size, i) => [`heading${i + 1}`, { run: { font: 'Arial', size, bold: true, color: '202124' }, paragraph: { spacing: { before: 240, after: 120 } } }])),
+      },
+    },
+    sections: [{ ...pageOf(docx, setup), children: children.length ? children : [new docx.Paragraph('')] }],
   });
 }
 
 /** Make the .docx in the browser and start the download. */
-export async function downloadDocx({ html, name }) {
+export async function downloadDocx({ html, name, pageSetup }) {
   const [docx, { convertImages }] = await Promise.all([import('docx'), import('./docxImages')]);
   const body = new DOMParser().parseFromString(String(html || ''), 'text/html').body;
   const images = await convertImages(body);
-  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name, images }));
+  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name, images, pageSetup }));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
