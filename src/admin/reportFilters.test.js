@@ -46,6 +46,8 @@ test('reports: institution, plan and app narrow every number together', () => {
   const all = report({});
   assert.deepEqual([all.approvedTotal, all.approvedCount, all.pendingTotal, all.pendingCount, all.active, all.endingSoon], [1450, 3, 100, 1, 2, 1]);
   assert.deepEqual(all.byPlan.map((p) => [p.name, p.count, p.total]), [['Plan B', 1, 900], ['Plan A', 1, 500], ['One AI check', 1, 50]]);
+  const pilot = { ...SUBS[1], id: 'pilot', collegeId: 'pilot', source: 'pilot' };
+  assert.equal(paymentReport({ subs: [...SUBS, pilot], now: NOW }).active, 2, 'a free pilot is not counted');
   const cst = report({ college: 'cst' });
   assert.deepEqual([cst.approvedTotal, cst.pendingTotal, cst.active], [500, 100, 1]);
   assert.deepEqual(cst.byPlan.map((p) => p.id), ['a']);

@@ -148,7 +148,7 @@ describe('account setup: nobody chooses a role', () => {
 
   test('a student with an account sees the invitation and accepts it', async () => {
     const c = start(person('lec-v', invited.email, { role: 'student' }), { 'lec-v': { customClaims: { role: 'student', collegeId: null } } });
-    assert.deepEqual((await call('GET', '/api/auth/me', { token: 't' })).body.invite, { collegeName: 'CST' });
+    assert.deepEqual((await call('GET', '/api/auth/me', { token: 't' })).body.invite, { collegeName: 'CST', role: 'lecturer' });
     assert.equal((await post('accept-invite')).body.role, 'lecturer');
     assert.equal(c.auth.users['lec-v'].customClaims.collegeId, 'col-cst');
     assert.equal((await post('accept-invite')).body.code, 'INVITE_NOT_FOUND');

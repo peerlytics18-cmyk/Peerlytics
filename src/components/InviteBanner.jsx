@@ -13,6 +13,13 @@ const barStyle = (darkMode) => ({
 const mainStyle = { background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
 const laterStyle = { background: 'none', border: 'none', color: 'inherit', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' };
 
+// What saying yes means, per role. PEER-52: a pilot also invites its admin and students.
+const INVITES = {
+  lecturer: ['Lecturer invitation', 'invited you as a lecturer. As a lecturer you set and review work, and you can no longer edit in student workspaces.'],
+  collegeAdmin: ['Institution admin invitation', 'invited you as its admin. You manage its lecturers and students, and you can no longer write in workspaces with this account.'],
+  student: ['Student invitation', 'invited you as a student. Your workspaces stay as they are.'],
+};
+
 // Someone who already had an account when a college admin invited them says yes here. It is a
 // question, not automatic, because a lecturer can no longer write in student workspaces.
 export default function InviteBanner({ darkMode }) {
@@ -44,10 +51,11 @@ export default function InviteBanner({ darkMode }) {
     }
   };
 
+  const [label, text] = INVITES[invite.role] || INVITES.lecturer;
   return (
-    <div role="region" aria-label="Lecturer invitation" style={barStyle(darkMode)}>
+    <div role="region" aria-label={label} style={barStyle(darkMode)}>
       <span style={{ flex: 1, minWidth: 220 }}>
-        <strong>{invite.collegeName}</strong> invited you as a lecturer. As a lecturer you set and review work, and you can no longer edit in student workspaces.
+        <strong>{invite.collegeName}</strong> {text}
         {error && <span role="alert" style={{ display: 'block', marginTop: 4, color: darkMode ? '#ff9c9c' : '#b3261e' }}>{error}</span>}
       </span>
       <button type="button" onClick={accept} disabled={busy} style={{ ...mainStyle, cursor: busy ? 'wait' : 'pointer' }}>
