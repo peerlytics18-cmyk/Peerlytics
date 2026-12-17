@@ -12,6 +12,7 @@ import {
   makeReference,
   lastMonths,
   monthKey,
+  monthsBetween,
   nextPeriod,
   normalizeDomain,
   REFERENCE_PATTERN,
@@ -78,6 +79,12 @@ test('domains: normalize and match the exact college domain only', () => {
   assert.equal(emailMatchesDomain('a@evilcst.edu.bt', 'cst.edu.bt'), false);
   assert.equal(emailMatchesDomain('a@cst.edu.bt.evil.com', 'cst.edu.bt'), false);
   assert.equal(emailMatchesDomain('a@cst.edu.bt', ''), false);
+});
+
+test('monthsBetween lists both ends, across a new year', () => {
+  assert.deepEqual(monthsBetween('2026-11', '2027-02'), ['2026-11', '2026-12', '2027-01', '2027-02']);
+  assert.deepEqual(monthsBetween('2026-11', '2026-11'), ['2026-11']);
+  assert.deepEqual(monthsBetween('2026-11', '2026-10'), []);
 });
 
 test('monthKey uses UTC', () => {

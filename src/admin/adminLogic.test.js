@@ -13,12 +13,10 @@ import {
   planFormErrors,
   planPayload,
   reasonError,
-  reportStats,
   settingsFormErrors,
   accountNumberChanged,
   paymentAppsError,
   paymentCheck,
-  planTotals,
   planHeadline,
   superHome,
   auditChoices,
@@ -54,17 +52,6 @@ test('subscriptions: state per row and filters', () => {
   const rows = subscriptionRows(subs, { now: NOW });
   assert.deepEqual(rows.map((r) => [r.collegeName, r.state.status]), [['A', 'ending'], ['B', 'active'], ['C', 'revoked']]);
   assert.deepEqual(subscriptionRows(subs, { now: NOW, filter: 'revoked' }).map((r) => r.collegeName), ['C']);
-});
-
-test('reports: revenue, active subscriptions and the pending total', () => {
-  const totals = { months: [{ month: '2026-10', total: 0 }, { month: '2026-11', total: 500 }], pendingCount: 2, pendingTotal: 300 };
-  const subs = [{ status: 'active', endsAt: NOW + 3 * DAY_MS }, { status: 'active', endsAt: NOW + 90 * DAY_MS }, { status: 'revoked', endsAt: NOW + DAY_MS }];
-  const s = reportStats({ totals, subs, now: NOW });
-  assert.equal(s.revenueThisMonth, 500);
-  assert.equal(s.active, 2);
-  assert.equal(s.endingSoon, 1);
-  assert.equal(s.pendingCount, 2);
-  assert.equal(s.pendingTotal, 300);
 });
 
 test('CSV rows carry the plan name and the review', () => {
@@ -207,17 +194,6 @@ test('verify payments: how long a payment waited, and whether the amount is the 
   assert.deepEqual(paymentCheck({ amount: 25000, plan: { price: 25000 } }), { amount: 25000, expected: 25000, amountMatches: true });
   assert.equal(paymentCheck({ amount: 100, plan: { price: 150 } }).amountMatches, false);
   assert.deepEqual(paymentCheck({ amount: 100 }), { amount: 100, expected: null, amountMatches: false });
-});
-
-test('reports: plans with approved money, largest first (PEER-36)', () => {
-  const rows = [
-    { id: 'a', name: 'School', count: 1, total: 5000 },
-    { id: 'b', name: 'College', count: 2, total: 50000 },
-    { id: 'c', name: 'Unused', count: 0, total: 0 },
-    { id: 'single-check', name: 'One AI check', count: 3, total: 300 },
-  ];
-  assert.deepEqual(planTotals(rows).map((r) => r.id), ['b', 'a', 'single-check']);
-  assert.deepEqual(planTotals([]), []);
 });
 
 test('users: filter by role, institution and status, and the CSV rows (PEER-36)', () => {

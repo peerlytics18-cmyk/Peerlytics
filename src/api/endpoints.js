@@ -46,6 +46,12 @@ export const COLLEGE_API_METHODS = [
   'submitPayment',
 ];
 
+/** "?from=…&to=…" with only the ends that are set. */
+function rangeQuery({ from, to } = {}) {
+  const query = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString();
+  return query ? `?${query}` : '';
+}
+
 export function createApi(client) {
   return {
     /** Give a new, verified account its role. The server decides. Returns { role, collegeId, collegeName }. */
@@ -198,7 +204,8 @@ export function createApi(client) {
     /** PEER-36: email an open invitation again; the classes and modules; this college's activity. */
     resendInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}/resend`, { method: 'POST' }),
     getCollegeClasses: () => client.request('/api/college/classes'),
-    getCollegeActivity: () => client.request('/api/college/activity'),
+    /** PEER-51: both can be narrowed: days ("2026-11-05") for the activity, months ("2026-11") for usage. */
+    getCollegeActivity: (range) => client.request(`/api/college/activity${rangeQuery(range)}`),
     withdrawInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
     removeLecturer: (uid, { successorId } = {}) =>
       client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'DELETE', ...(successorId ? { body: { successorId } } : {}) }),
@@ -211,7 +218,7 @@ export function createApi(client) {
     assignSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'PUT' }),
     removeSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     getCollegeCourses: () => client.request('/api/college/courses'),
-    getCollegeUsage: (month) => client.request(`/api/college/usage${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+    getCollegeUsage: (range) => client.request(`/api/college/usage${rangeQuery(range)}`),
     submitPayment: (payment) => client.request('/api/college/payments', { method: 'POST', body: payment }),
 
     /** superAdmin, behind licensing_enabled: { colleges } with each one's current licence. */

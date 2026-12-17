@@ -54,9 +54,6 @@ export function paymentCheck(p) {
   };
 }
 
-/** Plans with approved money, largest first, for the per-plan chart (PEER-36). */
-export const planTotals = (rows = []) => rows.filter((r) => r.count > 0 || r.total > 0).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-
 /** The banner at the top of the college admin's home: how long the plan has left (PEER-36). */
 export function planHeadline(state, planName = '') {
   const days = state?.daysLeft;
@@ -122,21 +119,6 @@ export function subscriptionRows(subs = [], { graceDays = 0, now = Date.now(), f
 }
 
 // ── reports ──────────────────────────────────────────────────────────────────────────────
-
-/** `totals` comes from getPaymentTotals (firestoreService): Firestore does the adding up. */
-export function reportStats({ totals, subs = [], graceDays = 0, now = Date.now() }) {
-  const states = subs.map((s) => subscriptionState(s, { graceDays, now }).status);
-  const { months } = totals;
-  return {
-    months,
-    revenueThisMonth: months[months.length - 1].total,
-    thisMonth: monthKey(now),
-    active: states.filter((s) => s === 'active' || s === 'ending').length,
-    endingSoon: states.filter((s) => s === 'ending').length,
-    pendingCount: totals.pendingCount,
-    pendingTotal: totals.pendingTotal,
-  };
-}
 
 export const PAYMENT_CSV_COLUMNS = [
   { key: 'submitted', label: 'Sent' },

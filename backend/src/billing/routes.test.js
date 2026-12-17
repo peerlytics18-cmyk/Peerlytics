@@ -317,3 +317,29 @@ describe('deleting your own account (PEER-42)', () => {
     assert.equal(calls.length, 0);
   });
 });
+
+describe('the college admin filters usage and activity (PEER-51)', () => {
+  const get = (path) => call('GET', path, { token: 'college' });
+
+  test('the range reaches the store with the college from the token', async () => {
+    for (const path of ['/api/college/usage', '/api/college/usage?month=2026-08', '/api/college/usage?from=2026-01&to=2026-11', '/api/college/activity?from=2026-11-01&to=2026-11-01']) {
+      assert.equal((await get(path)).status, 200, path);
+    }
+    const college = calls[0].args[0];
+    assert.ok(college);
+    assert.deepEqual(calls.map((c) => [c.method, c.args[0], c.args[1].from, c.args[1].to]), [
+      ['usage', college, undefined, undefined],
+      ['usage', college, '2026-08', '2026-08'],
+      ['usage', college, '2026-01', '2026-11'],
+      ['activity', college, '2026-11-01', '2026-11-01'],
+    ]);
+  });
+
+  test('a wrong, reversed or too long range is refused before the store', async () => {
+    for (const q of ['usage?from=2026-11', 'usage?from=2026-11&to=2026-10', 'usage?from=2025-01&to=2026-11', 'usage?month=2026-13', 'usage?collegeId=gcit', 'activity?from=2026-11-05&to=2026-11-04', 'activity?from=yesterday']) {
+      const r = await get(`/api/college/${q}`);
+      assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], q);
+    }
+    assert.equal(calls.length, 0);
+  });
+});

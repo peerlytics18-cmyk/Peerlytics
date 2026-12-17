@@ -192,7 +192,9 @@ test('the billing and college calls use the right paths, methods and bodies', as
   await api.assignSeat('le1');
   await api.removeSeat('le1');
   await api.getCollegeCourses();
-  await api.getCollegeUsage('2026-11');
+  await api.getCollegeUsage({ from: '2026-09', to: '2026-11' });
+  await api.getCollegeUsage();
+  await api.getCollegeActivity({ from: '2026-11-05', to: '' });
   await api.submitPayment({ planId: 'p' });
   assert.deepEqual(calls.map((c) => [c.init.method ?? 'GET', c.url]), [
     ['POST', '/api/admin/users/u1/role'],
@@ -214,7 +216,9 @@ test('the billing and college calls use the right paths, methods and bodies', as
     ['PUT', '/api/college/seats/le1'],
     ['DELETE', '/api/college/seats/le1'],
     ['GET', '/api/college/courses'],
-    ['GET', '/api/college/usage?month=2026-11'],
+    ['GET', '/api/college/usage?from=2026-09&to=2026-11'],
+    ['GET', '/api/college/usage'],
+    ['GET', '/api/college/activity?from=2026-11-05'],
     ['POST', '/api/college/payments'],
   ]);
   assert.deepEqual(JSON.parse(calls[0].init.body), { role: 'collegeAdmin', collegeId: 'cst', reason: 'Head of IT' });
