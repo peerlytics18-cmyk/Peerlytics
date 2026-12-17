@@ -131,6 +131,12 @@ test('bodies are checked; bad ids are 404', async () => {
   for (const bad of [{ groupCount: 0 }, { groupCount: 61 }, { groupSize: 0 }, { groupSize: 11 }, { groupSize: 2.5 }]) {
     assert.equal(assignmentBody.safeParse({ ...good, ...bad }).success, false, JSON.stringify(bad));
   }
+  // PEER-50: a word goal is optional and a real range.
+  assert.equal(assignmentBody.safeParse({ ...good, wordGoal: { min: 1000, max: 1500 } }).success, true);
+  for (const wordGoal of [{ min: 1000 }, { min: 1500, max: 1000 }, { min: 0, max: 5 }, { min: 1, max: 200_000 }, { min: 1.5, max: 9 }, { min: 1, max: 2, x: 3 }]) {
+    assert.equal(assignmentBody.safeParse({ ...good, wordGoal }).success, false, JSON.stringify(wordGoal));
+  }
+  assert.equal(assignmentPatch.safeParse({ wordGoal: null }).success, true);
   // Groups need a number and a size; individual work needs neither.
   const { groupCount, groupSize, ...noGroups } = good;
   assert.deepEqual([groupCount, groupSize], [10, 5]);

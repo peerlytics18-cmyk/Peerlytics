@@ -708,6 +708,48 @@ export async function deleteInlineFeedback(groupId, feedbackId) {
   await deleteDoc(doc(db(), 'groups', groupId, 'feedback', feedbackId));
 }
 
+// ——— Comments between students, and earlier versions (PEER-50) ———
+
+const fileCol = (groupId, fileId, name) => collection(db(), 'groups', groupId, 'files', fileId, name);
+
+/** Every comment and reply of a document. They are written through src/api (addComment, ...). */
+export function subscribeComments(groupId, fileId, callback) {
+  return onSnapshot(
+    fileCol(groupId, fileId, 'comments'),
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => logger.error('[subscribeComments]', err.code, err.message)
+  );
+}
+
+/** The latest versions of one section, newest first. */
+export function subscribeSnapshots(groupId, fileId, sectionId, max, callback, onError) {
+  return onSnapshot(
+    query(fileCol(groupId, fileId, 'snapshots'), where('sectionId', '==', sectionId), orderBy('at', 'desc'), limit(max)),
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      logger.error('[subscribeSnapshots]', err.code, err.message);
+      onError?.(err);
+    }
+  );
+}
+
+/** Keep a version (src/versions/snapshots.js makeSnapshot). One with the same content is kept once. */
+export async function saveSnapshot(groupId, fileId, { id, data, images }) {
+  const ref = doc(fileCol(groupId, fileId, 'snapshots'), id);
+  if ((await getDoc(ref)).exists()) return;
+  for (const [imageId, src] of Object.entries(images)) {
+    const picture = doc(fileCol(groupId, fileId, 'snapshotImages'), imageId);
+    if (!(await getDoc(picture)).exists()) await setDoc(picture, { src, by: data.by });
+  }
+  await setDoc(ref, { ...data, at: serverTimestamp() });
+}
+
+/** The pictures of a version: { id: src }. */
+export async function getSnapshotImages(groupId, fileId, ids) {
+  const snaps = await Promise.all(ids.map((id) => getDoc(doc(fileCol(groupId, fileId, 'snapshotImages'), id))));
+  return Object.fromEntries(snaps.filter((s) => s.exists()).map((s) => [s.id, s.get('src')]));
+}
+
 // ——— Notifications ———
 
 export async function markUserNotificationRead(userId, notificationId) {

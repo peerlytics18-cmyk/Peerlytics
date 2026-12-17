@@ -12,6 +12,9 @@ records, what it never records, and who can see it. The same text is shown in th
   size and your position there.
 - **Time:** how long you spend working in a workspace document.
 - **Edits:** how many edits you make, and the saved versions of the document (version history).
+- **Saved versions of a section:** copies of the text with who saved it and when, made while you
+  write or when you save one with a name, so your group can compare and go back.
+- **Comments:** what you write to your group in the margin, with your name and the time.
 - **Pastes:** when you paste text into a document: when it happened, how long the pasted text
   was, where it went in the document and the pasted text itself (up to 20,000 characters), so the
   lecturer can see what was pasted.
@@ -52,7 +55,8 @@ Penalties apply only to the student who caused them, never to the whole group.
 - You see your own data.
 - Classmates see your name and which group you are in. Lecturers of your class also see your
   email address.
-- Members of your group see the shared documents, version history and who is online.
+- Members of your group see the shared documents, version history, comments and who is
+  online. Lecturers never see your group's comments.
 - Lecturers see a workspace only after it is submitted to them.
 - College administrators manage seats and licences; they do not read your documents.
 

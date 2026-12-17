@@ -1066,3 +1066,45 @@ test('PEER-43: a push token is written and read only by its owner', async () => 
   await assertFails(setDoc(theirs, { token: 'x' }));
   await assertSucceeds(deleteDoc(mine));
 });
+
+test('PEER-50: the group reads its comments, nobody writes them, and lecturers never see them', async () => {
+  await seedTaskGroup();
+  const path = 'groups/task-g/files/f1/comments/c1';
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), path), { by: 'task-a', text: 'Hi' });
+    await updateDoc(doc(context.firestore(), 'groups/task-g'), { submittedToLecturers: ['lecturer-1'] });
+  });
+  await assertSucceeds(getDoc(doc(taskDb('task-b'), path)));
+  await assertFails(getDoc(doc(taskDb('lecturer-1'), path)));
+  await assertFails(getDoc(doc(taskDb('outsider'), path)));
+  await assertFails(setDoc(doc(taskDb('task-a'), 'groups/task-g/files/f1/comments/c2'), { by: 'task-a', text: 'x' }));
+  await assertFails(updateDoc(doc(taskDb('task-a'), path), { text: 'x' }));
+  await assertFails(deleteDoc(doc(taskDb('task-a'), path)));
+});
+
+test('PEER-50: a member keeps versions under their own name; nobody changes one', async () => {
+  await seedTaskGroup();
+  const version = (by, extra = {}) => ({ sectionId: 'default', kind: 'auto', name: '', html: '<p>Hi</p>', text: 'Hi', words: 1, by, byName: 'A', at: serverTimestamp(), ...extra });
+  const at = (uid, id = 'v1') => doc(taskDb(uid), `groups/task-g/files/f1/snapshots/${id}`);
+  await assertSucceeds(setDoc(at('task-a'), version('task-a')));
+  await assertSucceeds(getDoc(at('task-b')));
+  await assertFails(getDoc(at('lecturer-1')));
+  await assertFails(setDoc(at('task-a'), version('task-a', { html: '<p>Other</p>' })));
+  await assertFails(deleteDoc(at('task-a')));
+  for (const [uid, data] of [
+    ['task-b', version('task-a')], ['outsider', version('outsider')], ['task-b', version('task-b', { at: Timestamp.fromMillis(0) })],
+    ['task-b', version('task-b', { kind: 'x' })], ['task-b', version('task-b', { extra: 1 })], ['task-b', version('task-b', { html: 'x'.repeat(600_001) })],
+  ]) await assertFails(setDoc(at(uid, 'v2'), data));
+  const image = (uid, id, data) => setDoc(doc(taskDb(uid), `groups/task-g/files/f1/snapshotImages/${id}`), data);
+  const hash = 'a'.repeat(64);
+  await assertSucceeds(image('task-a', hash, { src: 'data:image/png;base64,AAAA', by: 'task-a' }));
+  await assertFails(image('task-a', hash, { src: 'data:image/png;base64,BBBB', by: 'task-a' }));
+  await assertFails(image('task-a', 'b'.repeat(64), { src: 'https://x.test/a.png', by: 'task-a' }));
+  await seedTaskGroup({ locked: true });
+  await assertFails(setDoc(at('task-a', 'v3'), version('task-a')));
+});
+
+test('PEER-50: the word goal of an assignment is not changed from the browser', async () => {
+  await seedTaskGroup();
+  await assertFails(updateDoc(doc(taskDb('task-a'), 'groups/task-g'), { wordGoal: { min: 1, max: 2 } }));
+});

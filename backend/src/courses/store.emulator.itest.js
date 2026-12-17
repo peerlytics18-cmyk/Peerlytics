@@ -329,6 +329,11 @@ describe('PEER-37: editing and deleting modules, announcements, assignments and 
 
   test('a new title reaches every group; an empty group goes and its number is used again', async () => {
     const [a] = (await page()).assignments;
+    await store.updateAssignment('lec9', a.id, { wordGoal: { min: 1000, max: 1500 } });
+    const goals = async () => (await db.collection('groups').where('assignmentId', '==', a.id).get()).docs.map((d) => d.get('wordGoal'));
+    assert.ok((await goals()).length > 1 && (await goals()).every((g) => g.min === 1000 && g.max === 1500));
+    assert.equal((await store.updateAssignment('lec9', a.id, { wordGoal: null })).wordGoal, null);
+    assert.ok((await goals()).every((g) => g === null));
     const updated = await store.updateAssignment('lec9', a.id, { title: 'Lab 1', brief: 'New brief' });
     assert.deepEqual([updated.title, updated.brief], ['Lab 1', 'New brief']);
     let { groups } = await page();

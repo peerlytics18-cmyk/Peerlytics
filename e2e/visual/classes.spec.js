@@ -48,11 +48,14 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByLabel('Instructions').fill('Write a report together.');
   await lecturer.getByLabel('Deadline date').fill(`01/12/${new Date().getFullYear() + 1}`);
   await lecturer.getByLabel('Time (24-hour').fill('17:00');
+  await lecturer.getByLabel('Fewest words').fill('1,000');
+  await lecturer.getByLabel('Most words').fill('1500');
   await lecturer.getByLabel('Number of groups').fill('12');
   await lecturer.getByLabel('Students in each group').fill('2');
   await expect(lecturer.getByText('12 groups of 2: 24 places.')).toBeVisible();
   await lecturer.getByRole('button', { name: 'Create assignment' }).click();
   await expect(lecturer.getByRole('heading', { name: 'Group report' })).toBeVisible();
+  await expect(lecturer.getByText('Length: 1,000 to 1,500 words')).toBeVisible();
   await expect(lecturer.getByText('0 of 24 places taken')).toBeVisible();
   await shot(lecturer, 'lecturer-module');
   const code = (await lecturer.locator('.font-mono').first().textContent()).trim();

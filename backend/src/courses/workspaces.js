@@ -31,6 +31,8 @@ export function createGroupWorkspace(tx, db, { id, name, number, course, assignm
     collegeId: assignment.collegeId,
     // PEER-43: the weights the browser uses for the suggested grade (Tasks part). Server-only.
     rubric: assignment.rubric ?? null,
+    // PEER-50: { min, max } words, shown to the group while it writes. Server-only.
+    wordGoal: assignment.wordGoal ?? null,
   };
   tx.create(db.collection('groups').doc(id), data);
   return data;

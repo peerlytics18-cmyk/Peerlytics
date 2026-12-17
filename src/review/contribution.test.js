@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COPIED_IN,
+  COPIED_IN, RESTORED,
   NOT_RECORDED,
   authorColour,
   authorName,
@@ -41,11 +41,12 @@ test('each author keeps a fixed colour; nobody and past eight are grey', () => {
   assert.equal(authorColour(NOT_RECORDED, true), '#9c9c9c');
 });
 
-test('names: people by name, a removed account plainly, and the three kinds of nobody', () => {
+test('names: people by name, a removed account plainly, and the kinds of nobody', () => {
   assert.equal(authorName(AUTHORSHIP, 0), 'Pema');
   assert.equal(authorName(AUTHORSHIP, 2), 'A former member');
   assert.equal(authorName(AUTHORSHIP, NOT_RECORDED), 'Not recorded');
   assert.match(authorName(AUTHORSHIP, COPIED_IN), /Copied in/);
+  assert.match(authorName(AUTHORSHIP, RESTORED), /earlier version/);
   assert.equal(isUsable(AUTHORSHIP), true);
   assert.equal(isUsable(null), false);
   assert.equal(isUsable({ version: 2, authors: [], blocks: [] }), false);

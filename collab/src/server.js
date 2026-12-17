@@ -12,7 +12,7 @@ import * as Y from 'yjs';
 import { canWriteSection, deadlineMs, decideAccess, documentName, parseDocumentName } from './access.js';
 import { SEEDING_TYPE, createSeedCoordinator } from './seed.js';
 import { createCollabMetrics } from './metrics.js';
-import { createAuthorRegistry } from './authors.js';
+import { RESTORED_TYPE, createAuthorRegistry } from './authors.js';
 
 // The editor's Yjs fragment (src/collab/collab.js COLLAB_FIELD; y-prosemirror).
 export const FIELD = 'default';
@@ -270,6 +270,15 @@ export function createCollabServer({
         return;
       }
       if (message?.type === SEEDING_TYPE && !connection.readOnly) seeds.seeding(name, connection.socketId);
+      // Text put back from an earlier version (PEER-50), sent right after it on the same socket.
+      if (message?.type === RESTORED_TYPE && !connection.readOnly) {
+        const structs = connection.document.store.clients.get(message.client) || [];
+        authors.restored(name, connection.context?.uid, message.client, message.ranges, (from, to) => {
+          let n = 0;
+          for (const s of structs) if (typeof s.content?.str === 'string') n += Math.max(0, Math.min(to, s.id.clock + s.length) - Math.max(from, s.id.clock));
+          return n;
+        });
+      }
     },
 
     // A change from a connection: note which account wrote with which client id (authors.js).

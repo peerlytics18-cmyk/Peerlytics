@@ -217,6 +217,7 @@
 /* White on each of these passes 4.5:1. */
 .nb-handin { background: #117a58; }
 .nb-moved { background: #1f5f8b; }
+.nb-comment { background: #7a5a00; }
 .nb-invite { background: #1f5f8b; }
 .nb-payment { background: #7a4a8c; }
 .nb-registration { background: #22697a; }
