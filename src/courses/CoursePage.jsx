@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDateTime } from '../utils/workspaceHelpers';
 import { COURSE_TABS, parseCourseTab, tabIndexAfterKey } from './tabs';
 import { RUBRIC_CRITERIA } from './rubric';
+import { goalText, readWordGoal } from '../utils/wordGoal';
 import { errorText } from './viewState';
 import { bannerStyle } from './courseTheme';
 import { groupOf } from './courseList';
@@ -118,9 +119,19 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
           fields={[
             { key: 'title', label: t('assignmentTitle'), min: 2, max: 200 },
             { key: 'brief', label: t('instructions'), min: 1, max: 20000, rows: 5 },
+            { key: 'minWords', label: t('wordGoalMin'), min: 0, max: 7, digits: true },
+            { key: 'maxWords', label: t('wordGoalMax'), min: 0, max: 7, digits: true },
           ]}
-          initial={a}
-          onSubmit={(body) => actions.update(a.id, body)}
+          initial={{ ...a, minWords: String(a.wordGoal?.min ?? ''), maxWords: String(a.wordGoal?.max ?? '') }}
+          check={({ minWords, maxWords }) => {
+            const { error: bad } = readWordGoal(minWords, maxWords);
+            return bad ? { maxWords: t(bad) } : {};
+          }}
+          onSubmit={({ minWords, maxWords, ...body }) => {
+            const changed = minWords !== undefined || maxWords !== undefined;
+            const { goal } = readWordGoal(minWords ?? a.wordGoal?.min, maxWords ?? a.wordGoal?.max);
+            return actions.update(a.id, changed ? { ...body, wordGoal: goal } : body);
+          }}
           onCancel={() => setEditing(false)}
         />
       </li>
@@ -138,6 +149,7 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
         </span>
       </div>
       <p className="m-0 mt-2 text-sm whitespace-pre-wrap break-words">{a.brief}</p>
+      {a.wordGoal && <p className="m-0 mt-2 text-sm font-semibold">{t('wordGoalShown', { range: goalText(a.wordGoal) })}</p>}
       {isLecturer && (
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => setEditing(true)}>{t('edit')}</button>
@@ -383,7 +395,7 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         assignments: c.assignments.map((a) => (a.id === next.id ? next : a)),
         groups: c.groups.map((g) => (g.assignmentId === next.id ? { ...g, assignmentTitle: next.title } : g)),
       }));
-      if (body.title !== undefined || body.brief !== undefined) pushToast(t('changesSaved'));
+      if (['title', 'brief', 'wordGoal'].some((k) => body[k] !== undefined)) pushToast(t('changesSaved'));
     },
     deleteAssignment: async (a) => {
       await api.deleteAssignment(a.id);

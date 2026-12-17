@@ -2,6 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { MAX_GROUPS, MAX_GROUP_SIZE } from '../../../src/utils/billing.js';
+import { MAX_WORD_GOAL } from '../../../src/utils/wordGoal.js';
 
 // No 0/O, 1/I/L: codes are read aloud and copied from a board.
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -31,6 +32,12 @@ export const coursePatch = z
   .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');
 export const announcementBody = z.object({ body: text(1, 10_000) }).strict();
 
+/** PEER-50: how long the work should be, as a range of words. */
+export const wordGoal = z
+  .object({ min: z.number().int().min(1).max(MAX_WORD_GOAL), max: z.number().int().min(1).max(MAX_WORD_GOAL) })
+  .strict()
+  .refine((g) => g.min < g.max, 'The most words must be more than the fewest.');
+
 const weight = z.number().min(0).max(1);
 const hundredths = (r) => ['time', 'edits', 'writing', 'tasks'].map((k) => Math.round(r[k] * 100));
 export const assignmentBody = z
@@ -42,6 +49,7 @@ export const assignmentBody = z
     individual: z.boolean().default(false),
     groupCount: z.number().int().min(1).max(MAX_GROUPS).optional(),
     groupSize: z.number().int().min(1).max(MAX_GROUP_SIZE).optional(),
+    wordGoal: wordGoal.optional(),
     rubric: z
       .object({ time: weight, edits: weight, writing: weight, tasks: weight })
       .strict()
@@ -56,6 +64,7 @@ export const assignmentPatch = z
     newCode: z.literal(true).optional(),
     title: text(2, 200).optional(),
     brief: text(1, 20_000).optional(),
+    wordGoal: wordGoal.nullable().optional(), // null takes it away
   })
   .strict()
   .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');

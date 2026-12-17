@@ -42,6 +42,8 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Workspace (`groups/{id}`) | C (`POST /workspaces`, free limit), R, U as member (rename only if owner), D own before the deadline, not an assignment's group | C own, R after hand-in, U as member | — | R |
 | Folders, files, document bodies | C, R, U as member while unlocked; rename and D only own | R after hand-in | — | — |
 | Sections (`files/{f}/sections`) | C, U, D through `/groups/:g/files/:f/sections` | init | — | — |
+| Comments (`files/{f}/comments`, PEER-50) | C, R as member, U and D own, solve any, through `/groups/:g/files/:f/comments` until the document closes | — (never) | — | — |
+| Section versions (`files/{f}/snapshots`, PEER-50) | C, R as member; never U or D | R after hand-in | — | — |
 | Versions, paste events | C as member; never U or D | R after hand-in | — | — |
 | Notifications (inbox) | R, mark read, D own; never C | same | same | same |
 | Hand-in (`submissions`, `reports`, `analysisResults`) | C only through `POST /groups/:id/submission`; R own | R; U status and reviewed time; D a submission | — | R reports |

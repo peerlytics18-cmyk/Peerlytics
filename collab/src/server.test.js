@@ -683,3 +683,30 @@ test('only the writer asked to copy can mark a change as the copy, and only once
   assert.equal(authors[a.document.clientID].chars, 'A wrote this.'.length);
   assert.ok(authors[a.document.clientID].seededBelow > 0);
 });
+
+test('PEER-50: text put back from an earlier version leaves the credit of the one who put it back', async () => {
+  const server = await start(makeWorld());
+  const a = connect(server, 'tok-a');
+  const b = connect(server, 'tok-b');
+  await Promise.all([a.ready, b.ready]);
+  writeParagraph(a.document, 'Mine.');
+  const from = Y.getState(a.document.store, a.document.clientID);
+  writeParagraph(a.document, 'x'.repeat(300));
+  const to = Y.getState(a.document.store, a.document.clientID);
+  a.provider.sendStateless(JSON.stringify({ type: 'restored', client: a.document.clientID, ranges: [from, to] }));
+  const own = await asyncUntil(async () => {
+    const entry = (await server.readAuthors(DOC))[a.document.clientID];
+    return entry?.restored ? entry : null;
+  });
+  assert.deepEqual([own.restored, own.chars, own.bulk], [[from, to], 'Mine.'.length, 0]);
+  // Nobody takes credit away from someone else, and nonsense is ignored.
+  b.provider.sendStateless(JSON.stringify({ type: 'restored', client: a.document.clientID, ranges: [0, 5] }));
+  a.provider.sendStateless(JSON.stringify({ type: 'restored', client: a.document.clientID, ranges: [9, 3] }));
+  a.provider.sendStateless(JSON.stringify({ type: 'restored' }));
+  writeParagraph(a.document, 'More.');
+  const later = await asyncUntil(async () => {
+    const entry = (await server.readAuthors(DOC))[a.document.clientID];
+    return entry.chars === 'Mine.More.'.length ? entry : null;
+  });
+  assert.deepEqual(later.restored, [from, to]);
+});

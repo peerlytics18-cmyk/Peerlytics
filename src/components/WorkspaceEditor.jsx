@@ -7,7 +7,7 @@ import { schema } from '../editor/schema';
 import { createEditorState, nodeViews } from '../editor/view';
 import { docToText, fragmentToHtml, htmlToDoc, isDocEmpty } from '../editor/html';
 import { applyFlags, insertImage, linkRange, selectedImage, setImage, setLink } from '../editor/commands';
-import { setFeedbackTr } from '../editor/plugins';
+import { setCommentsTr, setFeedbackTr } from '../editor/plugins';
 import { compressImage, imageFitError } from '../editor/images';
 import { TOOL } from '../editor/find';
 import EditorToolbar, { CaptionForm, LinkForm } from '../editor/EditorToolbar';
@@ -23,7 +23,12 @@ import { CM_PX, normalizePageSetup, pageLines, pageSize } from '../utils/pageSet
 import { COLLAB_FIELD, isRemoteTransaction } from '../collab/collab';
 import SyncBadge from '../collab/SyncBadge';
 import FeedbackPanel from '../feedback/FeedbackPanel';
-import { createAnchor, textIndex } from '../feedback/anchors';
+import { createAnchor, resolveAnchor, textIndex } from '../feedback/anchors';
+import CommentsPanel from '../comments/CommentsPanel';
+import VersionsPanel from '../versions/VersionsPanel';
+import { AUTO_EVERY_MS, imageIds, unpackHtml } from '../versions/snapshots';
+import { restoreDoc } from '../versions/restore';
+import { sanitizeHtml } from '../utils/sanitizeHtml';
 import '../editor/editor.css';
 import './workspace-editor.css';
 
@@ -66,6 +71,13 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // { sources, notes } of the document (PEER-49) and onSaveRef('sources' | 'notes', id, value | null).
     refs = null,
     onSaveRef = null,
+    // Beside the text (PEER-50): side = 'comments' | 'versions' | null.
+    // comments: { items, actions, members, uid, canWrite, sectionId, sections, activeId, onActive(id, sectionId) }
+    // versions: { groupId, fileId, sectionId, sectionTitle, uid, save(kind, { html, text }, name), images(ids) }
+    side = null,
+    onSide = null,
+    comments = null,
+    versions = null,
     darkMode = false,
   },
   ref
@@ -82,6 +94,8 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const pendingPasteRef = useRef(null);
   const flagsAppliedRef = useRef(false);
   const loadedKeyRef = useRef(null);
+  const touchedRef = useRef(false); // this person changed the text since it was opened
+  const versionAtRef = useRef(0);
   const [editorState, setEditorState] = useState(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -97,7 +111,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
 
   // The props the long-lived view callbacks read, always current.
   const live = useRef({});
-  live.current = { readOnly, collab, exportAll, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage, setup };
+  live.current = { readOnly, collab, exportAll, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage, setup, comments, versions };
 
   const canEdit = () => !live.current.readOnly && (!live.current.collab || live.current.collab.synced);
 
@@ -107,6 +121,16 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     const { collab: c, exportAll: all } = live.current;
     if (c && all) return all();
     return { html: fragmentToHtml(state.doc), text: docToText(state.doc) };
+  }, []);
+
+  // Keep the text as a version. Automatic ones never interrupt the writer, also when they fail.
+  const keepVersion = useCallback((kind, doc, name) => {
+    const v = live.current.versions;
+    if (!v) return Promise.resolve();
+    const saved = v.save(kind, { html: fragmentToHtml(doc), text: docToText(doc) }, name);
+    if (kind !== 'auto') return saved;
+    versionAtRef.current = Date.now();
+    return saved.catch(() => {});
   }, []);
 
   const measurePages = useCallback(() => {
@@ -170,12 +194,20 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         }
         return false;
       },
+      handleDOMEvents: {
+        click: (_v, event) => {
+          const id = event.target.closest?.('[data-comment-id]')?.dataset.commentId;
+          if (id) live.current.comments?.onActive(id);
+          return false;
+        },
+      },
       // ProseMirror calls this with the view as `this`. Live editing dispatches while the view
       // is still being built, before the `view` constant below exists.
       dispatchTransaction(tr) {
         const self = this;
         // y-prosemirror can still deliver a queued update after a tab switch destroyed this view.
         if (self.isDestroyed) return;
+        const before = self.state.doc;
         const next = self.state.apply(tr);
         self.updateState(next);
         setEditorState(next);
@@ -193,6 +225,11 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           measurePages();
           return;
         }
+        // How it was before this person's first change, so also that can be put back.
+        if (!touchedRef.current) {
+          touchedRef.current = true;
+          keepVersion('auto', before);
+        }
         // While other sections load, a paste is still recorded with the text on screen.
         const { html, text } = content || { html: fragmentToHtml(next.doc), text: docToText(next.doc) };
         const delta = ownLength - lastLenRef.current;
@@ -209,6 +246,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         if (saveTimer.current) clearTimeout(saveTimer.current);
         saveTimer.current = setTimeout(() => {
           if (content) persistLocal(html, text);
+          if (Date.now() - versionAtRef.current >= AUTO_EVERY_MS) keepVersion('auto', next.doc);
           live.current.onTypingStop?.();
         }, SAVE_DEBOUNCE_MS);
       },
@@ -223,6 +261,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     return () => {
       window.removeEventListener('resize', onResize);
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (touchedRef.current) keepVersion('auto', view.state.doc);
       // Leaving this section: the others stop showing this person in it (useLiveEditors).
       if (c?.provider?.awareness && c.user) c.provider.awareness.setLocalStateField('user', null);
       view.destroy();
@@ -298,6 +337,56 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     const view = viewRef.current;
     if (view) view.dispatch(setFeedbackTr(view.state, feedback?.items || []));
   }, [feedback?.items]);
+
+  // ---- Comments and versions (PEER-50) ----
+  const threads = useMemo(
+    () => (comments?.items || []).filter((c) => !c.parentId && (!comments.sectionId || !c.sectionId || c.sectionId === comments.sectionId)),
+    [comments?.items, comments?.sectionId]
+  );
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view && comments) view.dispatch(setCommentsTr(view.state, threads.filter((c) => !c.resolved).map((c) => ({ ...c, active: c.id === comments.activeId }))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only what is drawn
+  }, [threads, comments?.activeId]);
+  const shownDoc = side === 'comments' ? editorState?.doc : null;
+  // Where each thread's words are now: Map(id -> { from, to }).
+  const found = useMemo(() => {
+    const out = new Map();
+    if (!shownDoc) return out;
+    const index = textIndex(shownDoc);
+    for (const c of threads) {
+      const at = resolveAnchor(index.text, c.quote);
+      const range = at && index.toPositions(at.start, at.end);
+      if (range) out.set(c.id, range);
+    }
+    return out;
+  }, [shownDoc, threads]);
+  const showThread = (id) => {
+    const range = found.get(id);
+    if (!range) return;
+    const { node } = viewRef.current.domAtPos(range.from);
+    (node.nodeType === 3 ? node.parentElement : node).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  // A thread picked in the panel, also after its section opened.
+  const activeFound = found.has(comments?.activeId);
+  useEffect(() => {
+    if (activeFound) showThread(comments.activeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per pick, not per keystroke
+  }, [comments?.activeId, activeFound]);
+
+  const restoreVersion = async (version) => {
+    const before = viewRef.current;
+    if (!before || !canEdit()) throw new Error('You can’t change this section.');
+    await keepVersion('before', before.state.doc);
+    const ids = imageIds(version.html);
+    const { html, missing } = await unpackHtml(version.html, ids.length ? await versions.images(ids) : {});
+    const view = viewRef.current;
+    if (view !== before || !canEdit()) throw new Error('The section was closed meanwhile. Nothing was changed.');
+    const ranges = restoreDoc(view, htmlToDoc(sanitizeHtml(html)), live.current.collab?.ydoc);
+    // Text put back is nobody's new writing (collab/src/authors.js).
+    if (ranges.length) live.current.collab?.announceRestored?.(ranges);
+    return missing ? `Version restored, without ${missing} ${missing === 1 ? 'picture' : 'pictures'} that could not be found.` : 'Version restored.';
+  };
 
   // ---- Citations, footnotes and equations (PEER-49) ----
   useEffect(() => {
@@ -393,6 +482,10 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const view = viewRef.current;
   const editable = !!view && canEdit();
   const charCount = editorState ? docToText(editorState.doc).length : 0;
+  const anchor = useMemo(
+    () => (side === 'comments' && editorState && !editorState.selection.empty ? getSelectionAnchor() : null),
+    [side, editorState, getSelectionAnchor]
+  );
   const toolbarEditor = view && editorState ? { view, state: editorState, live: !!collab } : null;
 
   return (
@@ -511,6 +604,33 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           </div>
         </div>
       </div>
+      {side === 'comments' && comments && (
+        <CommentsPanel
+          {...comments}
+          anchor={anchor}
+          found={found}
+          onActive={(id, sectionId) => {
+            comments.onActive(id, sectionId);
+            showThread(id);
+          }}
+          onClose={() => onSide(null)}
+          darkMode={darkMode}
+        />
+      )}
+      {side === 'versions' && versions && (
+        <VersionsPanel
+          groupId={versions.groupId}
+          fileId={versions.fileId}
+          sectionId={versions.sectionId}
+          sectionTitle={versions.sectionTitle}
+          getText={() => docToText(viewRef.current.state.doc)}
+          onSave={editable ? (name) => keepVersion('named', viewRef.current.state.doc, name) : null}
+          onRestore={editable ? restoreVersion : null}
+          blocked={!editable ? 'Only people who can write here now can restore it.' : collab && collab.online === false ? 'You are offline. Restoring needs a connection.' : ''}
+          onClose={() => onSide(null)}
+          darkMode={darkMode}
+        />
+      )}
       </div>
       {readOnly && feedback && (
         <FeedbackPanel

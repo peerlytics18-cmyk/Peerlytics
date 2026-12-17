@@ -13,6 +13,8 @@ const SECTIONS = [
       ['Your account', 'name, email address, role (student or lecturer), the class or classes you joined and, for lecturers, the college that invited you. If you register an institution: its name, size and your position there.'],
       ['Time', 'how long you spend working in a workspace document.'],
       ['Edits', 'how many edits you make, and the saved versions of the document (version history).'],
+      ['Saved versions of a section', 'copies of the text with who saved it and when, made while you write or when you save one with a name, so your group can compare and go back.'],
+      ['Comments', 'what you write to your group in the margin, with your name and the time.'],
       ['Pastes', 'when you paste text into a document: when it happened, how long it was, where it went and the pasted text itself (up to 20,000 characters), so the lecturer can see what was pasted.'],
       ['Presence', 'which document you have open and when you were last seen, so your group can see who is online.'],
       ['Submissions', 'the submitted document, its analysis report and the suggested grade.'],
@@ -34,7 +36,7 @@ const SECTIONS = [
     items: [
       ['You', 'see your own data.'],
       ['Your classmates', 'see your name and which group you are in. Lecturers of your class also see your email address.'],
-      ['Your group', 'sees the shared documents, version history and who is online.'],
+      ['Your group', 'sees the shared documents, version history, comments and who is online. Lecturers never see your group\u2019s comments.'],
       ['Lecturers', 'see a workspace only after it is submitted to them.'],
       ['College administrators', 'manage seats and licences; they do not read your documents.'],
     ],

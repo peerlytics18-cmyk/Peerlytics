@@ -117,7 +117,7 @@ On Render the API serves live editing itself at `/collab` (`backend/src/collab/a
 - **Typing shortcuts:** `# `, `## `, `### ` for headings, `- ` or `* ` for a bulleted list, `1. ` for a numbered list, `[] ` for a checklist, `> ` for a quote, ```` ``` ```` for code, `---` for a divider.
 - **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+F (find and replace), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+[ and Ctrl+] (indent), Ctrl+Shift+Enter (start on a new page), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
 
-Comments by students and file attachments are not in the editor yet. Lecturers' inline feedback on submitted work works as before (`src/feedback/`).
+File attachments are not in the editor yet. Lecturers' inline feedback on submitted work works as before (`src/feedback/`).
 
 ## Page setup (PEER-47)
 
@@ -146,6 +146,17 @@ In the text all three are ordinary links to a place inside the document: `#cite-
 - **Footnotes** show as `*` while writing, because a section doesn't know the notes before it. They are numbered in Merge & Preview and the PDF (listed under *Notes*), and are real footnotes in Word.
 - **Equations** are drawn as MathML by the browser. In Word they are real equations (`utils/docxMath.js`); anything Word's objects there don't cover, such as a matrix, stays as LaTeX text. Backspace takes a whole footnote or equation.
 - **Handing in.** The report and submissions keep the sources and notes the text uses (`references`, at most about 120,000 characters). *View submitted file* shows them finished (`src/review/SubmittedText.jsx`). They are not counted as words, checked for AI or graded; the citation's own words and an equation's LaTeX are part of the text and are.
+
+## Comments, versions and the word goal (PEER-50)
+
+**Comments** (action bar) are the group's own notes. A student selects words in any section, also one they can't write in, writes a comment, tags members with `@Name`, answers, and marks a thread solved. They are in `groups/{g}/files/{f}/comments`, written only by `backend/src/comments` (`POST …/comments`, `PATCH` and `DELETE …/comments/:id`), so the author and time are real. Tagged members, and everyone else in a thread when someone answers, get a notification. Only the author changes or deletes a comment; a reply opens a solved thread again. Nobody writes after the deadline or hand-in. **Lecturers never see them**, also not after hand-in. A comment finds its words by the quote (`src/feedback/anchors.js`); when the words were changed the thread stays and says so.
+
+**Versions** (action bar) are copies of the section on screen, in `groups/{g}/files/{f}/snapshots`. The writer's browser keeps one before its first change, every 10 minutes while writing and on leaving the section, and one whenever the writer saves it with a name. The id is a hash of the content, so the same text is kept once; pictures are kept once each in `snapshotImages` and checked against their hash. Nobody can change or delete one (`firestore.rules`). Lecturers' *Version history* (`versions`, plain text per edit) is separate and unchanged.
+
+- **Compare** shows the words added and removed since that version (`src/versions/textDiff.js`), underlined and struck through as well as coloured.
+- **Restore** needs the right to write in the section and a connection. It first keeps the text as it is now, then replaces only the paragraphs that differ (`src/versions/restore.js`). It is not recorded as a paste. The browser tells the collab server which Yjs clocks it put in (`announceRestored`, `restored` in `collab/src/authors.js`); that text is credited to nobody and shows as "Put back from an earlier version" in *Who wrote what*. A browser can only give up its own credit this way. Undoing a restore counts as that person's own change.
+
+**Word goal.** A lecturer may give an assignment a range of words (`assignments.wordGoal`, copied to each group as `wordGoal`). The line under the toolbar and Merge & Preview show "950 of 1,000 to 1,500 words (50 to go)" for the whole document. It is guidance: it never blocks handing in and is not part of the grade.
 
 ## Old documents still open
 
@@ -183,4 +194,5 @@ Nothing changed: pastes are reported with the real clipboard text, typing start 
 - `e2e/visual/editor.spec.js` (emulators): formatting, the "/" menu, a table and a checklist are saved and come back after a reload.
 - `e2e/visual/live.spec.js`: two students write together, see each other's cursor and who is in a section, add a section the other sees but can't write in, undo only their own text, and the text survives reloads.
 - Sections: `src/utils/sections.test.js` (who may do what, the outline), `src/collab/sectionsExport.test.js`, `backend/src/sections/*.test.js` (routes, old tabs; the store in `npm run test:stores`), the sections test in `test/firestore.rules.test.js`, and the section tests in `collab/src/server.test.js` (owner-only writing, a handover mid-session, the deadline, copying old tab text).
+- Comments, versions and the word goal: `src/utils/comments.test.js`, `src/utils/wordGoal.test.js`, `src/versions/*.test.js`, `backend/src/comments/*`, the PEER-50 tests in `test/firestore.rules.test.js` and `collab/src/server.test.js`, and `e2e/visual/versions.spec.js` (two students).
 - Handing in: `src/collab/yjsHtml.test.js` (the converter matches the editor), `backend/src/submissions/liveContent.test.js`, the freeze tests at the end of `collab/src/server.test.js`, the live-text tests in `backend/src/submissions/store.emulator.itest.js` (`npm run test:stores`) and the deadline one in `npm run test:deadlines`. Run `cd collab && npm ci` once, then `VISUAL_LIVE=true npm run test:visual`.

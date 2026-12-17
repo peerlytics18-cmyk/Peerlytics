@@ -14,6 +14,7 @@ import './notifications.css';
 
 const PATHS = {
   handin: 'M4 13h4l2 3h4l2-3h4M5 5h14l1 8v6H4v-6l1-8z',
+  comment: 'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z',
   moved: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8-2 3 3-3 3m-4-3h7',
   invite: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 8v6m3-3h-6',
   payment: 'M3 6h18v12H3zM3 10h18M7 15h3',
@@ -21,7 +22,7 @@ const PATHS = {
   request: 'M12 3v4m0 10v4M5 12H3m18 0h-2M7 7 5.5 5.5m11 11L18 18M7 17l-1.5 1.5m11-11L18 6M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   info: 'M12 8h.01M11 12h1v5h1M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
 };
-const KIND = { handin: 'Handed in', moved: 'Group', invite: 'Workspace', payment: 'Payment', registration: 'Registration', request: 'To check', info: 'Notice' };
+const KIND = { handin: 'Handed in', moved: 'Group', invite: 'Workspace', payment: 'Payment', registration: 'Registration', request: 'To check', comment: 'Comment', info: 'Notice' };
 
 function TypeIcon({ type }) {
   return (

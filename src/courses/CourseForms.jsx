@@ -6,6 +6,7 @@ import { DateField, TimeField } from './DeadlinePicker';
 import { RUBRIC_CRITERIA, rubricFromPercents, toPercentInputs } from './rubric';
 import { Field, FormFooter, describe, useSubmit } from './formParts';
 import { MAX_GROUPS, MAX_GROUP_SIZE } from '../utils/billing';
+import { readWordGoal } from '../utils/wordGoal';
 
 const capitalise = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -87,7 +88,7 @@ export function AnnouncementForm({ t, ui, onSubmit }) {
 
 export function AssignmentForm({ t, ui, onSubmit }) {
   const id = useId();
-  const empty = () => ({ title: '', brief: '', date: '', time: '', individual: false, groupCount: '10', groupSize: '5', weights: toPercentInputs() });
+  const empty = () => ({ title: '', brief: '', date: '', time: '', minWords: '', maxWords: '', individual: false, groupCount: '10', groupSize: '5', weights: toPercentInputs() });
   const [values, setValues] = useState(empty);
   const [errors, setErrors] = useState({});
   const { busy, formError, run } = useSubmit(t);
@@ -106,6 +107,8 @@ export function AssignmentForm({ t, ui, onSubmit }) {
     const { deadline, error } = buildDeadline(values.date, values.time);
     if (error === 'timeInvalid') next.time = t(error);
     else if (error) next.date = t(error);
+    const { goal, error: goalError } = readWordGoal(values.minWords, values.maxWords);
+    if (goalError) next.wordGoal = t(goalError);
     if (!values.individual && !groupCount) next.groupCount = t('groupCountInvalid', { max: MAX_GROUPS });
     if (!values.individual && !groupSize) next.groupSize = t('groupSizeInvalid', { max: MAX_GROUP_SIZE });
     const { rubric, errors: rubricErrors } = rubricFromPercents(values.weights);
@@ -114,6 +117,7 @@ export function AssignmentForm({ t, ui, onSubmit }) {
     if (Object.keys(next).length) return;
     const body = {
       title: values.title.trim(), brief: values.brief.trim(), deadline: deadline.toISOString(), rubric,
+      ...(goal ? { wordGoal: goal } : {}),
       ...(values.individual ? { individual: true } : { groupCount, groupSize }),
     };
     if (await run(() => onSubmit(body))) setValues(empty());
@@ -136,6 +140,18 @@ export function AssignmentForm({ t, ui, onSubmit }) {
           <TimeField inputProps={describe(`${id}-time`, { error: errors.time })} value={values.time} onChange={(time) => setValues((v) => ({ ...v, time }))} t={t} ui={ui} />
         </Field>
       </div>
+      <fieldset className="m-0 p-0 border-0 grid gap-2" aria-describedby={`${id}-goal-help`}>
+        <legend className={`${ui.label} mb-1`}>{t('wordGoal')}</legend>
+        <p id={`${id}-goal-help`} className={`m-0 text-xs ${ui.sub}`}>{t('wordGoalHelp')}</p>
+        <div className="grid gap-3 grid-cols-2">
+          {[['minWords', 'wordGoalMin'], ['maxWords', 'wordGoalMax']].map(([key, label]) => (
+            <Field key={key} id={`${id}-${key}`} label={t(label)} ui={ui}>
+              <input {...describe(`${id}-${key}`, { extra: errors.wordGoal ? `${id}-goal-error` : undefined })} aria-invalid={errors.wordGoal ? true : undefined} className={ui.input} value={values[key]} onChange={set(key)} inputMode="numeric" autoComplete="off" maxLength={7} />
+            </Field>
+          ))}
+        </div>
+        {errors.wordGoal && <p id={`${id}-goal-error`} className={`m-0 text-xs font-medium ${ui.error}`}>{errors.wordGoal}</p>}
+      </fieldset>
       <fieldset className="m-0 p-0 border-0 grid gap-2">
         <legend className={`${ui.label} mb-1`}>{t('workType')}</legend>
         <div className="flex flex-wrap gap-4 text-sm">
@@ -184,9 +200,9 @@ export function AssignmentForm({ t, ui, onSubmit }) {
 
 /**
  * PEER-37: change a few text fields of something that exists (a module, an announcement, an
- * assignment). `fields` is [{ key, label, min, max, rows?, upper? }]; only changed values are sent.
+ * assignment). `check(values)` may return { [key]: message }. `fields` is [{ key, label, min, max, rows?, upper? }]; only changed values are sent.
  */
-export function EditForm({ t, ui, title, fields, initial, onSubmit, onCancel }) {
+export function EditForm({ t, ui, title, fields, initial, check, onSubmit, onCancel }) {
   const id = useId();
   const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, initial[f.key] ?? ''])));
   const [errors, setErrors] = useState({});
@@ -196,6 +212,7 @@ export function EditForm({ t, ui, title, fields, initial, onSubmit, onCancel }) 
     e.preventDefault();
     const next = {};
     for (const f of fields) if (values[f.key].trim().length < f.min) next[f.key] = t('fieldRequired');
+    Object.assign(next, check?.(values));
     setErrors(next);
     if (Object.keys(next).length) return;
     const changed = Object.fromEntries(
@@ -216,7 +233,7 @@ export function EditForm({ t, ui, title, fields, initial, onSubmit, onCancel }) 
           <Field key={f.key} id={fid} label={f.label} error={errors[f.key]} ui={ui}>
             {f.rows
               ? <textarea {...props} className={ui.input} rows={f.rows} />
-              : <input {...props} className={`${ui.input} ${f.upper ? 'uppercase' : ''}`} autoComplete="off" />}
+              : <input {...props} inputMode={f.digits ? 'numeric' : undefined} className={`${ui.input} ${f.upper ? 'uppercase' : ''}`} autoComplete="off" />}
           </Field>
         );
       })}

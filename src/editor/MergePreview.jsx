@@ -10,12 +10,13 @@ import { hasMath, loadMath } from './math';
 import { HeaderFooter, pageVars } from './PageFrame';
 import { normalizePageSetup } from '../utils/pageSetup';
 import { previewSummary } from './previewSummary';
+import { goalProgress } from '../utils/wordGoal';
 
 /**
  * html: the merged document, or null while sections load. sections: useSections' list (may be
  * empty). tabs: the export's per-section word counts. words: the total for a single body.
  */
-export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, refs = null, onError }) {
+export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, refs = null, wordGoal = null, onError }) {
   const pageRef = useRef(null);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const [printing, setPrinting] = useState(false);
@@ -37,6 +38,7 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
     [sections, tabs, uid, words]
   );
 
+  const goal = goalProgress(summary.words, wordGoal);
   const goTo = (id) => {
     const el = pageRef.current?.querySelector(`[data-tab-id="${CSS.escape(id)}"]`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -62,7 +64,7 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
         </button>
         <span className="pe-preview-count">
           {summary.count > 1 ? `${summary.count} sections · ` : ''}
-          {summary.words.toLocaleString()} words
+          {goal ? `${goal.label} (${goal.hint})` : `${summary.words.toLocaleString()} words`}
         </span>
         {canExport && (
           <span className="pe-preview-actions">

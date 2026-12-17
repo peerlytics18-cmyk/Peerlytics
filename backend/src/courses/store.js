@@ -39,6 +39,7 @@ const assignmentView = (id, a, teaches) => ({
   brief: a.brief,
   deadline: iso(a.deadline),
   rubric: a.rubric,
+  wordGoal: a.wordGoal ?? null,
   individual: Boolean(a.individual),
   groupCount: a.groupCount,
   groupSize: a.groupSize,
@@ -491,7 +492,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
      * The assignment, its empty groups and its one student code, all or nothing. Individual work
      * has no groups: each student's own workspace is made when they start (joinGroup).
      */
-    async createAssignment(user, courseId, { title, brief, deadline, rubric, individual = false, groupCount, groupSize }) {
+    async createAssignment(user, courseId, { title, brief, deadline, rubric, individual = false, groupCount, groupSize, wordGoal = null }) {
       if (!(await covered(user))) fail(403, 'PLAN_NEEDED');
       const weights = Object.fromEntries(['time', 'edits', 'writing', 'tasks'].map((k) => [k, Math.round(rubric[k] * 100) / 100]));
       const id = randomUUID();
@@ -500,6 +501,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         brief,
         deadline: new Date(deadline).toISOString(),
         rubric: weights,
+        wordGoal,
         individual,
         groupCount: individual ? 0 : groupCount,
         groupSize: individual ? 1 : groupSize,
@@ -527,19 +529,21 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     },
 
     /**
-     * Close or open joining, replace a code that got out, or (PEER-37) fix the title or brief.
-     * The title is also kept on every workspace of the assignment. Deadlines change through
+     * Close or open joining, replace a code that got out, or (PEER-37) fix the title, brief or word goal.
+     * The title and word goal are also kept on every workspace of the assignment. Deadlines change through
      * extensions (jobs/deadlines/extensions.js), one group at a time.
      */
-    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace, title, brief }) {
+    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace, title, brief, wordGoal }) {
       return db.runTransaction(async (tx) => {
         const { a } = await teachingAssignment(tx, assignmentId, uid);
         const change = {};
-        if (title !== undefined && title !== a.title) {
+        if (title !== undefined && title !== a.title) change.title = title;
+        if (wordGoal !== undefined) change.wordGoal = wordGoal;
+        if (Object.keys(change).length) {
           const groups = await tx.get(col('groups').where('assignmentId', '==', assignmentId));
           tooMany(groups.size);
-          groups.docs.forEach((d) => tx.update(d.ref, { assignmentTitle: title }));
-          change.title = title;
+          const copied = { ...(change.title ? { assignmentTitle: title } : {}), ...(wordGoal !== undefined ? { wordGoal } : {}) };
+          groups.docs.forEach((d) => tx.update(d.ref, copied));
         }
         if (brief !== undefined) change.brief = brief;
         if (joinOpen !== undefined) change.joinOpen = joinOpen;

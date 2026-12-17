@@ -3,7 +3,7 @@
 // inside the app, and anything not listed here is dropped, on writing and again on reading.
 
 /** The kinds of notification, each with its own icon in the bell. */
-export const NOTICE_TYPES = Object.freeze(['handin', 'moved', 'invite', 'payment', 'registration', 'request', 'info']);
+export const NOTICE_TYPES = Object.freeze(['handin', 'moved', 'invite', 'payment', 'registration', 'request', 'comment', 'info']);
 
 /** Admin screens a notification may open (src/admin/nav.js). */
 export const NOTICE_ADMIN_SCREENS = Object.freeze(['ca-overview', 'ca-plan', 'sa-queue', 'sa-colleges']);

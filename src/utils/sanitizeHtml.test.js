@@ -60,3 +60,8 @@ test('keeps pictures the editor stores inline as data: URLs, without handlers', 
   assert.equal(sanitize('<img src="data:text/html;base64,PHNjcmlwdD4=">'), '');
   assert.equal(sanitize('<img src="data:image/svg+xml;base64,PHN2Zz4=">'), '');
 });
+
+test('keeps merged table cells and where a numbered list starts', () => {
+  const html = '<table><tbody><tr><td colspan="2" rowspan="3"><p>a</p></td></tr></tbody></table><ol start="3"><li><p>c</p></li></ol>';
+  assert.equal(sanitize(html), html);
+});
