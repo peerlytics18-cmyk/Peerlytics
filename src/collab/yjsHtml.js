@@ -7,19 +7,21 @@
 // docToText (src/editor/html.js). yjsHtml.test.js feeds every node and mark through both and
 // requires identical output, so a change to the schema has to be made here too.
 //
-// No imports: it only calls toDelta / nodeName / getAttributes / toArray on the Yjs types, so
+// No Yjs import: it only calls toDelta / nodeName / getAttributes / toArray on the Yjs types, so
 // the backend and the collab server can use it with whichever copy of yjs they load.
+
+import { BLOCK_DEFAULTS, blockHtmlAttrs, textStyleCss } from '../editor/blockStyle.js';
 
 // Marks in schema order: ProseMirror sorts a text's marks by this rank and nests them in it.
 const MARKS = ['link', 'bold', 'italic', 'underline', 'strike', 'code', 'textStyle', 'marker', 'highlight'];
 const MARK_DEFAULTS = {
-  textStyle: { color: null, fontSize: null },
+  textStyle: { color: null, fontSize: null, fontFamily: null },
   marker: { color: '#fff59d' },
   highlight: { type: 'plagiarism', reason: '', id: '' },
 };
 const NODE_DEFAULTS = {
-  paragraph: { textAlign: null },
-  heading: { level: 1, textAlign: null },
+  paragraph: BLOCK_DEFAULTS,
+  heading: { level: 1, ...BLOCK_DEFAULTS },
   codeBlock: { language: null },
   image: { alt: '', title: '' },
   orderedList: { start: 1 },
@@ -95,7 +97,7 @@ function markTag({ name, attrs }) {
     case 'code':
       return ['code'];
     case 'textStyle': {
-      const style = [attrs.color && `color: ${attrs.color}`, attrs.fontSize && `font-size: ${attrs.fontSize}`].filter(Boolean).join('; ');
+      const style = textStyleCss(attrs);
       return ['span', style ? [['style', style]] : []];
     }
     case 'marker':
@@ -136,7 +138,6 @@ function childrenOf(type) {
 }
 
 function nodeTag(name, attrs) {
-  const align = attrs.textAlign ? [['style', `text-align: ${attrs.textAlign}`]] : [];
   const cell = () => [
     ['colspan', attrs.colspan != 1 ? attrs.colspan : null], // != as prosemirror-tables
     ['rowspan', attrs.rowspan != 1 ? attrs.rowspan : null], 
@@ -144,9 +145,9 @@ function nodeTag(name, attrs) {
   ];
   switch (name) {
     case 'paragraph':
-      return [['p', align]];
+      return [['p', blockHtmlAttrs(attrs)]];
     case 'heading':
-      return [[`h${attrs.level}`, align]];
+      return [[`h${attrs.level}`, blockHtmlAttrs(attrs)]];
     case 'blockquote':
       return [['blockquote']];
     case 'codeBlock':

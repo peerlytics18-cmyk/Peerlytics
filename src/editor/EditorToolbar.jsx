@@ -5,6 +5,7 @@ import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, deleteTable, togg
 import {
   alignmentAt,
   blockActive,
+  changeIndent,
   currentBlock,
   inTable,
   insertHorizontalRule,
@@ -13,15 +14,20 @@ import {
   markActive,
   markAttrs,
   parentList,
+  setFontFamily,
   setFontSize,
   setHeading,
+  setLineHeight,
   setMarker,
+  setSpace,
   setTextAlign,
   setTextColor,
   toggleBlockquote,
   toggleList,
   toggleMark,
+  togglePageBreak,
 } from './commands.js';
+import { FONT_FAMILIES, LINE_HEIGHTS, SPACES } from './blockStyle.js';
 import { FONT_SIZES } from './schema.js';
 import { redoCommand, undoCommand } from './plugins.js';
 import { Icon } from './icons.jsx';
@@ -29,14 +35,14 @@ import { Icon } from './icons.jsx';
 export const TEXT_COLORS = ['#202124', '#5f6368', '#c5221f', '#e37400', '#188038', '#1a73e8', '#7b1fa2', '#0f6e56'];
 export const MARKER_COLORS = ['#fff59d', '#c8e6c9', '#bbdefb', '#f8bbd0', '#ffe0b2', '#e1bee7'];
 
-function Btn({ label, icon, active, disabled, onRun, shortcut, children }) {
+function Btn({ label, icon, active, disabled, onRun, shortcut, why, children }) {
   return (
     <button
       type="button"
       className={`pe-btn${active ? ' is-active' : ''}`}
       disabled={disabled}
       aria-pressed={active === undefined ? undefined : !!active}
-      title={shortcut ? `${label} (${shortcut})` : label}
+      title={why || (shortcut ? `${label} (${shortcut})` : label)}
       aria-label={label}
       // Keep the editor's selection: mousedown would otherwise move focus to the button.
       onMouseDown={(e) => e.preventDefault()}
@@ -115,6 +121,58 @@ function Swatches({ label, icon, colors, current, disabled, onPick, noneLabel })
   );
 }
 
+const LINE_LABEL = { 1: 'Single', 1.15: '1.15', 1.5: '1.5', 2: 'Double' };
+
+/** Line spacing and the space around paragraphs. */
+function Spacing({ attrs, disabled, onRun }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close, true);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close, true);
+    };
+  }, [open]);
+  const row = (id, label, value, options, onPick) => (
+    <span className="pe-space-row">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="pe-select" value={value ?? ''} onChange={(e) => onPick(e.target.value === '' ? null : e.target.value)}>
+        <option value="">Normal</option>
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+  const spaces = SPACES.map((s) => [s, s === 0 ? 'None' : `${s} pt`]);
+  const number = (v) => (v === null ? null : Number(v));
+  return (
+    <span className="pe-pop" ref={ref}>
+      <button type="button" className="pe-btn" disabled={disabled} title="Line and paragraph spacing" aria-label="Line and paragraph spacing" aria-haspopup="dialog" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((v) => !v)}>
+        <Icon name="spacing" />
+      </button>
+      {open && (
+        <span className="pe-pop-panel pe-space" role="dialog" aria-label="Line and paragraph spacing">
+          {row('pe-line', 'Line spacing', attrs.lineHeight, LINE_HEIGHTS.map((v) => [v, LINE_LABEL[v]]), (v) => onRun(setLineHeight(v)))}
+          {row('pe-before', 'Space before', attrs.spaceBefore, spaces, (v) => onRun(setSpace('spaceBefore', number(v))))}
+          {row('pe-after', 'Space after', attrs.spaceAfter, spaces, (v) => onRun(setSpace('spaceAfter', number(v))))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Asks for a link address in place, instead of window.prompt. */
 export function LinkForm({ initial, onApply, onRemove, onClose }) {
   const [href, setHref] = useState(initial || '');
@@ -175,8 +233,9 @@ const STYLE_OPTIONS = [
 /**
  * editor: { view, state, live } (state is the latest, so the toolbar re-renders with it).
  * onPickImage(): opens the picture chooser. onLink(): opens the link form.
+ * onPageSetup(): opens paper, margins, header and footer; left out where it can't be saved.
  */
-export default function EditorToolbar({ editor, disabled, onPickImage, onLink }) {
+export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup }) {
   if (!editor?.view || !editor.state) return null;
   const { view, state, live } = editor;
   const { marks, nodes } = state.schema;
@@ -215,6 +274,26 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink })
         {STYLE_OPTIONS.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
+          </option>
+        ))}
+      </select>
+      <label className="pe-sr" htmlFor="pe-font">
+        Font
+      </label>
+      <select
+        id="pe-font"
+        className="pe-select pe-select-font"
+        value={textStyle.fontFamily || ''}
+        disabled={disabled || isCode}
+        onChange={(e) => {
+          setFontFamily(e.target.value || null)(view.state, view.dispatch);
+          view.focus();
+        }}
+      >
+        <option value="">Font</option>
+        {FONT_FAMILIES.map((f) => (
+          <option key={f.name} value={f.name} style={{ fontFamily: `"${f.name}", ${f.generic}` }}>
+            {f.name}
           </option>
         ))}
       </select>
@@ -278,6 +357,9 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink })
           onRun={run(setTextAlign(a))}
         />
       ))}
+      <Spacing attrs={block.attrs} disabled={!can(setLineHeight(null))} onRun={(cmd) => cmd(view.state, view.dispatch)} />
+      <Btn label="Less indent" icon="outdent" shortcut="Ctrl+[" disabled={!can(changeIndent(-1))} onRun={run(changeIndent(-1))} />
+      <Btn label="More indent" icon="indent" shortcut="Ctrl+]" disabled={!can(changeIndent(1))} onRun={run(changeIndent(1))} />
       <Divider />
       <Btn label="Bulleted list" icon="bullets" shortcut="Ctrl+Shift+8" active={list === 'bulletList'} disabled={!can(toggleList('bulletList'))} onRun={run(toggleList('bulletList'))} />
       <Btn label="Numbered list" icon="numbers" shortcut="Ctrl+Shift+7" active={list === 'orderedList'} disabled={!can(toggleList('orderedList'))} onRun={run(toggleList('orderedList'))} />
@@ -288,6 +370,12 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink })
       <Btn label="Insert table" icon="table" disabled={!can(insertTable(3, 3))} onRun={run(insertTable(3, 3))} />
       <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
       <Btn label="Divider line" icon="divider" disabled={!can(insertHorizontalRule)} onRun={run(insertHorizontalRule)} />
+      <Btn label="Start on a new page" why={can(togglePageBreak) ? undefined : 'Start on a new page: not inside a list, table or quote'} icon="pageBreak" shortcut="Ctrl+Shift+Enter" active={!!block.attrs.pageBreak} disabled={!can(togglePageBreak)} onRun={run(togglePageBreak)} />
+      {onPageSetup && (
+        <button type="button" className="pe-btn pe-btn-wide" disabled={disabled} title="Paper, margins, header, footer and page numbers" onMouseDown={(e) => e.preventDefault()} onClick={onPageSetup}>
+          <Icon name="pageSetup" /> Page setup
+        </button>
+      )}
       {table && (
         <span className="pe-table-tools" role="group" aria-label="Table">
           <Divider />

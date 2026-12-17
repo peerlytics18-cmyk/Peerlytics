@@ -48,6 +48,11 @@
   cursor: pointer;
 }
 .pe-select-size { width: 64px; }
+.pe-select-font { width: 124px; }
+.pe-btn-wide { width: auto; gap: 6px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+.pe-space { display: grid; gap: 8px; width: 230px; }
+.pe-space-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; white-space: nowrap; }
+.pe-space-row .pe-select { width: 110px; }
 .pe-select:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .pe-divider { width: 1px; height: 22px; background: var(--pl-border, #dce5e0); margin: 0 4px; }
@@ -188,6 +193,8 @@
 @media (max-width: 640px) {
   .pe-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
   .workspace-editor-gdoc-page .ProseMirror.pe-doc { padding: 32px 20px; min-height: 60vh; }
+  /* A phone shows the text at full width, so the paper's lines and edges don't apply. */
+  .pe-hf, .pe-pageline, .pe-breakline { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

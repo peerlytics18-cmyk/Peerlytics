@@ -3,7 +3,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
+import { baseKeymap, chainCommands, createParagraphNear, exitCode, liftEmptyBlock, newlineInCode } from 'prosemirror-commands';
 import { history, undo as pmUndo, redo as pmRedo } from 'prosemirror-history';
 import { inputRules, textblockTypeInputRule, wrappingInputRule, InputRule } from 'prosemirror-inputrules';
 import { splitListItem, liftListItem, sinkListItem } from 'prosemirror-schema-list';
@@ -12,7 +12,7 @@ import { gapCursor } from 'prosemirror-gapcursor';
 import { columnResizing, tableEditing, goToNextCell } from 'prosemirror-tables';
 import { ySyncPlugin, yCursorPlugin, yUndoPlugin, undoCommand as yUndo, redoCommand as yRedo } from 'y-prosemirror';
 import { resolveAnchor, textIndex } from '../feedback/anchors.js';
-import { setHeading, toggleList, toggleMark, toggleBlockquote, setCodeBlock } from './commands.js';
+import { backspaceSettings, changeIndent, setHeading, splitKeepingSettings, togglePageBreak, toggleList, toggleMark, toggleBlockquote, setCodeBlock } from './commands.js';
 import { slashQuery } from './slash.js';
 
 // ---- Undo / redo: Yjs keeps each person's own history under live editing ----
@@ -54,7 +54,11 @@ function buildKeymap(schema, live) {
     'Mod-Alt-c': setCodeBlock,
     'Shift-Enter': hardBreak,
     'Mod-Enter': hardBreak,
-    Enter: chainCommands(splitListItem(nodes.listItem), splitListItem(nodes.taskItem)),
+    Enter: chainCommands(splitListItem(nodes.listItem), splitListItem(nodes.taskItem), newlineInCode, createParagraphNear, liftEmptyBlock, splitKeepingSettings),
+    Backspace: backspaceSettings,
+    'Mod-]': changeIndent(1),
+    'Mod-[': changeIndent(-1),
+    'Mod-Shift-Enter': togglePageBreak,
     Tab: chainCommands(goToNextCell(1), sinkListItem(nodes.listItem), sinkListItem(nodes.taskItem)),
     'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(nodes.listItem), liftListItem(nodes.taskItem)),
   };

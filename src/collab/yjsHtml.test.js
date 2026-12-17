@@ -24,6 +24,8 @@ const EVERYTHING = {
     { type: 'heading', attrs: { level: 2, textAlign: 'center' }, content: [t('Method')] },
     { type: 'heading', attrs: { level: 3, textAlign: 'right' }, content: [t('Sampling')] },
     { type: 'paragraph', attrs: { textAlign: 'justify' }, content: [t('a < b > c d')] },
+    { type: 'paragraph', attrs: { lineHeight: '1.5', spaceBefore: 0, spaceAfter: 12, indent: 2, pageBreak: true }, content: [t('spaced')] },
+    { type: 'heading', attrs: { level: 2, textAlign: 'center', lineHeight: '2', pageBreak: true }, content: [t('New page')] },
     p(),
     p(
       t('plain '),
@@ -39,6 +41,8 @@ const EVERYTHING = {
       t('coloured', m('textStyle', { color: '#ff0000', fontSize: null })),
       t('sized', m('textStyle', { color: null, fontSize: '14pt' })),
       t('both', m('textStyle', { color: 'rgb(1, 2, 3)', fontSize: '24pt' })),
+      t('font', m('textStyle', { color: null, fontSize: null, fontFamily: 'Times New Roman' })),
+      t('font too', m('textStyle', { color: '#123456', fontSize: '12pt', fontFamily: 'Georgia' })),
       t('pen', m('marker', { color: '#a5d6a7' })),
       t('ai', m('highlight', { type: 'ai-generated', reason: 'Looks "generated" <maybe> & more', id: 'f1' })),
       t('pasted', m('highlight', { type: 'plagiarism', reason: '', id: 'f2' })),

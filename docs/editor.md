@@ -12,6 +12,8 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 | `src/editor/plugins.js` | Keyboard shortcuts, typing shortcuts, undo history, placeholder, inline feedback highlights, the slash menu, and live editing (y-prosemirror). |
 | `src/editor/slash.js`, `SlashMenu.jsx` | The "/" menu. |
 | `src/editor/EditorToolbar.jsx`, `icons.jsx` | The toolbar. |
+| `src/editor/blockStyle.js` | The fonts, spacing, indents and page breaks on offer, and the CSS they are saved as. The server uses it too, so both write the same HTML and nothing else gets through. |
+| `src/utils/pageSetup.js`, `src/editor/PageSetupDialog.jsx`, `PageFrame.jsx` | Paper, margins, header, footer and page numbers. |
 | `src/editor/images.js` | Picture compression and the size budget. |
 | `src/editor/view.js` | The first editor state and the checklist checkbox. |
 | `src/editor/editor.css` | Toolbar, menu and content styles. The page layout is in `components/workspace-editor.css`. |
@@ -106,12 +108,23 @@ On Render the API serves live editing itself at `/collab` (`backend/src/collab/a
 
 ## What a writer can do
 
-- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table.
+- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font, font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), line spacing and space before and after a paragraph, indent, start on a new page, page setup, bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table.
 - **"/" menu:** type `/` at the start of a line or after a space, then a word ("head", "table", "todo"...). Arrow keys and Enter choose an item; Escape closes the menu.
 - **Typing shortcuts:** `# `, `## `, `### ` for headings, `- ` or `* ` for a bulleted list, `1. ` for a numbered list, `[] ` for a checklist, `> ` for a quote, ```` ``` ```` for code, `---` for a divider.
-- **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
+- **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+[ and Ctrl+] (indent), Ctrl+Shift+Enter (start on a new page), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
 
 Comments by students and file attachments are not in the editor yet. Lecturers' inline feedback on submitted work works as before (`src/feedback/`).
+
+## Page setup (PEER-47)
+
+**Page setup** in the toolbar sets the paper (A4, Letter, A5, upright or sideways), the margins (presets, or 1 to 5 cm a side), a header and a footer, and page numbers (top or bottom, four styles, optionally not on the first page). It belongs to the whole document and everyone in the group, is kept on `groups/{g}/files/{f}.pageSetup` (`savePageSetup`; autosave never writes it), and can be changed until the work is handed in. Whatever is stored goes through `normalizePageSetup()` before it is used.
+
+- **On screen** the text is one long column: dashed lines show where pages end, the header is at the top and the footer at the bottom, and a page number shows as `#`. The real page breaks can differ by a line or so.
+- **Word** gets real headers, footers, page number fields, paper and margins (`utils/docxExport.js`).
+- **Print / Save as PDF** uses CSS page boxes (`pageCss()`). Chrome and Edge 131 and later print the header, footer and numbers; other browsers print the paper and margins without them.
+- The header and footer are not part of the text: they are not counted, checked for AI, or used for a grade.
+
+"Start on a new page" is a setting of the paragraph (`data-page-break`), not a separate block, so older copies of the app keep the text. Enter keeps a paragraph's spacing and indent but not its page break; Backspace at its start takes the break off.
 
 ## Old documents still open
 
@@ -127,7 +140,7 @@ BlockNote kept its text in separate `bn:*` fragments. That editor was only ever 
 
 There is no Firebase Storage, so a picture is stored inside the document as a `data:` URL. When a picture is added, the browser shrinks it to at most 1400 px and re-encodes it as WebP or JPEG until it is under **250 KB**. One document (or one tab) can hold **600 KB** of pictures in total, because the document's HTML and text are saved in one Firestore document, which is limited to 1 MiB. The writer gets a clear message when a picture doesn't fit.
 
-Only PNG, JPEG, GIF and WebP `data:` pictures are accepted, by the editor and by `utils/sanitizeHtml.js`. A picture that points at another website is dropped. It would tell that site the IP address of whoever reads the document. The Word download (`utils/docxExport.js`) still leaves pictures out.
+Only PNG, JPEG, GIF and WebP `data:` pictures are accepted, by the editor and by `utils/sanitizeHtml.js`. A picture that points at another website is dropped. It would tell that site the IP address of whoever reads the document.
 
 ## Live editing
 

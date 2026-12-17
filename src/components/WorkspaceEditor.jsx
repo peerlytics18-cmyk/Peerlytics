@@ -1,7 +1,7 @@
 // The Peerlytics document editor (PEER-31): plain ProseMirror, no TipTap. Props and the ref
 // handle are the same as before, so WorkspacePanel's saving, tracking, versions and
 // submission code are unchanged. The engine is in src/editor/ (docs/editor.md).
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { EditorView } from 'prosemirror-view';
 import { schema } from '../editor/schema';
 import { createEditorState, nodeViews } from '../editor/view';
@@ -11,6 +11,9 @@ import { setFeedbackTr } from '../editor/plugins';
 import { compressImage, imageFitError } from '../editor/images';
 import EditorToolbar, { LinkForm } from '../editor/EditorToolbar';
 import SlashMenu from '../editor/SlashMenu';
+import { HeaderFooter, pageVars } from '../editor/PageFrame';
+import PageSetupDialog from '../editor/PageSetupDialog';
+import { CM_PX, normalizePageSetup, pageLines, pageSize } from '../utils/pageSetup';
 import { COLLAB_FIELD, isRemoteTransaction } from '../collab/collab';
 import SyncBadge from '../collab/SyncBadge';
 import FeedbackPanel from '../feedback/FeedbackPanel';
@@ -19,9 +22,6 @@ import '../editor/editor.css';
 import './workspace-editor.css';
 
 const SAVE_DEBOUNCE_MS = 600;
-/** Full page height in px (A4/Letter at ~96dpi) */
-const PAGE_HEIGHT = 1056;
-const PAGE_CONTENT_HEIGHT = 864;
 // Transactions that load or mark text without anyone typing.
 const SILENT = 'peer:silent';
 const SEED = 'peer:seed';
@@ -53,6 +53,10 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // toolbar, and shows its own status instead of the footer.
     belowToolbar = null,
     hideFooter = false,
+    // Paper, margins, header and footer (PEER-47); without onPageSetup they can't be changed.
+    pageSetup = null,
+    onPageSetup = null,
+    darkMode = false,
   },
   ref
 ) {
@@ -70,12 +74,15 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const [editorState, setEditorState] = useState(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [pageCount, setPageCount] = useState(1);
+  const [pages, setPages] = useState({ lines: [], breaks: [], pages: 1 });
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
+  const pageCount = pages.pages;
   const [currentPage, setCurrentPage] = useState(1);
 
   // The props the long-lived view callbacks read, always current.
   const live = useRef({});
-  live.current = { readOnly, collab, exportAll, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage };
+  live.current = { readOnly, collab, exportAll, onChange, onPasteLarge, onTypingStart, onTypingStop, onPageChange, storageKey, currentPage, setup };
 
   const canEdit = () => !live.current.readOnly && (!live.current.collab || live.current.collab.synced);
 
@@ -90,10 +97,17 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const measurePages = useCallback(() => {
     const dom = viewRef.current?.dom;
     if (!dom) return;
-    const total = Math.max(1, Math.ceil((dom.scrollHeight || PAGE_CONTENT_HEIGHT) / PAGE_HEIGHT));
-    setPageCount(total);
+    const { margins, ...paper } = live.current.setup;
+    const top = parseFloat(getComputedStyle(dom).paddingTop) || 0;
+    const height = (pageSize(paper).h - margins.top - margins.bottom) * CM_PX;
+    const breaks = [...dom.children].filter((el) => el.dataset.pageBreak === 'true').map((el) => el.offsetTop - top);
+    const found = pageLines(dom.scrollHeight - 2 * top, breaks, height);
+    const total = found.pages;
+    setPages({ lines: found.lines.map((y) => y + top), breaks: breaks.filter((b) => b > 0).map((y) => y + top), pages: total });
     live.current.onPageChange?.(live.current.currentPage, total);
   }, []);
+
+  useEffect(() => { measurePages(); }, [setup, measurePages]);
 
   const persistLocal = useCallback((html, text) => {
     const key = live.current.storageKey;
@@ -315,7 +329,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const onScroll = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const page = Math.max(1, Math.min(pageCount, Math.floor(canvas.scrollTop / PAGE_HEIGHT) + 1));
+    const page = 1 + [...pages.lines, ...pages.breaks].filter((top) => top < canvas.scrollTop).length;
     setCurrentPage(page);
     onPageChange?.(page, pageCount);
   };
@@ -328,7 +342,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} />
+        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} />
       )}
       {!readOnly && linkOpen && view && (
         <LinkForm
@@ -361,11 +375,16 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         </div>
       )}
       {belowToolbar}
+      {setupOpen && onPageSetup && <PageSetupDialog setup={setup} darkMode={darkMode} onSave={onPageSetup} onClose={() => setSetupOpen(false)} />}
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
       <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll}>
-        <div className="workspace-editor-gdoc-column">
+        <div className="workspace-editor-gdoc-column" style={pageVars(setup)}>
           <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}`} ref={pageRef}>
+            <HeaderFooter setup={setup} where="header" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
             <div ref={mountRef} />
+            {pages.lines.map((top) => <div key={top} className="pe-pageline" style={{ top }} aria-hidden="true" />)}
+            {pages.breaks.map((top) => <div key={top} className="pe-breakline" style={{ top }} aria-hidden="true"><span>New page</span></div>)}
+            <HeaderFooter setup={setup} where="footer" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
             {!readOnly && <SlashMenu view={view} state={editorState} keys={slashKeys} container={pageRef.current} ctx={{ pickImage }} />}
           </div>
         </div>

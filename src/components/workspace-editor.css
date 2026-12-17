@@ -17,13 +17,14 @@
 }
 
 .workspace-editor-gdoc-column {
-  width: 816px;
+  width: var(--pg-w, 21cm);
   max-width: 100%;
   margin: 0 auto;
 }
 
-/* Single flowing page column — white card, subtle page-break lines inside */
+/* Single flowing page column: a white card; .pe-pageline shows where each page ends */
 .workspace-editor-gdoc-page {
+  position: relative;
   width: 100%;
   background: #fff;
   box-shadow:
@@ -35,24 +36,14 @@
 
 .workspace-editor-gdoc-page .ProseMirror {
   outline: none;
-  min-height: 864px;
-  padding: 96px 96px 96px 96px;
+  min-height: var(--pg-h, 29.7cm);
+  padding: var(--pg-top, 2.54cm) var(--pg-right, 2.54cm) var(--pg-bottom, 2.54cm) var(--pg-left, 2.54cm);
   box-sizing: border-box;
   font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif;
   font-size: 11pt;
   line-height: 1.5;
   color: #202124;
   background-color: #fff;
-  /* Page break lines every 1056px (full page height) — scrolls with content */
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 1055px,
-    #e0e4e1 1055px,
-    #e0e4e1 1056px
-  );
-  background-attachment: local;
-  background-size: 100% 1056px;
 }
 
 .workspace-editor-gdoc-page.read-only .ProseMirror {
@@ -111,3 +102,22 @@
   justify-content: space-between;
   flex-shrink: 0;
 }
+
+/* PEER-47: where pages end, and the header and footer in the margins */
+.pe-pageline, .pe-breakline { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #d3dbd7; pointer-events: none; }
+.pe-breakline { border-top-color: #1d9e75; }
+.pe-breakline span { position: absolute; right: 6px; bottom: 2px; font: 600 10px/1.2 'Segoe UI', Arial, sans-serif; color: #0f6e56; }
+.pe-hf {
+  position: absolute; left: 0; right: 0; z-index: 1; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 12px;
+  width: 100%; padding: 0 var(--pg-right, 2.54cm) 0 var(--pg-left, 2.54cm); border: 0; background: none;
+  font: 9pt/1.3 Arial, sans-serif; color: #5f6368; text-align: left; overflow: hidden;
+}
+button.pe-hf { cursor: pointer; }
+button.pe-hf:hover { background: rgba(29, 158, 117, 0.08); }
+button.pe-hf:focus-visible { outline: 2px solid var(--pl-primary, #1d9e75); outline-offset: -2px; }
+.pe-hf-header { top: 0; height: var(--pg-top, 2.54cm); }
+.pe-hf-footer { bottom: 0; height: var(--pg-bottom, 2.54cm); }
+.pe-hf .pe-hf-center { text-align: center; }
+.pe-hf .pe-hf-right { text-align: right; }
+.pe-hf span:only-child { grid-column: 1 / -1; }
+.pe-preview-page [data-page-break='true'] { border-top: 1px dashed #1d9e75; padding-top: 14px; }

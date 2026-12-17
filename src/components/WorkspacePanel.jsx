@@ -20,6 +20,7 @@ import {
   subscribeWorkspace,
   saveWorkspaceFile,
   persistOpenFile,
+  savePageSetup,
   ensureWorkspaceFolders,
   deleteWorkspaceFile,
   renameWorkspaceFile,
@@ -1106,13 +1107,23 @@ export default function WorkspacePanel({
     try {
       const html = mergedDocument()?.html ?? editorHtml;
       const { downloadDocx } = await import('../utils/docxExport');
-      await downloadDocx({ html, name: openFile?.name });
+      await downloadDocx({ html, name: openFile?.name, pageSetup });
     } catch (err) {
       logger.error?.('Word download failed', err);
       pushToast?.('Could not make the Word file. Try again.');
     } finally {
       setDownloadingDocx(false);
     }
+  };
+
+  // Page setup (PEER-47) follows the saved file, so a change by anyone in the group shows here.
+  const pageSetup = useMemo(() => {
+    const stored = [...folders.flatMap((f) => f.files || []), ...(folders.rootFiles || [])].find((f) => f.id === openFile?.id);
+    return (stored || openFile)?.pageSetup || null;
+  }, [folders, openFile]);
+  const changePageSetup = async (setup) => {
+    await savePageSetup(groupId, openFile.id, setup);
+    setOpenFile((f) => (f ? { ...f, pageSetup: setup } : f));
   };
 
   const previewAvailable = isDoc && (sectionsOn || docxExportEnabled);
@@ -1798,6 +1809,7 @@ export default function WorkspacePanel({
                   words={wordCount(editorContent)}
                   uid={currentUser?.uid}
                   canExport={docxExportEnabled}
+                  pageSetup={pageSetup}
                   onWord={downloadWord}
                   wordBusy={downloadingDocx}
                   onBack={() => setDocView('write')}
@@ -1814,6 +1826,8 @@ export default function WorkspacePanel({
                         : 'classic'
                   }
                   darkMode={darkMode}
+                  pageSetup={pageSetup}
+                  onPageSetup={groupId && !editingLocked && !openFile.submitted ? changePageSetup : null}
                   collab={collab}
                   exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
                   hideFooter

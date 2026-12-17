@@ -79,12 +79,16 @@
 .pe-dark .workspace-editor-gdoc-page .ProseMirror {
   color: var(--pe-page-text);
   background-color: var(--pe-page);
-  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 1055px, #333d38 1055px, #333d38 1056px);
 }
 .pe-dark .workspace-editor-gdoc-page.read-only .ProseMirror,
 .pe-dark .pe-preview-page .ProseMirror { background-color: #1b201e; }
 .pe-dark .workspace-editor-gdoc-page .ProseMirror p.is-editor-empty:first-child::before { color: #7d8b84; }
 .pe-dark .workspace-editor-status { background: var(--pl-surface); border-top-color: var(--pl-border); color: var(--pl-text-muted); }
+
+/* Header, footer and page ends (PEER-47) */
+.pe-dark .pe-hf { color: #a9b8b0; }
+.pe-dark .pe-pageline { border-top-color: #3a4640; }
+.pe-dark .pe-breakline span { color: #63d3a8; }
 
 /* ---- Document content ---- */
 .pe-dark .pe-doc a { color: #8ab4f8; }
