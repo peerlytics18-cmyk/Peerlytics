@@ -41,14 +41,17 @@ img[data-caption] { break-after: avoid; } .doc-caption { font-size: 0.9em; color
 body.apa { font: 12pt/2 "Times New Roman", serif; } .apa p { margin: 0; } .apa main > p:not(.doc-caption) { text-indent: 1.27cm; }
 .apa h1, .apa h2, .apa h3, .apa .doc-cover h1 { font-size: 12pt; line-height: 2; margin: 0; } .apa main > h1 { text-align: center; } .apa main > h3 { font-style: italic; }
 .apa .doc-toc h2 { text-align: center; } .apa .doc-cover h1 { margin-bottom: 2em; }
+main a { color: inherit; text-decoration: none; } .doc-ref { margin: 0 0 0.6em; padding-left: 1.27cm; text-indent: -1.27cm; overflow-wrap: anywhere; } .doc-note-text { font-size: 0.9em; }
+math { font-family: "Cambria Math", "STIX Two Math", math; } .doc-eq-block { text-align: center; }
+.apa main > p.doc-ref { text-indent: -1.27cm; } .apa main > p:is(.doc-eq-block, .doc-note-text) { text-indent: 0; }
 mark { background: #fff3a3; }
 .pe-flag { background: none; }
 `;
 
 /** The full page to print: a title block, then the document, on the paper of its page setup. */
-export function buildPrintHtml({ title, subtitle = '', html, pageSetup = null, dom }) {
+export function buildPrintHtml({ title, subtitle = '', html, pageSetup = null, refs = null, dom }) {
   const setup = normalizePageSetup(pageSetup);
-  const parts = finishHtml(html, { setup, title, dom });
+  const parts = finishHtml(html, { setup, title, refs, dom });
   const head = setup.cover.on
     ? ''
     : `<header class="doc-head"><h1>${escapeHtml(title || 'Document')}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</header>`;

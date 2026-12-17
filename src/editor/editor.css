@@ -48,7 +48,12 @@
   cursor: pointer;
 }
 .pe-select-size { width: 64px; }
-.pe-select-font { width: 124px; }
+.pe-select-font { width: 112px; }
+/* One row on a laptop screen. */
+@media (min-width: 641px) {
+  .pe-toolbar { gap: 1px; }
+  .pe-toolbar .pe-btn:not(.pe-btn-wide) { width: 30px; }
+}
 .pe-btn-wide { width: auto; gap: 6px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
 .pe-space { display: grid; gap: 8px; width: 230px; }
 .pe-space-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; white-space: nowrap; }
@@ -239,3 +244,21 @@
 .pe-apa .ProseMirror h1, .pe-apa .pe-doc .doc-toc h2 { text-align: center; }
 .pe-apa .ProseMirror h3 { font-style: italic; }
 @media (max-width: 760px) { .pe-outline { width: 160px; } }
+
+/* Citations, footnotes and equations (PEER-49) */
+.pe-doc .pe-cite, .pe-doc .pe-cite a, .pe-doc a .pe-cite { color: inherit; text-decoration: none; }
+.pe-doc a:has(.pe-cite), .pe-doc a:has(.pe-fn) { color: inherit; text-decoration: none; cursor: text; }
+.pe-doc .pe-cite { border-bottom: 1px dotted #7a9d8c; }
+.pe-doc .pe-fn { color: #0f6e56; font-size: 1.1em; font-weight: 700; cursor: pointer; }
+.pe-dark .pe-doc .pe-fn { color: #63d3a8; }
+.pe-doc .pe-eq-src { display: none; }
+.pe-doc .pe-eq { padding: 1px 3px; border-radius: 4px; cursor: pointer; }
+.pe-doc .pe-eq:hover { background: var(--pe-hover, #eef6f1); }
+.pe-doc math, .rf math { font-family: 'Cambria Math', 'STIX Two Math', math; }
+.pe-doc .doc-cite, .pe-doc .doc-note a { color: inherit; text-decoration: none; }
+.pe-doc .doc-cite:hover { text-decoration: underline; }
+.pe-doc .doc-ref { padding-left: 1.27cm; text-indent: -1.27cm; overflow-wrap: anywhere; }
+.pe-doc .doc-note-text { font-size: 0.9em; }
+.pe-doc .doc-eq-block { text-align: center; }
+.pe-apa .pe-doc > div > p.doc-ref { text-indent: -1.27cm; }
+.pe-apa .pe-doc > div > p:is(.doc-eq-block, .doc-note-text) { text-indent: 0; }

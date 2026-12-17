@@ -7,6 +7,7 @@
 // Document ids are fixed per workspace and item, so a retry after a crash overwrites instead of
 // duplicating.
 import { inbox, notice } from '../notifications/notice.js';
+import { normalizeRefs, usedRefs } from '../../../src/utils/citations.js';
 import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.js';
 import { reserveChecks, settleChecks } from '../billing/usage.js';
 import { liveSource } from '../collab/liveSource.js';
@@ -139,6 +140,12 @@ export async function submitItem({ db, source, ...input }) {
   }
 }
 
+/** Every file's sources and footnotes together; their ids are random, so they don't clash. */
+function refsOf(files) {
+  const all = files.map(normalizeRefs);
+  return { sources: Object.assign({}, ...all.map((r) => r.sources)), notes: Object.assign({}, ...all.map((r) => r.notes)) };
+}
+
 async function handIn({ db, source, groupId, group, item, by, budget, analyze = analyzeSubmission, nowMs, log = () => {} }) {
   const groupRef = db.collection('groups').doc(groupId);
   const [content, analyticsSnap] = await Promise.all([
@@ -170,6 +177,8 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
   const aiReport = aiReportOf(result);
   const snapshot = {
     documentContent: { html, text },
+    // The sources and footnotes the text uses (PEER-49), as they were; they are not analysed.
+    references: usedRefs(html, refsOf(item.files)),
     // Who wrote which part, as it was when handed in (title, owner, editors, status, words).
     sections: tabs || null,
     // Who wrote which text, from the live editing server's records (src/collab/authorship.js).

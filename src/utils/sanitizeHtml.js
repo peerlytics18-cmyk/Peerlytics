@@ -43,8 +43,11 @@ export function makeSanitizer(win) {
       node.parentNode?.removeChild(node);
       return;
     }
-    // Links open in a new tab without giving the new page a handle on ours.
-    if (node.tagName === 'A' && node.hasAttribute('href')) {
+    // Links open in a new tab without giving the new page a handle on ours. A link to a place
+    // inside the document (a citation, PEER-49) stays here.
+    if (node.tagName === 'A' && node.getAttribute('href')?.startsWith('#')) {
+      node.removeAttribute('target');
+    } else if (node.tagName === 'A' && node.hasAttribute('href')) {
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noopener noreferrer nofollow');
     }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as docx from 'docx';
 import { unzipSync, strFromU8 } from 'fflate';
+import { loadMath } from '../editor/math.js';
 import { buildDocx, docxFileName, MAX_IMAGE_WIDTH } from './docxExport.js';
 import { convertImages, imageSources, wordImageType } from './docxImages.js';
 
@@ -145,4 +146,20 @@ test('PEER-48: APA, cover page, contents and figure captions reach Word', async 
   assert.match(xml, /<w:ind [^>]*w:firstLine="720"/);
   assert.match(xml, new RegExp(`cx="${300 * 9525}"`), 'half the page wide');
   assert.match(strFromU8(files['word/styles.xml']), /Times New Roman/);
+});
+
+test('PEER-49: footnotes, equations and references reach Word', async () => {
+  await loadMath();
+  const refs = { sources: { aaaaaa: { type: 'book', authors: 'Dorji, Karma', year: '2023', title: 'Rain' } }, notes: { dddddd: 'See page 4' } };
+  const { xml, files } = await wordXml(
+    '<p>Text<a href="#fn-dddddd">*</a> <a href="#cite-aaaaaa">(Dorji, 2023)</a> <a href="#eq-ffffff">\\bar{x}=\\frac{a^{2}}{\\sqrt{b}}</a></p><p><a href="#eq-gggggg">\\begin{matrix}1\\end{matrix}</a></p>',
+    { refs }
+  );
+  assert.match(xml, /<w:footnoteReference w:id="1"\/>/);
+  assert.match(strFromU8(files['word/footnotes.xml']), /See page 4/);
+  assert.match(xml, /<m:oMath>[\s\S]*x\u0305[\s\S]*<m:f>[\s\S]*<m:sSup>[\s\S]*<m:rad>/);
+  assert.ok(xml.includes('\\begin{matrix}1\\end{matrix}'), 'a matrix stays as text');
+  assert.match(xml, />\(Dorji, 2023\)</);
+  assert.match(xml, /<w:ind w:left="720" w:hanging="720"\/>[\s\S]*Dorji, K\. \(2023\)\. [\s\S]*<w:i\/>[\s\S]*Rain\./);
+  assert.ok(!xml.includes('>*<'));
 });

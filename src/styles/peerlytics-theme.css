@@ -92,3 +92,6 @@ body {
   .pl-content { padding: 16px !important; }
   .pl-content.pl-content-flush { padding: 0 !important; }
 }
+
+/* Citations, footnotes and equations in plain views of a document (PEER-49): just text. */
+a:is([href^='#cite-'], [href^='#fn-'], [href^='#eq-']):not(.pe-doc *) { color: inherit; text-decoration: none; pointer-events: none; }
