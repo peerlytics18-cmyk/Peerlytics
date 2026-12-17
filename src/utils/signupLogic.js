@@ -1,5 +1,6 @@
 // Sign-up, email verification and change-password rules. Pure, for node --test.
 import { MIN_PASSWORD_LENGTH } from './passwordReset.js';
+import { triesLeftText } from './tryLimit.js';
 
 export { MIN_PASSWORD_LENGTH };
 
@@ -89,5 +90,7 @@ export function mapChangePasswordError(error) {
     'auth/requires-recent-login': 'For your safety, sign out and sign in again, then change your password.',
     'auth/network-request-failed': 'Network error. Check your connection and try again.',
   };
-  return messages[code] || error?.message || 'Something went wrong. Please try again.';
+  if (code === 'two-step/cancelled') return '';
+  if (messages[code]) return messages[code] + triesLeftText(error);
+  return error?.message || 'Something went wrong. Please try again.';
 }

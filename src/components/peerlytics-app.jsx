@@ -10,7 +10,7 @@ const WorkspacePanel = lazy(() => import('./WorkspacePanel'));
 const WorkspaceDrive = lazy(() => import('./WorkspaceDrive'));
 const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
-const ProfilePanel = lazy(() => import('./ProfilePanel'));
+const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const StoragePanel = lazy(() => import('./StoragePanel'));
 const CalendarPanel = lazy(() => import('./CalendarPanel'));
@@ -19,6 +19,7 @@ const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
 import { MenuButton, SignOutButton } from './HeaderButtons';
+import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
 import { gradeSubmission, writingChecked, writingFromReport } from '../utils/behaviorGrade';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -182,8 +183,7 @@ const PeerlyticsDashboard = () => {
     setTimeCapInput(String(groupMeta?.timeCapMinutes || 60));
   }, [groupMeta?.timeCapMinutes]);
   const [rawMembers, setRawMembers] = useState([]);
-  const [showProfilePanel, setShowProfilePanel] = useState(false);
-  const [profileSaving, setProfileSaving] = useState(false);
+  const [settingsTab, setSettingsTab] = useState(null); // the open Settings section, or null
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [wsContextMenu, setWsContextMenu] = useState(null); // { x, y, ws }
   const [confirmDeleteWs, setConfirmDeleteWs] = useState(null); // workspace to delete
@@ -283,23 +283,6 @@ const PeerlyticsDashboard = () => {
       .catch(() => pushToast('Saved on this device only: your profile could not be updated'));
   }, [currentUser?.uid, setTheme, setLanguage, pushToast]);
   const toggleThemeSaved = useCallback(() => savePreferences({ theme: darkMode ? 'light' : 'dark' }), [savePreferences, darkMode]);
-
-  const handleProfileSave = async ({ name }) => {
-    if (!currentUser?.uid) return;
-    setProfileSaving(true);
-    try {
-      const { updateUserProfile } = await import('../firebase/firestoreService');
-      // Only the name is editable here (email and role are fixed).
-      await updateUserProfile(currentUser.uid, { name });
-      await refreshProfile?.();
-      setShowProfilePanel(false);
-      pushToast('Profile updated');
-    } catch (err) {
-      throw new Error(err.message || 'Failed to update profile');
-    } finally {
-      setProfileSaving(false);
-    }
-  };
 
   const pushActivity = useCallback(
     (userOrAction, action) => {
@@ -862,29 +845,6 @@ const PeerlyticsDashboard = () => {
     pushToast(canSuggestGrade ? 'Override cleared — using AI suggestion' : 'Grade cleared');
   };
 
-  // Keyboard support for the logout confirmation: Enter = log out, Esc = cancel.
-  useEffect(() => {
-    if (!showLogoutConfirm) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); setShowLogoutConfirm(false); }
-      else if (e.key === 'Enter') { e.preventDefault(); performLogout(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showLogoutConfirm]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Keyboard on the logout confirm: Enter = log out, Esc = cancel.
-  useEffect(() => {
-    if (!showLogoutConfirm) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); setShowLogoutConfirm(false); }
-      else if (e.key === 'Enter') { e.preventDefault(); performLogout(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showLogoutConfirm]);
-
   const performLogout = async () => {
     setShowLogoutConfirm(false);
     window.dispatchEvent(new Event('peerlytics:flush'));
@@ -945,11 +905,11 @@ const PeerlyticsDashboard = () => {
           {/* PEER-44: theme and language live in Profile settings only (the avatar), not here too. */}
 
           {/* Notifications (PEER-38) */}
-          {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} />}
+          {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} onSettings={() => setSettingsTab('notifications')} />}
 
           <UserAvatar
             user={currentUser}
-            onProfileClick={() => setShowProfilePanel(true)}
+            onProfileClick={() => setSettingsTab('profile')}
             darkMode={darkMode}
           />
 
@@ -959,42 +919,9 @@ const PeerlyticsDashboard = () => {
 
       {/* LOGOUT CONFIRMATION */}
       {showLogoutConfirm && (
-        <div
-          onClick={() => setShowLogoutConfirm(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: darkMode ? '#1a1a1a' : '#fff',
-              color: darkMode ? '#ededed' : '#1a1a1a',
-              border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`,
-              borderRadius: 12, padding: 24, width: 340, maxWidth: '90vw',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.45)',
-            }}
-          >
-            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Log out?</div>
-            <div style={{ fontSize: 13, color: darkMode ? '#9a9a9a' : '#666', marginBottom: 20 }}>
-              You'll be signed out and returned to the login screen. Any unsaved changes are saved first.
-            </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => setShowLogoutConfirm(false)}
-                style={{ padding: '8px 16px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#d0d0d0'}`, background: 'transparent', color: darkMode ? '#ededed' : '#1a1a1a', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={performLogout}
-                style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#e74c3c', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
-              >
-                Log out
-              </button>
-            </div>
-          </div>
-        </div>
+        <LogoutConfirm darkMode={darkMode} onClose={() => setShowLogoutConfirm(false)} onConfirm={performLogout}>
+          You go back to the sign-in page. Any unsaved changes are saved first.
+        </LogoutConfirm>
       )}
 
       {/* WORKSPACE RIGHT-CLICK MENU */}
@@ -2225,19 +2152,18 @@ const PeerlyticsDashboard = () => {
         </div>
       </div>
       
-      {showProfilePanel && (
-        <ProfilePanel
+      {settingsTab && (
+        <SettingsPanel
           user={currentUser}
+          initialTab={settingsTab}
           theme={theme}
           language={language}
           onPreferences={savePreferences}
-          onSave={handleProfileSave}
-          onClose={() => setShowProfilePanel(false)}
-          saving={profileSaving}
+          onClose={() => setSettingsTab(null)}
           darkMode={darkMode}
         />
       )}
-      
+
       <Toast toasts={toasts} darkMode={darkMode} />
     </div>
    </Suspense>

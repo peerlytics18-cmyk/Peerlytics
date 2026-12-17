@@ -17,6 +17,7 @@ import {
   authLinkStyle,
 } from './authStyles';
 import { useThemePreference } from '../hooks/useThemePreference';
+import { useCodePrompt } from './useCodePrompt';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -29,6 +30,7 @@ export default function Login() {
     new URLSearchParams(window.location.search).get('reset') === 'done' ? 'Your password was changed. Sign in with the new one.' : ''
   );
   const [loading, setLoading] = useState(false);
+  const { withCode, codePrompt } = useCodePrompt(darkMode); // PEER-45: two-step sign-in
   // PEER-42: once signed in, GuestRoute usually opens the dashboard and this screen goes away.
   // The redirect below is only for when it hasn't; a late one replaced the place someone had
   // already opened (their first tab) with the bare dashboard, so it runs at once and only here.
@@ -41,7 +43,7 @@ export default function Login() {
     setSuccess('');
     setLoading(true);
     try {
-      const sessionUser = await signIn(email, password);
+      const sessionUser = await withCode((askCode) => signIn(email, password, askCode));
       applyProfile(sessionUser);
       if (mounted.current) navigate('/dashboard', { replace: true });
     } catch (err) {
@@ -53,6 +55,7 @@ export default function Login() {
 
   return (
     <div style={authPageStyle(darkMode)}>
+      {codePrompt}
       <AuthThemeToggle darkMode={darkMode} onToggle={toggleTheme} />
       <div style={authCardStyle(darkMode)}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '28px' }}>

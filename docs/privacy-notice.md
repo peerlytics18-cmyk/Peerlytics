@@ -58,7 +58,9 @@ Penalties apply only to the student who caused them, never to the whole group.
 
 ## Your choices
 
-You can change your name and password in the app under your profile. Students and lecturers
+You can change your name (once every 30 days) and password in the app under Settings. We keep
+the date of your last name change. If you turn on two-step sign-in, Google Firebase keeps the
+secret it shares with your authenticator app; Peerlytics does not store it. Students and lecturers
 can delete their own account there too ("Delete my account"), after typing their password again.
 That deletes your sign-in, profile, notifications and seat, and takes you out of your class and
 your own workspaces. Work you already handed in stays with your group and lecturer, with the

@@ -258,21 +258,16 @@ for (const [who, email] of [['student', 'student@visual.test'], ['admin', 'sadmi
     await page.getByPlaceholder('your@email.com').fill(email);
     await page.getByPlaceholder('Enter password').fill(PASSWORD);
     await page.locator('button[type="submit"]').click();
-    if (who === 'student') {
-      // The avatar opens Profile settings, where Change password folds out (PEER-35).
-      await page.getByRole('button', { name: /^Profile settings for / }).first().click();
-      await page.getByRole('button', { name: 'Change password' }).first().click();
-    } else {
-      // Admins open Profile settings from the same name chip as everyone else (PEER-39), which
-      // shows the password form straight away (PEER-35).
-      await page.getByRole('button', { name: /^Profile settings for / }).click();
-    }
+    // The same Settings screen for every role (PEER-45).
+    await page.getByRole('button', { name: /^Profile settings for / }).first().click();
+    await page.getByRole('tab', { name: 'Security' }).click();
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password', { exact: true }).fill('wrong-one');
     await form.getByLabel('New password', { exact: true }).fill('Another-one-22');
     await form.getByLabel('Confirm new password', { exact: true }).fill('Another-one-22');
     await form.getByRole('button', { name: 'Change password' }).click();
-    await expect(form.getByText('Your current password is not right.')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, change it' }).click();
+    await expect(form.getByText(/Your current password is not right\./)).toBeVisible();
     await shot(page, `password-${who}`);
   });
 }

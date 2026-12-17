@@ -69,10 +69,9 @@ export async function getUsersByIds(uids = []) {
   return out;
 }
 
-export async function updateUserProfile(uid, { name, email, classSection } = {}) {
+export async function updateUserProfile(uid, { email, classSection } = {}) {
   if (!uid) throw new Error('User ID required');
   await updateDoc(doc(db(), 'users', uid), {
-    ...(name ? { name } : {}),
     ...(email ? { email } : {}),
     // Allow setting class/section (students). undefined = leave unchanged.
     ...(classSection !== undefined ? { classSection } : {}),
@@ -977,7 +976,8 @@ export async function getPaymentTotals({ months = 6, now = Date.now() } = {}) {
 
 /**
  * Approved money per plan, all time (super admin, PEER-36). Firestore does the adding up, one
- * count-and-sum per plan plus the single AI checks; equality filters only, so no extra index.
+ * count-and-sum per plan plus the single AI checks. Adding up an amount needs an index of its own
+ * (firestore.indexes.json: status, plan.id, amount), which the emulator does not check.
  */
 export async function getPaymentTotalsByPlan(plans = []) {
   const ids = [...plans.map((p) => ({ id: p.id, name: p.name })), { id: 'single-check', name: 'One AI check' }];

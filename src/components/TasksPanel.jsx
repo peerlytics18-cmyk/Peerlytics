@@ -3,6 +3,7 @@
 // own tasks done by the deadline is the Tasks part of the suggested grade. Lecturers see the list
 // and what happened when, after hand-in.
 import React, { useEffect, useMemo, useState } from 'react';
+import { ConfirmDialog } from './Dialog';
 import { addTask, deleteTask, editTask, setTaskDone, subscribeTasks } from '../firebase/firestoreService';
 import { MAX_TASK_TITLE, cleanTaskTitle, sortTasks, taskCounts, taskEvents, taskTitleError } from '../utils/tasks';
 import { formatDateTime } from '../utils/workspaceHelpers';
@@ -20,6 +21,7 @@ export default function TasksPanel({ groupId, workspace, members = [], currentUs
   const [assignee, setAssignee] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null);
+  const [deleting, setDeleting] = useState(null); // the task being asked about
   const [editing, setEditing] = useState(null); // { id, title, assigneeId }
 
   useEffect(() => {
@@ -158,7 +160,7 @@ export default function TasksPanel({ groupId, workspace, members = [], currentUs
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button type="button" onClick={() => setEditing({ id: task.id, title: task.title, assigneeId: task.assigneeId })} style={link}>Edit</button>
                     {task.createdBy === currentUser?.uid && (
-                      <button type="button" onClick={() => run(task.id, () => deleteTask(groupId, task.id))} style={{ ...link, color: '#c0392b' }}>Delete</button>
+                      <button type="button" onClick={() => setDeleting(task)} style={{ ...link, color: '#c0392b' }}>Delete</button>
                     )}
                   </div>
                 )}
@@ -166,6 +168,19 @@ export default function TasksPanel({ groupId, workspace, members = [], currentUs
             );
           })}
         </ul>
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this task?"
+          confirmLabel="Delete"
+          danger
+          darkMode={darkMode}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => { setDeleting(null); run(deleting.id, () => deleteTask(groupId, deleting.id)); }}
+        >
+          <p>“{deleting.title}” is removed for the whole group. This can’t be undone.</p>
+        </ConfirmDialog>
       )}
 
       {readOnly && tasks.length > 0 && (

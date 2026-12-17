@@ -25,6 +25,7 @@ export const BILLING_API_METHODS = [
   'removeCollege',
   'editUser',
   'deleteUser',
+  'resetTwoStep',
 ];
 export const COLLEGE_API_METHODS = [
   'getCollegeOverview',
@@ -55,6 +56,12 @@ export function createApi(client) {
 
     /** Accept a college admin's lecturer invitation (getMe().invite). */
     acceptInvite: () => client.request('/api/auth/accept-invite', { method: 'POST', body: {} }),
+
+    /** PEER-45: change your own name, once in 30 days. Returns { name, nextChangeAt }. */
+    changeMyName: (name) => client.request('/api/account/name', { method: 'PATCH', body: { name } }),
+
+    /** PEER-45: a test notification to yourself, sent the way a real one is. */
+    sendTestNotification: () => client.request('/api/account/test-notification', { method: 'POST', body: {} }),
 
     /** PEER-42: delete your own account (student or lecturer), right after typing the password again. */
     deleteOwnAccount: () => client.request('/api/account/delete', { method: 'POST', body: { confirm: 'DELETE' } }),
@@ -167,6 +174,8 @@ export function createApi(client) {
       client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}`, { method: 'PATCH', body: { name, type, emailDomain, ...(reason ? { reason } : {}) } }),
     removeCollege: (collegeId, { reason }) =>
       client.request(`/api/billing/colleges/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason } }),
+    /** PEER-45: turn off two-step sign-in for someone who lost their phone. */
+    resetTwoStep: (uid, { reason }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}/reset-two-step`, { method: 'POST', body: { reason } }),
     editUser: (uid, { name }) => client.request(`/api/billing/users/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
     /** Delete an account for good, with the reason for the audit log (PEER-35). */
     deleteUser: (uid, { reason, successorId }) =>

@@ -55,7 +55,7 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
           {displayName.split(' ')[0]}
         </div>
         <div style={{ fontSize: 10, color: darkMode ? '#9a9a9a' : '#666' }}>
-          {user?.role}
+          {(user?.role || '').replace(/^./, (c) => c.toUpperCase())}
         </div>
       </div>
     </button>

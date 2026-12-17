@@ -27,6 +27,7 @@ test('buildSessionUser never invents a role for an account without one', () => {
     collegeId: null,
     groupId: null,
     classSection: '',
+    nameChangedAt: null,
     theme: null,
     language: null,
     emailVerified: false,

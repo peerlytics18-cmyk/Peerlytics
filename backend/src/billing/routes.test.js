@@ -58,6 +58,7 @@ async function call(method, path, { token, body } = {}) {
 }
 
 const SUPER_ROUTES = [
+  ['POST', '/api/billing/users/u1/reset-two-step', { reason: 'Lost their phone' }],
   ['PATCH', '/api/billing/colleges/cst', { name: 'CST', type: 'college', emailDomain: 'cst.edu.bt' }],
   ['POST', '/api/billing/colleges/cst/remove', { reason: 'Closed down' }],
   ['POST', '/api/billing/payments/p1/approve', {}],

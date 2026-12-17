@@ -4,6 +4,7 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { logOut } from '../firebase/authService';
+import { updateUserPreferences } from '../firebase/firestoreService';
 import { useThemePreference } from '../hooks/useThemePreference';
 
 const AdminShell = lazy(() => import('./AdminShell'));
@@ -12,10 +13,16 @@ export default function AdminApp() {
   const navigate = useNavigate();
   const { user, isSuperAdmin } = useAuth();
   const { theme, setTheme, darkMode } = useThemePreference();
-  // The theme saved in the profile follows the person to every device (AdminProfile.jsx).
+  // The theme saved in the profile follows the person to every device (settings/SettingsPanel.jsx).
   useEffect(() => {
     if (user?.theme) setTheme(user.theme);
   }, [user?.uid, user?.theme, setTheme]);
+
+  const onPreferences = (change) => {
+    if (change.theme) setTheme(change.theme);
+    // Without a connection it still applies on this device.
+    updateUserPreferences(user.uid, change).catch(() => {});
+  };
 
   const onLogout = async () => {
     try {
@@ -34,7 +41,7 @@ export default function AdminApp() {
         user={user}
         darkMode={darkMode}
         theme={theme}
-        setTheme={setTheme}
+        onPreferences={onPreferences}
         onLogout={onLogout}
       />
     </Suspense>

@@ -10,6 +10,7 @@ export function pushUnavailableReason({ flag, vapidKey, win = globalThis.window 
 }
 
 export const PUSH_REASONS = Object.freeze({
+  off: 'Notifications on devices are turned off for Peerlytics right now. The bell still works.',
   'not-configured': 'Push notifications are not set up for this site yet.',
   unsupported: 'This browser cannot show push notifications. On an iPhone, add Peerlytics to the Home Screen first.',
   blocked: 'Notifications are blocked for this site. Allow them in the browser settings, then try again.',

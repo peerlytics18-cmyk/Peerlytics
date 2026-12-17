@@ -243,3 +243,5 @@
     max-height: calc(100vh - 80px);
   }
 }
+
+.nb-foot { padding: 10px 14px; border-top: 1px solid var(--nb-line); text-align: center; }

@@ -140,7 +140,7 @@ export default function Reports() {
         </Card>
         <Card title="Approved money by plan">
           <ErrorNote error={byPlan.error} />
-          {byPlan.loading || plans.loading ? (
+          {byPlan.error ? null : byPlan.loading || plans.loading ? (
             <Loading />
           ) : planTotals(byPlan.data || []).length === 0 ? (
             <Empty title="No approved payments yet" />

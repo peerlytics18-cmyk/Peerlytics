@@ -84,6 +84,19 @@ Nobody chooses a role at sign-up. The college admin invites a lecturer's exact a
 
 The institution's email domain is optional. When it is set, it only stops typing mistakes in invitations.
 
+### Two-step sign-in
+
+People can add an authenticator app (Google Authenticator, Microsoft Authenticator) in Settings → Security. Firebase keeps the secret and checks the codes. It is off until these are done once, in this order:
+
+1. Firebase console → Authentication → Settings: upgrade to **Authentication with Identity Platform**. It has a free monthly allowance; check the limits the console shows.
+2. From the repo root, with `FIREBASE_SERVICE_ACCOUNT` in `.env`: `node backend/src/auth/two-step.js enable`.
+3. Remote Config → **Client** tab: `mfa_enabled` = `true` (Boolean), then publish.
+4. Turn it on for your own account first, log out, and sign in with a code.
+
+Someone who lost their phone: a super admin opens Users → Edit → "Reset two-step sign-in" (a reason goes in the audit log). If the super admin is the one locked out: `node backend/src/auth/two-step.js reset <uid>`.
+
+The Auth emulator has no authenticator codes, so step 4 is the real check.
+
 ## 6. Roles
 
 Roles are Firebase custom claims (`superAdmin`, `collegeAdmin`, `lecturer`, `student`), mirrored to `users/{uid}.role`. The backend checks them on every request except `/api/health`.
