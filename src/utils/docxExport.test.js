@@ -133,3 +133,16 @@ test('PEER-47: paper, margins, header, footer and page numbers reach Word', asyn
   assert.match(footer, /PAGE<\/w:instrText>/);
   assert.match(footer, /NUMPAGES<\/w:instrText>/);
 });
+
+test('PEER-48: APA, cover page, contents and figure captions reach Word', async () => {
+  const PIC = 'data:image/png;base64,iVBORw0KGgo=';
+  const images = new Map([[PIC, { data: new Uint8Array([1]), type: 'png', width: 1200, height: 600 }]]);
+  const { xml, files } = await wordXml(`<h1>Intro</h1><p>Text</p><img src="${PIC}" data-width="50" data-align="right" data-caption="Rain">`, {
+    images, title: 'File', pageSetup: { style: 'apa', toc: true, cover: { on: true, title: 'Rivers', members: 'Ann, Bo' } },
+  });
+  const order = ['Rivers', 'Ann, Bo', 'TOC ', 'Intro', 'Figure 1. Rain'].map((t) => xml.indexOf(t));
+  assert.ok(order.every((n, i) => n > 0 && (!i || n > order[i - 1])), String(order));
+  assert.match(xml, /<w:ind [^>]*w:firstLine="720"/);
+  assert.match(xml, new RegExp(`cx="${300 * 9525}"`), 'half the page wide');
+  assert.match(strFromU8(files['word/styles.xml']), /Times New Roman/);
+});

@@ -10,7 +10,7 @@
 // No Yjs import: it only calls toDelta / nodeName / getAttributes / toArray on the Yjs types, so
 // the backend and the collab server can use it with whichever copy of yjs they load.
 
-import { BLOCK_DEFAULTS, blockHtmlAttrs, textStyleCss } from '../editor/blockStyle.js';
+import { BLOCK_DEFAULTS, blockHtmlAttrs, imageHtmlAttrs, textStyleCss } from '../editor/blockStyle.js';
 
 // Marks in schema order: ProseMirror sorts a text's marks by this rank and nests them in it.
 const MARKS = ['link', 'bold', 'italic', 'underline', 'strike', 'code', 'textStyle', 'marker', 'highlight'];
@@ -23,7 +23,7 @@ const NODE_DEFAULTS = {
   paragraph: BLOCK_DEFAULTS,
   heading: { level: 1, ...BLOCK_DEFAULTS },
   codeBlock: { language: null },
-  image: { alt: '', title: '' },
+  image: { alt: '', title: '', width: null, align: null, caption: null },
   orderedList: { start: 1 },
   taskItem: { checked: false },
   tableCell: { colspan: 1, rowspan: 1, colwidth: null },
@@ -155,7 +155,7 @@ function nodeTag(name, attrs) {
     case 'horizontalRule':
       return [['hr']];
     case 'image':
-      return [['img', [['src', attrs.src], ['alt', attrs.alt || ''], ['title', attrs.title || null]]]];
+      return [['img', imageHtmlAttrs(attrs)]];
     case 'bulletList':
       return [['ul']];
     case 'orderedList':

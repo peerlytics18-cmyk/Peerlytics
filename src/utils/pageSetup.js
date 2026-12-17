@@ -15,6 +15,8 @@ export const MARGIN_PRESETS = [
   { id: 'wide', label: 'Wide', margins: { top: 2.54, right: 5, bottom: 2.54, left: 5 } },
 ];
 export const MAX_HEADER_TEXT = 120;
+export const MAX_COVER_TEXT = 300;
+export const COVER_FIELDS = ['title', 'module', 'members', 'date'];
 export const PLACES = ['left', 'center', 'right'];
 export const NUMBER_FORMATS = { n: '1', 'page-n': 'Page 1', 'n-of-total': '1 of 5', 'page-n-of-total': 'Page 1 of 5' };
 
@@ -30,12 +32,26 @@ export const DEFAULT_PAGE_SETUP = Object.freeze({
   numberAlign: 'center',
   numberFormat: 'n',
   skipFirst: false,
+  style: 'normal', // 'normal' | 'apa' (PEER-48): the look of the whole text, see textStyleOf()
+  toc: false, // a contents list before the text
+  cover: Object.freeze({ on: false, title: '', module: '', members: '', date: '' }),
 });
+
+/** What the APA button sets (APA 7, student paper); the rest of the setup stays. */
+export const APA_SETUP = Object.freeze({ style: 'apa', margins: MARGIN_PRESETS[0].margins, numbers: 'header', numberAlign: 'right', numberFormat: 'n', skipFirst: false });
+
+/** The setup with APA switched on, or off again. Off also drops APA's page number. */
+export function toggleApa(raw) {
+  const setup = normalizePageSetup(raw);
+  if (setup.style !== 'apa') return { ...setup, ...APA_SETUP };
+  const apaNumber = setup.numbers === 'header' && setup.numberAlign === 'right' && setup.numberFormat === 'n';
+  return { ...setup, style: 'normal', ...(apaNumber ? { numbers: 'none', numberAlign: 'center' } : {}) };
+}
 
 const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 // Control characters would break the printed page's CSS text and the Word file.
-const line = (value) =>
-  [...String(typeof value === 'string' ? value : '')].map((c) => (c.codePointAt(0) < 32 || c.codePointAt(0) === 127 ? ' ' : c)).join('').slice(0, MAX_HEADER_TEXT);
+const line = (value, max = MAX_HEADER_TEXT) =>
+  [...String(typeof value === 'string' ? value : '')].map((c) => (c.codePointAt(0) < 32 || c.codePointAt(0) === 127 ? ' ' : c)).join('').slice(0, max);
 
 export function normalizePageSetup(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -56,6 +72,9 @@ export function normalizePageSetup(raw) {
     numberAlign: pick(r.numberAlign, PLACES, d.numberAlign),
     numberFormat: pick(r.numberFormat, Object.keys(NUMBER_FORMATS), d.numberFormat),
     skipFirst: r.skipFirst === true,
+    style: pick(r.style, ['normal', 'apa'], d.style),
+    toc: r.toc === true,
+    cover: { on: r.cover?.on === true, ...Object.fromEntries(COVER_FIELDS.map((f) => [f, line(r.cover?.[f], MAX_COVER_TEXT)])) },
   };
 }
 

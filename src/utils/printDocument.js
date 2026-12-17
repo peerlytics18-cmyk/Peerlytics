@@ -3,7 +3,8 @@
 // long document runs over as many pages as it needs. The browser makes the PDF, with real,
 // selectable text. `html` must already be sanitised (utils/sanitizeHtml.js).
 
-import { pageCss } from './pageSetup.js';
+import { finishHtml } from '../editor/finish.js';
+import { normalizePageSetup, pageCss } from './pageSetup.js';
 
 const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -30,13 +31,28 @@ pre { white-space: pre-wrap; background: #f6f6f6; padding: 8px; }
 ul[data-type="taskList"] { list-style: none; padding-left: 4px; }
 li[data-checked="true"] > p:first-child::before { content: "☑ "; }
 li[data-checked="false"] > p:first-child::before { content: "☐ "; }
+img[data-width="25"] { width: 25%; } img[data-width="50"] { width: 50%; } img[data-width="75"] { width: 75%; }
+img { display: block; margin: 8px auto; } img[data-align="left"] { margin-left: 0; } img[data-align="right"] { margin-right: 0; }
+img[data-caption] { break-after: avoid; } .doc-caption { font-size: 0.9em; color: #444; }
+.doc-cover { display: flex; flex-direction: column; justify-content: center; min-height: 75vh; text-align: center; break-after: page; page-break-after: always; }
+.doc-cover h1 { font-size: 26pt; margin: 0 0 24px; } .doc-cover p { margin: 0 0 10px; white-space: pre-line; }
+.doc-toc { break-after: page; page-break-after: always; } .doc-toc p { margin: 0 0 6px; } .doc-toc a { color: inherit; text-decoration: none; }
+.doc-toc-2 { padding-left: 18px; } .doc-toc-3 { padding-left: 36px; }
+body.apa { font: 12pt/2 "Times New Roman", serif; } .apa p { margin: 0; } .apa main > p:not(.doc-caption) { text-indent: 1.27cm; }
+.apa h1, .apa h2, .apa h3, .apa .doc-cover h1 { font-size: 12pt; line-height: 2; margin: 0; } .apa main > h1 { text-align: center; } .apa main > h3 { font-style: italic; }
+.apa .doc-toc h2 { text-align: center; } .apa .doc-cover h1 { margin-bottom: 2em; }
 mark { background: #fff3a3; }
 .pe-flag { background: none; }
 `;
 
 /** The full page to print: a title block, then the document, on the paper of its page setup. */
-export function buildPrintHtml({ title, subtitle = '', html, pageSetup = null }) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title || 'Document')}</title><style>${pageCss(pageSetup)}${PRINT_CSS}</style></head><body><header class="doc-head"><h1>${escapeHtml(title || 'Document')}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</header><main>${html || ''}</main></body></html>`;
+export function buildPrintHtml({ title, subtitle = '', html, pageSetup = null, dom }) {
+  const setup = normalizePageSetup(pageSetup);
+  const parts = finishHtml(html, { setup, title, dom });
+  const head = setup.cover.on
+    ? ''
+    : `<header class="doc-head"><h1>${escapeHtml(title || 'Document')}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</header>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title || 'Document')}</title><style>${pageCss(pageSetup)}${PRINT_CSS}</style></head><body class="${setup.style === 'apa' ? 'apa' : ''}">${parts.front}${head}<main>${parts.html}</main></body></html>`;
 }
 
 /** Open the print dialog for the page. Resolves when the dialog was opened. */

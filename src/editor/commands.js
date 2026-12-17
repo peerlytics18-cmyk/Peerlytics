@@ -3,8 +3,8 @@
 // says whether it would work, which the toolbar uses to grey out buttons.
 import { setBlockType, splitBlockAs, toggleMark as pmToggleMark, wrapIn, lift } from 'prosemirror-commands';
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
-import { TextSelection } from 'prosemirror-state';
-import { BLOCK_DEFAULTS, LINE_HEIGHTS, MAX_INDENT, SPACES, safeFontFamily } from './blockStyle.js';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
+import { BLOCK_DEFAULTS, IMAGE_WIDTHS, LINE_HEIGHTS, MAX_CAPTION, MAX_INDENT, SPACES, safeFontFamily } from './blockStyle.js';
 import { safeColor, safeFontSize, safeHref, safeImageSrc } from './schema.js';
 
 // ---- What is active at the cursor ----
@@ -355,6 +355,29 @@ export function insertImage(src, alt = '') {
     const clean = safeImageSrc(src);
     if (!clean) return false;
     return insertBlock(state.schema.nodes.image.create({ src: clean, alt: String(alt).slice(0, 200) }))(state, dispatch);
+  };
+}
+
+/** The selected picture: { pos, attrs } or null. */
+export function selectedImage(state) {
+  const { selection } = state;
+  return selection instanceof NodeSelection && selection.node.type === state.schema.nodes.image ? { pos: selection.from, attrs: selection.node.attrs } : null;
+}
+
+/** Change the selected picture: { width }, { align } or { caption }. It stays selected. */
+export function setImage(patch) {
+  return (state, dispatch) => {
+    const image = selectedImage(state);
+    if (!image) return false;
+    const next = { ...image.attrs, ...patch };
+    next.width = IMAGE_WIDTHS.includes(next.width) && next.width < 100 ? next.width : null;
+    next.align = ['left', 'right'].includes(next.align) ? next.align : null;
+    next.caption = String(next.caption || '').replace(/\s+/g, ' ').trim().slice(0, MAX_CAPTION) || null;
+    if (dispatch) {
+      const tr = state.tr.setNodeMarkup(image.pos, undefined, next);
+      dispatch(tr.setSelection(NodeSelection.create(tr.doc, image.pos)));
+    }
+    return true;
   };
 }
 

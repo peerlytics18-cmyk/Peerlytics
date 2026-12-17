@@ -6,10 +6,13 @@ import { EditorView } from 'prosemirror-view';
 import { schema } from '../editor/schema';
 import { createEditorState, nodeViews } from '../editor/view';
 import { docToText, fragmentToHtml, htmlToDoc, isDocEmpty } from '../editor/html';
-import { applyFlags, insertImage, linkRange, setLink } from '../editor/commands';
+import { applyFlags, insertImage, linkRange, selectedImage, setImage, setLink } from '../editor/commands';
 import { setFeedbackTr } from '../editor/plugins';
 import { compressImage, imageFitError } from '../editor/images';
-import EditorToolbar, { LinkForm } from '../editor/EditorToolbar';
+import { TOOL } from '../editor/find';
+import EditorToolbar, { CaptionForm, LinkForm } from '../editor/EditorToolbar';
+import FindBar from '../editor/FindBar';
+import Outline from '../editor/Outline';
 import SlashMenu from '../editor/SlashMenu';
 import { HeaderFooter, pageVars } from '../editor/PageFrame';
 import PageSetupDialog from '../editor/PageSetupDialog';
@@ -56,6 +59,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // Paper, margins, header and footer (PEER-47); without onPageSetup they can't be changed.
     pageSetup = null,
     onPageSetup = null,
+    coverDefaults = null,
     darkMode = false,
   },
   ref
@@ -76,6 +80,9 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const [notice, setNotice] = useState('');
   const [pages, setPages] = useState({ lines: [], breaks: [], pages: 1 });
   const [setupOpen, setSetupOpen] = useState(false);
+  const [captionOpen, setCaptionOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const pageCount = pages.pages;
   const [currentPage, setCurrentPage] = useState(1);
@@ -148,6 +155,11 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           setLinkOpen(true);
           return true;
         }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && canEdit()) {
+          event.preventDefault();
+          setFindOpen(true);
+          return true;
+        }
         return false;
       },
       // ProseMirror calls this with the view as `this`. Live editing dispatches while the view
@@ -178,8 +190,10 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         const delta = ownLength - lastLenRef.current;
         const pastedText = pendingPasteRef.current;
         pendingPasteRef.current = null;
+        // Replacing and other tools can add text at once without anything being pasted.
+        const tool = tr.getMeta(TOOL);
         if (pastedText && p.onPasteLarge) p.onPasteLarge({ html, text, delta, pastedText });
-        else if (delta >= 25 && p.onPasteLarge) p.onPasteLarge({ html, text, delta });
+        else if (delta >= 25 && !tool && p.onPasteLarge) p.onPasteLarge({ html, text, delta });
         lastLenRef.current = ownLength;
         if (content) p.onChange?.({ html, text });
         p.onTypingStart?.();
@@ -342,7 +356,32 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} />
+        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} />
+      )}
+      {editable && findOpen && (
+        <FindBar
+          view={view}
+          state={editorState}
+          oneSection={Boolean(exportAll)}
+          onClose={() => {
+            setFindOpen(false);
+            view.focus();
+          }}
+        />
+      )}
+      {editable && captionOpen && selectedImage(editorState) && (
+        <CaptionForm
+          initial={selectedImage(editorState).attrs.caption}
+          onApply={(caption) => {
+            setImage({ caption })(view.state, view.dispatch);
+            setCaptionOpen(false);
+            view.focus();
+          }}
+          onClose={() => {
+            setCaptionOpen(false);
+            view.focus();
+          }}
+        />
       )}
       {!readOnly && linkOpen && view && (
         <LinkForm
@@ -375,11 +414,13 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         </div>
       )}
       {belowToolbar}
-      {setupOpen && onPageSetup && <PageSetupDialog setup={setup} darkMode={darkMode} onSave={onPageSetup} onClose={() => setSetupOpen(false)} />}
+      {setupOpen && onPageSetup && <PageSetupDialog setup={setup} coverDefaults={coverDefaults} darkMode={darkMode} onSave={onPageSetup} onClose={() => setSetupOpen(false)} />}
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
+      <div className="pe-work">
+      {outlineOpen && editable && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
       <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll}>
         <div className="workspace-editor-gdoc-column" style={pageVars(setup)}>
-          <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}`} ref={pageRef}>
+          <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}${setup.style === 'apa' ? ' pe-apa' : ''}`} ref={pageRef}>
             <HeaderFooter setup={setup} where="header" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
             <div ref={mountRef} />
             {pages.lines.map((top) => <div key={top} className="pe-pageline" style={{ top }} aria-hidden="true" />)}
@@ -388,6 +429,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
             {!readOnly && <SlashMenu view={view} state={editorState} keys={slashKeys} container={pageRef.current} ctx={{ pickImage }} />}
           </div>
         </div>
+      </div>
       </div>
       {readOnly && feedback && (
         <FeedbackPanel

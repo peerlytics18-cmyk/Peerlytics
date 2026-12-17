@@ -14,6 +14,8 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 | `src/editor/EditorToolbar.jsx`, `icons.jsx` | The toolbar. |
 | `src/editor/blockStyle.js` | The fonts, spacing, indents and page breaks on offer, and the CSS they are saved as. The server uses it too, so both write the same HTML and nothing else gets through. |
 | `src/utils/pageSetup.js`, `src/editor/PageSetupDialog.jsx`, `PageFrame.jsx` | Paper, margins, header, footer and page numbers. |
+| `src/editor/find.js`, `FindBar.jsx`, `Outline.jsx` | Find and replace, and the list of headings beside the text. |
+| `src/editor/finish.js` | What is added to the finished document: cover page, contents, picture numbers. Used by the preview, printing and Word. |
 | `src/editor/images.js` | Picture compression and the size budget. |
 | `src/editor/view.js` | The first editor state and the checklist checkbox. |
 | `src/editor/editor.css` | Toolbar, menu and content styles. The page layout is in `components/workspace-editor.css`. |
@@ -108,10 +110,10 @@ On Render the API serves live editing itself at `/collab` (`backend/src/collab/a
 
 ## What a writer can do
 
-- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font, font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), line spacing and space before and after a paragraph, indent, start on a new page, page setup, bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table.
+- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font, font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), line spacing and space before and after a paragraph, indent, start on a new page, find and replace, outline, page setup, bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table. With a picture selected it sets the width (25, 50, 75 or 100%), the side and a caption.
 - **"/" menu:** type `/` at the start of a line or after a space, then a word ("head", "table", "todo"...). Arrow keys and Enter choose an item; Escape closes the menu.
 - **Typing shortcuts:** `# `, `## `, `### ` for headings, `- ` or `* ` for a bulleted list, `1. ` for a numbered list, `[] ` for a checklist, `> ` for a quote, ```` ``` ```` for code, `---` for a divider.
-- **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+[ and Ctrl+] (indent), Ctrl+Shift+Enter (start on a new page), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
+- **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+F (find and replace), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+[ and Ctrl+] (indent), Ctrl+Shift+Enter (start on a new page), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
 
 Comments by students and file attachments are not in the editor yet. Lecturers' inline feedback on submitted work works as before (`src/feedback/`).
 
@@ -125,6 +127,14 @@ Comments by students and file attachments are not in the editor yet. Lecturers' 
 - The header and footer are not part of the text: they are not counted, checked for AI, or used for a grade.
 
 "Start on a new page" is a setting of the paragraph (`data-page-break`), not a separate block, so older copies of the app keep the text. Enter keeps a paragraph's spacing and indent but not its page break; Backspace at its start takes the break off.
+
+## APA, cover, contents, pictures and find (PEER-48)
+
+- **APA** in the action bar sets APA 7 for a student paper on the whole document, for everyone: Times New Roman 12, double spacing, first-line indents, normal margins, APA headings and the page number top right. Pressing it again goes back. It is `pageSetup.style`.
+- **Cover page** and **table of contents** are in Page setup (`pageSetup.cover`, `pageSetup.toc`). They show in Merge & Preview, Word and the PDF, not while writing. The contents come from headings 1 to 3. Word works out the page numbers and may ask to update the fields when the file opens; the preview and PDF have no page numbers in the contents.
+- **Pictures** have a width, a side and a caption, kept as attributes of the picture (`data-width`, `data-align`, `data-caption`). Captions show as "Figure #" while writing, because a section doesn't know the pictures before it; the preview, Word and the PDF number them through the whole document.
+- **Find and replace** works in the section on screen. A replacement is a tool's change, so it is never recorded as a paste.
+- The cover, contents and captions are not part of the text: they are not counted, checked for AI, or used for a grade.
 
 ## Old documents still open
 

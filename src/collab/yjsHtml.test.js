@@ -53,6 +53,7 @@ const EVERYTHING = {
     { type: 'horizontalRule' },
     { type: 'image', attrs: { src: IMG, alt: 'A "chart"', title: '' } },
     { type: 'image', attrs: { src: IMG, alt: '', title: 'Figure & 1' } },
+    { type: 'image', attrs: { src: IMG, alt: 'x', title: '', width: 50, align: 'right', caption: 'Rainfall "2024" & after' } },
     {
       type: 'bulletList',
       content: [

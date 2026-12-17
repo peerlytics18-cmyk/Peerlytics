@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { listTitles, previewSummary } from './previewSummary.js';
 import { buildPrintHtml } from '../utils/printDocument.js';
+import { JSDOM } from 'jsdom';
 
+const { DOMParser } = new JSDOM('').window;
 const S = (id, title, extra = {}) => ({ id, title, number: id, depth: 0, status: 'done', ownerId: 'a', ownerName: 'Sonam', ...extra });
 
 test('each section is listed with its owner, status and words, and the total', () => {
@@ -50,11 +52,11 @@ test('title lists read naturally', () => {
 });
 
 test('the print page has the title, the document and A4 print rules, and escapes the title', () => {
-  const page = buildPrintHtml({ title: 'Report <draft>', subtitle: 'ADS · Group 1', html: '<h1 data-tab-id="a">Intro</h1><p>Text</p>' });
+  const page = buildPrintHtml({ title: 'Report <draft>', subtitle: 'ADS · Group 1', html: '<h1 data-tab-id="a">Intro</h1><p>Text</p>', dom: DOMParser });
   assert.match(page, /^<!DOCTYPE html>/);
   assert.match(page, /<title>Report &lt;draft&gt;<\/title>/);
   assert.match(page, /<p>ADS · Group 1<\/p>/);
   assert.match(page, /@page \{ size: 21cm 29\.7cm;/);
   assert.ok(page.includes('<main><h1 data-tab-id="a">Intro</h1><p>Text</p></main>'));
-  assert.doesNotMatch(buildPrintHtml({ title: 'T', html: '' }), /<p><\/p>/);
+  assert.doesNotMatch(buildPrintHtml({ title: 'T', html: '', dom: DOMParser }), /<p><\/p>/);
 });

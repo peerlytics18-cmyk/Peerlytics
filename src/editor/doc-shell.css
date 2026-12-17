@@ -219,14 +219,15 @@
   .pe-head-title { font-size: 15px; }
   .pe-pill { max-width: 130px; padding: 5px 9px; }
   .pe-docbar { padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; }
+  .pe-docbar > * { flex: none; white-space: nowrap; }
   .pe-strip { padding: 6px 12px; gap: 4px 14px; }
   .pe-strip-end { margin-left: 0; }
   .pe-tab { min-width: 130px; }
 }
 
 /* Merge & Preview (PEER-33) */
-.pe-viewswitch { display: inline-flex; border: 1px solid #b8dcc8; border-radius: 8px; overflow: hidden; background: #fff; }
-.pe-viewswitch button { border: 0; background: none; padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: var(--pl-text-muted, #5f6f66); cursor: pointer; }
+.pe-viewswitch { display: inline-flex; flex: none; border: 1px solid #b8dcc8; border-radius: 8px; overflow: hidden; background: #fff; }
+.pe-viewswitch button { border: 0; white-space: nowrap; background: none; padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: var(--pl-text-muted, #5f6f66); cursor: pointer; }
 .pe-viewswitch button + button { border-left: 1px solid #b8dcc8; }
 .pe-viewswitch button[aria-pressed="true"] { background: var(--pl-primary, #1d9e75); color: #fff; }
 .pe-viewswitch button:focus-visible { outline: 2px solid var(--pl-primary, #1d9e75); outline-offset: -2px; }
