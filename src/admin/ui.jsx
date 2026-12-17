@@ -236,7 +236,7 @@ export function Modal({ title, onClose, children, footer, wide = false }) {
 export const LeaveGuardContext = createContext({ current: null });
 
 /** While `dirty`, leaving the screen asks first. */
-export function useLeaveGuard(dirty, message = 'You have unsaved changes. Leave without saving?') {
+export function useLeaveGuard(dirty, message = 'You have unsaved changes on this screen. They are lost if you leave now.') {
   const guard = useContext(LeaveGuardContext);
   useEffect(() => {
     if (!dirty) return undefined;
@@ -252,14 +252,6 @@ export function useLeaveGuard(dirty, message = 'You have unsaved changes. Leave 
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [dirty, message, guard]);
-}
-
-/** True when it is fine to leave: nothing unsaved, or the person agreed to lose it. */
-export function confirmLeave(guard, ask = (m) => window.confirm(m)) {
-  if (!guard.current) return true;
-  if (!ask(guard.current)) return false;
-  guard.current = null;
-  return true;
 }
 
 const ToastContext = createContext(() => {});
@@ -285,11 +277,20 @@ export function ToastProvider({ children }) {
 
 export const useToast = () => useContext(ToastContext);
 
+const FIRESTORE_MESSAGES = {
+  'failed-precondition': 'These numbers are not ready yet. Try again in a few minutes.',
+  'permission-denied': 'Your account may not see this. If it should, log out and sign in again.',
+  unavailable: 'The database can’t be reached. Check your connection and try again.',
+  'resource-exhausted': 'The database is busy. Try again later.',
+};
+
 /** A readable message from an ApiError or any error, with the first validation detail. */
 export function errorMessage(err) {
   if (!err) return '';
   const detail = Array.isArray(err.details) && err.details[0]?.message;
   if (err.code === 'INVALID_BODY' && detail) return detail;
+  // Firestore's own messages are for developers (one is a long link to make an index).
+  if (FIRESTORE_MESSAGES[err.code]) return FIRESTORE_MESSAGES[err.code];
   return err.message || 'Something went wrong. Try again.';
 }
 

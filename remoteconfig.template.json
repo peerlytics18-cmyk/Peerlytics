@@ -35,6 +35,11 @@
       "valueType": "BOOLEAN",
       "description": "Browser push notifications (FCM)."
     },
+    "mfa_enabled": {
+      "defaultValue": { "value": "false" },
+      "valueType": "BOOLEAN",
+      "description": "Two-step sign-in with an authenticator app. Needs Identity Platform and two-step.js enable first."
+    },
     "csv_invite_enabled": {
       "defaultValue": { "value": "false" },
       "valueType": "BOOLEAN",

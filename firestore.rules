@@ -188,13 +188,14 @@
         // client can neither create a profile with them nor change or remove them later.
         allow create: if signedIn() && request.auth.uid == userId &&
           !request.resource.data.keys().hasAny(['role', 'collegeId', 'suspended']);
-        // Own updates may change any field except role. Any signed-in user may set only the groupId field,
+        // PEER-45: a name changes through PATCH /api/account/name, at most once in 30 days.
+        // Own updates may change any field except those. Any signed-in user may set only the groupId field,
         // and only to a group they are themselves a member/lecturer of — this is the
         // invite flow (addGroupMember sets the invited user's groupId pointer; the inviter
         // is always an existing member of that group).
         allow update: if signedIn() && (
           (request.auth.uid == userId &&
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'collegeId', 'suspended'])) ||
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'collegeId', 'suspended', 'name', 'nameChangedAt'])) ||
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupId']) &&
             isMemberOfGroup(request.resource.data.groupId)

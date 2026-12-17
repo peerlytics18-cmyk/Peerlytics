@@ -15,6 +15,7 @@ export default function Lecturers({ user }) {
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [removing, setRemoving] = useState(null);
+  const [withdrawing, setWithdrawing] = useState(null); // an invited address
   const [leaving, setLeaving] = useState(null); // { lecturer, successorId, error }: taken off the college
   const [editing, setEditing] = useState(null); // { lecturer, name, error }
   const [deleting, setDeleting] = useState(null); // { lecturer, reason, confirm, errors }
@@ -50,7 +51,9 @@ export default function Lecturers({ user }) {
 
   const withdraw = async (address) => {
     const r = await run(() => collegeApi.withdrawInvite(address), `Invitation to ${address} withdrawn.`);
-    if (r.ok) list.reload();
+    if (!r.ok) return;
+    setWithdrawing(null);
+    list.reload();
   };
 
   const successors = (l) => successorOptions(lecturers, { uid: l.uid });
@@ -177,7 +180,7 @@ export default function Lecturers({ user }) {
                       <td>
                         <div className="acts">
                           <Button size="sm" variant="secondary" onClick={() => resend(i.email)} disabled={busy}>{i.emailed ? 'Send again' : 'Send email'}</Button>
-                          <Button size="sm" variant="ghostDanger" onClick={() => withdraw(i.email)} disabled={busy}>Withdraw</Button>
+                          <Button size="sm" variant="ghostDanger" onClick={() => setWithdrawing(i.email)} disabled={busy}>Withdraw</Button>
                         </div>
                       </td>
                     </tr>
@@ -263,6 +266,16 @@ export default function Lecturers({ user }) {
           <Field label={`Type ${deleting.lecturer.email} to confirm`} error={deleting.errors.confirm}>
             <input autoComplete="off" value={deleting.confirm} onChange={(e) => setDeleting((d) => ({ ...d, confirm: e.target.value }))} />
           </Field>
+        </Modal>
+      )}
+
+      {withdrawing && (
+        <Modal
+          title="Withdraw this invitation?"
+          onClose={() => setWithdrawing(null)}
+          footer={<><Button variant="secondary" onClick={() => setWithdrawing(null)}>Cancel</Button><Button variant="danger" onClick={() => withdraw(withdrawing)} disabled={busy}>Withdraw</Button></>}
+        >
+          <p style={{ margin: 0 }}>{withdrawing} can no longer join as a lecturer. You can invite them again later.</p>
         </Modal>
       )}
 

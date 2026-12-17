@@ -6,13 +6,16 @@ import NotificationBell from '../notifications/NotificationBell';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import UserAvatar from '../components/UserAvatar';
+import { ConfirmDialog } from '../components/Dialog';
 import { SignOutButton } from '../components/HeaderButtons';
+import LogoutConfirm from '../components/LogoutConfirm';
 import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
-import { LeaveGuardContext, Loading, ToastProvider, confirmLeave } from './ui';
-import AdminProfile from './AdminProfile';
+import { LeaveGuardContext, Loading, ToastProvider } from './ui';
 import './admin.css';
+
+const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 
 const SCREENS = {
   'ca-overview': lazy(() => import('./college/Overview')),
@@ -48,7 +51,7 @@ function useCount(subscribe, enabled) {
   return count;
 }
 
-export default function AdminShell({ role, user, darkMode, theme, setTheme, onLogout }) {
+export default function AdminShell({ role, user, darkMode, theme, onPreferences, onLogout }) {
   const [view, setView] = useState(() => {
     try {
       return resolveAdminView(role, sessionStorage.getItem(VIEW_KEY)) || ADMIN_HOME[role];
@@ -58,11 +61,12 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onLo
   });
   const isSuper = role === 'superAdmin';
   const badges = { pending: useCount(subscribePendingPayments, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState(null); // the open Settings section, or null
+  const [leaving, setLeaving] = useState(null); // { message, next }: unsaved changes on this screen
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const leaveGuard = useRef(null);
-  const go = (next) => {
-    if (!confirmLeave(leaveGuard)) return;
+  const show = (next) => {
     const resolved = resolveAdminView(role, next);
     setView(resolved);
     try {
@@ -72,6 +76,7 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onLo
     }
     window.scrollTo?.(0, 0);
   };
+  const go = (next) => (leaveGuard.current ? setLeaving({ message: leaveGuard.current, next }) : show(next));
 
   const Screen = SCREENS[view];
   const active = activeNavId(view);
@@ -87,13 +92,32 @@ export default function AdminShell({ role, user, darkMode, theme, setTheme, onLo
               Log out. Theme and language are in Profile settings only, not repeated here. */}
           {/* PEER-38: payments and registrations to check, answers to theirs. */}
           {user?.uid && (
-            <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} />
+            <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} onSettings={() => setSettingsTab('notifications')} />
           )}
-          <UserAvatar user={{ ...user, role: ROLE_LABEL[role] }} darkMode={darkMode} onProfileClick={() => setProfileOpen(true)} />
-          <SignOutButton label="Log out" darkMode={darkMode} onClick={() => confirmLeave(leaveGuard) && onLogout()} />
+          <UserAvatar user={{ ...user, role: ROLE_LABEL[role] }} darkMode={darkMode} onProfileClick={() => setSettingsTab('profile')} />
+          <SignOutButton label="Log out" darkMode={darkMode} onClick={() => setLoggingOut(true)} />
         </header>
-        {profileOpen && (
-          <AdminProfile user={user} roleLabel={ROLE_LABEL[role]} theme={theme} setTheme={setTheme} darkMode={darkMode} onClose={() => setProfileOpen(false)} />
+        {settingsTab && (
+          <Suspense fallback={null}>
+            <SettingsPanel user={user} initialTab={settingsTab} theme={theme} onPreferences={onPreferences} darkMode={darkMode} onClose={() => setSettingsTab(null)} />
+          </Suspense>
+        )}
+        {loggingOut && (
+          <LogoutConfirm darkMode={darkMode} onClose={() => setLoggingOut(false)} onConfirm={() => { leaveGuard.current = null; onLogout(); }}>
+            {leaveGuard.current ? 'You have unsaved changes on this screen. They are lost if you log out now.' : 'You go back to the sign-in page.'}
+          </LogoutConfirm>
+        )}
+        {leaving && (
+          <ConfirmDialog
+            title="Leave without saving?"
+            confirmLabel="Leave"
+            danger
+            darkMode={darkMode}
+            onClose={() => setLeaving(null)}
+            onConfirm={() => { leaveGuard.current = null; setLeaving(null); show(leaving.next); }}
+          >
+            <p>{leaving.message}</p>
+          </ConfirmDialog>
         )}
 
         <div className="shell">

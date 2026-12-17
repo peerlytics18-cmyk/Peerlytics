@@ -1,3 +1,5 @@
+import { triesLeftText } from './tryLimit.js';
+
 export function mapAuthError(error) {
   const code = error?.code || '';
   const messages = {
@@ -18,7 +20,8 @@ export function mapAuthError(error) {
       'An account with this email already exists. Sign in with your password first.',
     'auth/unauthorized-domain': 'Google sign-in is not allowed on this website address yet.',
   };
-  if (messages[code]) return messages[code];
+  if (code === 'two-step/cancelled') return ''; // they closed the code box
+  if (messages[code]) return messages[code] + triesLeftText(error);
   if (error?.message?.includes('permission') || code === 'permission-denied') {
     return 'Database permission denied. Check Firestore rules or try signing up again.';
   }

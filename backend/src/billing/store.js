@@ -26,6 +26,7 @@ import {
   toMillis,
 } from '../../../src/utils/billing.js';
 import { applyRole, claimsToRole } from '../auth/roles.js';
+import { resetTwoStep } from '../auth/two-step.js';
 import { graceDays as readGraceDays } from './coverage.js';
 import { singleCheckMethods } from './singleChecks.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
@@ -626,6 +627,14 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       batch.set(auditRef(), auditEntry(actor, suspended ? 'Account suspended' : 'Account reactivated', { target: record.email || uid, reason, details: { uid }, collegeId: record.customClaims?.collegeId }));
       await batch.commit();
       return { uid, suspended };
+    },
+
+    /** PEER-45: someone lost their phone: turn their two-step sign-in off, after checking who they are. */
+    async resetTwoStep(uid, { reason }, actor) {
+      const who = await manageable(uid, actor);
+      if (!(await resetTwoStep(auth, uid))) fail(409, 'NO_TWO_STEP');
+      await auditRef().set(auditEntry(actor, 'Two-step sign-in reset', { target: who.email || uid, reason, details: { uid }, collegeId: who.collegeId }));
+      return { uid, reset: true };
     },
 
     // ── accounts (PEER-35) ─────────────────────────────────────────────────────────────────

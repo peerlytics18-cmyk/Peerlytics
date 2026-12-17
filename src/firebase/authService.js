@@ -19,6 +19,8 @@ import { getFirebaseAuth } from './config';
 import { createUserProfile, getUserProfile } from './firestoreService';
 import { acceptInvite, setupAccount } from '../services/api';
 import { buildSessionUser } from '../utils/authRole';
+import { withTryLimit } from '../utils/tryLimit';
+import { signInWithSecondStep } from './twoStep';
 
 function auth() {
   const a = getFirebaseAuth();
@@ -107,12 +109,27 @@ export async function applyVerificationCode(oobCode) {
   return auth().currentUser ? confirmEmailVerified() : null;
 }
 
-/** Change the password of a signed-in email/password account. */
-export async function changePassword(currentPassword, newPassword) {
+/**
+ * Check that the person at the keyboard is the account's owner: their password, or Google for an
+ * account without one, and then the code when two-step sign-in is on (askCode, utils/secondStep.js).
+ */
+export async function reauthenticate(password, askCode) {
   const fbUser = auth().currentUser;
   if (!fbUser?.email) throw new Error('Please sign in first.');
-  const credential = EmailAuthProvider.credential(fbUser.email, currentPassword);
-  await reauthenticateWithCredential(fbUser, credential);
+  await withTryLimit(fbUser.email, () =>
+    signInWithSecondStep(
+      () => (password
+        ? reauthenticateWithCredential(fbUser, EmailAuthProvider.credential(fbUser.email, password))
+        : reauthenticateWithPopup(fbUser, new GoogleAuthProvider())),
+      askCode
+    )
+  );
+  return auth().currentUser || fbUser;
+}
+
+/** Change the password of a signed-in email/password account. Other devices must sign in again. */
+export async function changePassword(currentPassword, newPassword, askCode) {
+  const fbUser = await reauthenticate(currentPassword, askCode);
   await updatePassword(fbUser, newPassword);
 }
 
@@ -121,11 +138,8 @@ export async function changePassword(currentPassword, newPassword) {
  * again first, since the server asks for a sign-in from the last few minutes; then the backend
  * deletes the account and this browser signs out.
  */
-export async function deleteMyAccount(password, remove) {
-  const fbUser = auth().currentUser;
-  if (!fbUser?.email) throw new Error('Please sign in first.');
-  if (password) await reauthenticateWithCredential(fbUser, EmailAuthProvider.credential(fbUser.email, password));
-  else await reauthenticateWithPopup(fbUser, new GoogleAuthProvider());
+export async function deleteMyAccount(password, remove, askCode) {
+  const fbUser = await reauthenticate(password, askCode);
   await fbUser.getIdToken(true);
   await remove();
   await signOut(auth()).catch(() => {});
@@ -157,8 +171,11 @@ export async function signUp({ email, password, name }) {
   return loadSessionUser(credential.user);
 }
 
-export async function signIn(email, password) {
-  const credential = await signInWithEmailAndPassword(auth(), email.trim(), password);
+/** askCode(message) is called when the account has two-step sign-in on (PEER-45). */
+export async function signIn(email, password, askCode) {
+  const credential = await withTryLimit(email, () =>
+    signInWithSecondStep(() => signInWithEmailAndPassword(auth(), email.trim(), password), askCode)
+  );
   const profile = await getUserProfile(credential.user.uid);
   if (!profile) {
     throw new Error(
@@ -172,10 +189,10 @@ export async function signIn(email, password) {
  * Google sign-in (Firebase Auth's OpenID Connect provider). A first-time Google user gets a
  * profile without a role, and AccountSetup.jsx gets them one.
  */
-export async function signInWithGoogle() {
+export async function signInWithGoogle(askCode) {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const { user } = await signInWithPopup(auth(), provider);
+  const { user } = await signInWithSecondStep(() => signInWithPopup(auth(), provider), askCode);
   if (!(await getUserProfile(user.uid))) {
     await createUserProfile({
       uid: user.uid,

@@ -56,7 +56,7 @@ export function fakeDb(initial = {}) {
     return {
       key: `${col}/${id}`,
       id,
-      collection: (sub) => ({ doc: (subId) => docRef(`${col}/${id}/${sub}`, subId) }),
+      collection: (sub) => ({ doc: (subId) => docRef(`${col}/${id}/${sub}`, subId ?? `auto-${(autoId += 1)}`) }),
       async delete() {
         store.delete(this.key);
       },
