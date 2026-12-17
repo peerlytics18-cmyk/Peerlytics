@@ -419,3 +419,35 @@ export const auditCsvRows = (entries = []) =>
       reason: e.reason || '',
     };
   });
+
+// ── pilot testing (PEER-52) ──────────────────────────────────────────────────────────────
+
+export const NEW_PILOT = { name: '', type: 'college', email: '', days: '30', seats: '10', students: '100', aiPerMonth: '100' };
+const PILOT_LIMITS = { days: [1, 365], seats: [1, 500], students: [1, 10_000], aiPerMonth: [0, 10_000] };
+
+export function pilotFormErrors(f) {
+  const errors = {};
+  if (f.name.trim().length < 2) errors.name = 'Enter the institution’s name.';
+  if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(f.email.trim())) errors.email = 'Enter their email address.';
+  for (const [key, [min, max]] of Object.entries(PILOT_LIMITS)) {
+    if (!wholeNumber(f[key], min, max)) errors[key] = `Use a whole number from ${min} to ${max}.`;
+  }
+  return errors;
+}
+
+export const pilotPayload = (f) => ({
+  name: f.name.trim(),
+  type: f.type,
+  email: f.email.trim().toLowerCase(),
+  ...Object.fromEntries(Object.keys(PILOT_LIMITS).map((key) => [key, Number(f[key])])),
+});
+
+/** The payments "Delete test payments" would take: every approved or rejected one. */
+export function answeredPayments(payments = []) {
+  const approved = payments.filter((p) => p.status === 'approved');
+  return {
+    count: approved.length + payments.filter((p) => p.status === 'rejected').length,
+    approved: approved.length,
+    total: approved.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+  };
+}

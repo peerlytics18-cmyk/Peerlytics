@@ -101,9 +101,31 @@ test('a Google account at an invited address becomes a lecturer and uses up the 
   await invite.set({ email: 'lect@example.com', collegeId: 'cst', collegeName: 'CST' });
   const user = await googleUser('lect@example.com');
   const token = await user.getIdToken();
-  assert.deepEqual((await call('GET', '/api/auth/me', token)).body.invite, { collegeName: 'CST' });
+  assert.deepEqual((await call('GET', '/api/auth/me', token)).body.invite, { collegeName: 'CST', role: 'lecturer' });
   assert.deepEqual((await call('POST', '/api/auth/setup', token, {})).body, { role: 'lecturer', collegeId: 'cst', collegeName: 'CST' });
   assert.equal((await invite.get()).exists, false);
+});
+
+test('a pilot invitation makes its admin, or a student in the chosen class (PEER-52)', async () => {
+  const { db } = admin;
+  await db.doc('colleges/pilot1').set({ name: 'Pilot College', pilot: true, adminUids: [] });
+  await db.doc('classes/pc').set({ name: '1IT', collegeId: 'pilot1', studentCount: 4, lecturerIds: [] });
+  const invite = (email, extra) => db.doc(`lecturerInvites/${email}`).set({ email, collegeId: 'pilot1', collegeName: 'Pilot College', ...extra });
+  await invite('head@example.com', { role: 'collegeAdmin' });
+  await invite('stud@example.com', { role: 'student', classId: 'pc' });
+
+  const head = await googleUser('head@example.com');
+  assert.deepEqual((await call('POST', '/api/auth/setup', await head.getIdToken(), {})).body, { role: 'collegeAdmin', collegeId: 'pilot1', collegeName: 'Pilot College' });
+  assert.deepEqual((await db.doc('colleges/pilot1').get()).get('adminUids'), [head.uid]);
+
+  const stud = await googleUser('stud@example.com');
+  assert.deepEqual((await call('GET', '/api/auth/me', await stud.getIdToken())).body.invite, { collegeName: 'Pilot College', role: 'student' });
+  assert.deepEqual((await call('POST', '/api/auth/setup', await stud.getIdToken(), {})).body, { role: 'student', collegeId: null, collegeName: 'Pilot College' });
+  assert.equal((await db.doc(`studentClasses/${stud.uid}`).get()).get('classId'), 'pc');
+  assert.equal((await db.doc('classes/pc').get()).get('studentCount'), 5);
+  assert.ok((await db.doc(`colleges/pilot1/students/${stud.uid}`).get()).exists);
+  assert.ok((await db.doc(`classes/pc/members/${stud.uid}`).get()).exists);
+  assert.equal((await db.doc('lecturerInvites/stud@example.com').get()).exists, false);
 });
 
 test('nobody can choose a role for themselves', async () => {

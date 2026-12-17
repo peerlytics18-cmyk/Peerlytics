@@ -10,6 +10,9 @@ records, what it never records, and who can see it. The same text is shown in th
 - **Your account:** name, email address, role (student or lecturer), the class or classes you
   joined and, for lecturers, the college that invited you. If you register an institution: its name,
   size and your position there.
+- **Pilot tests:** if your institution is trying Peerlytics in a free pilot test, its admin can add
+  you by email address. When the pilot is removed, the work in it is deleted, and so are accounts
+  made for it. Keep your own copy of anything you need.
 - **Time:** how long you spend working in a workspace document.
 - **Edits:** how many edits you make, and the saved versions of the document (version history).
 - **Saved versions of a section:** copies of the text with who saved it and when, made while you

@@ -11,6 +11,7 @@ import { createMailer } from './mailer.js';
 import {
   accountEditBody,
   activityQuery,
+  clearPaymentsBody,
   collegeEditBody,
   deleteAccountBody,
   deleteOwnAccountBody,
@@ -25,10 +26,13 @@ import {
   grantBody,
   idParam,
   paymentBody,
+  pilotBody,
   planBody,
   reasonBody,
   registrationBody,
+  removePilotBody,
   settingsBody,
+  studentInviteBody,
   suspendBody,
   usageQuery,
 } from './schemas.js';
@@ -195,6 +199,30 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.appointCollegeAdmin(collegeId, body, req.actor));
   }));
 
+  // Pilot testing (PEER-52): a free institution for testers, and everything under it gone at the end.
+  router.get('/billing/pilots', superAdmin, wrap(async (req, res) => {
+    res.json(await req.store.pilots());
+  }));
+
+  router.post('/billing/pilots', superAdmin, wrap(async (req, res) => {
+    const body = parse(pilotBody, req.body, res);
+    if (!body) return undefined;
+    return res.status(201).json(await req.store.createPilot(body, req.actor));
+  }));
+
+  router.post('/billing/pilots/:id/remove', superAdmin, wrap(async (req, res) => {
+    const collegeId = id(req, res);
+    const body = collegeId && parse(removePilotBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.removePilot(collegeId, body, req.actor));
+  }));
+
+  router.post('/billing/payments/clear', superAdmin, wrap(async (req, res) => {
+    const body = parse(clearPaymentsBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.clearPayments(body, req.actor));
+  }));
+
   router.post('/billing/users/:id/suspension', superAdmin, wrap(async (req, res) => {
     const uid = id(req, res);
     const body = uid && parse(suspendBody, req.body, res);
@@ -272,6 +300,23 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     const body = parse(emailBody, req.body, res);
     if (!body) return undefined;
     return res.status(201).json(await req.store.invite(req.user.collegeId, body.email, req.actor));
+  }));
+
+  // PEER-52: a pilot's admin adds students too. The store refuses for any other institution.
+  router.get('/college/students', collegeAdmin, wrap(async (req, res) => {
+    res.json(await req.store.students(req.user.collegeId));
+  }));
+
+  router.post('/college/student-invites', collegeAdmin, wrap(async (req, res) => {
+    const body = parse(studentInviteBody, req.body, res);
+    if (!body) return undefined;
+    return res.status(201).json(await req.store.inviteStudent(req.user.collegeId, body, req.actor));
+  }));
+
+  router.delete('/college/students/:id', collegeAdmin, wrap(async (req, res) => {
+    const uid = id(req, res);
+    if (!uid) return undefined;
+    return res.json(await req.store.removeStudent(req.user.collegeId, uid, req.actor));
   }));
 
   router.post('/college/invites/:email/resend', collegeAdmin, wrap(async (req, res) => {

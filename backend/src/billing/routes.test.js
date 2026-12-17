@@ -77,6 +77,10 @@ const SUPER_ROUTES = [
   ['POST', '/api/billing/users/u1/suspension', { suspended: true, reason: 'Left the college' }],
   ['PATCH', '/api/billing/users/u1', { name: 'Pema Choden' }],
   ['POST', '/api/billing/users/u1/delete', { reason: 'Duplicate account' }],
+  ['GET', '/api/billing/pilots'],
+  ['POST', '/api/billing/pilots', { name: 'Pilot College', email: 'head@x.bt', seats: 5, students: 50, aiPerMonth: 10, days: 30 }],
+  ['POST', '/api/billing/pilots/p1/remove', { reason: 'Finished' }],
+  ['POST', '/api/billing/payments/clear', { confirm: 'DELETE', count: 2, reason: 'All tests' }],
 ];
 
 const COLLEGE_ROUTES = [
@@ -86,6 +90,9 @@ const COLLEGE_ROUTES = [
   ['DELETE', '/api/college/invites/new@cst.edu.bt'],
   ['POST', '/api/college/invites/new@cst.edu.bt/resend'],
   ['GET', '/api/college/classes'],
+  ['GET', '/api/college/students'],
+  ['POST', '/api/college/student-invites', { email: 'stud@cst.edu.bt', classId: null }],
+  ['DELETE', '/api/college/students/st-1'],
   ['GET', '/api/college/activity'],
   ['DELETE', '/api/college/lecturers/le-1'],
   ['PATCH', '/api/college/lecturers/le-1', { name: 'Karma Wangdi' }],
@@ -164,7 +171,7 @@ describe('access', () => {
       assert.ok([200, 201].includes(r.status), `${path}: ${JSON.stringify(r.body)}`);
     }
     assert.equal(calls.length, SUPER_ROUTES.length);
-    for (const c of calls) assert.deepEqual(c.args.at(-1).uid, 'sa');
+    for (const c of calls.filter((x) => x.method !== 'pilots')) assert.deepEqual(c.args.at(-1).uid, 'sa');
     assert.equal(calls[0].args.at(-1).name, 'Super');
   });
 
@@ -342,4 +349,19 @@ describe('the college admin filters usage and activity (PEER-51)', () => {
     }
     assert.equal(calls.length, 0);
   });
+});
+
+test('pilots: deleting payments needs the word and the number; a pilot has limits (PEER-52)', async () => {
+  const bad = [
+    ['/api/billing/payments/clear', { count: 2, reason: 'All tests' }],
+    ['/api/billing/payments/clear', { confirm: 'delete', count: 2, reason: 'All tests' }],
+    ['/api/billing/payments/clear', { confirm: 'DELETE', reason: 'All tests' }],
+    ['/api/billing/pilots/p1/remove', {}],
+    ['/api/billing/pilots', { name: 'Pilot', email: 'head@x.bt', seats: 5, students: 50, aiPerMonth: 10, days: 400 }],
+  ];
+  for (const [path, body] of bad) {
+    const r = await call('POST', path, { token: 'super', body });
+    assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(body));
+  }
+  assert.equal(calls.length, 0);
 });

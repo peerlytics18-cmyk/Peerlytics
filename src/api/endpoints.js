@@ -26,11 +26,18 @@ export const BILLING_API_METHODS = [
   'editUser',
   'deleteUser',
   'resetTwoStep',
+  'getPilots',
+  'startPilot',
+  'removePilot',
+  'clearPayments',
 ];
 export const COLLEGE_API_METHODS = [
   'getCollegeOverview',
   'getCollegeLecturers',
   'inviteLecturer',
+  'getCollegeStudents',
+  'inviteStudent',
+  'removeStudent',
   'resendInvite',
   'withdrawInvite',
   'removeLecturer',
@@ -197,9 +204,20 @@ export function createApi(client) {
     deleteUser: (uid, { reason, successorId }) =>
       client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason, ...(successorId ? { successorId } : {}) } }),
 
+    /** PEER-52: pilot testing, and deleting payments that were all tests. */
+    getPilots: () => client.request('/api/billing/pilots'),
+    startPilot: (pilot) => client.request('/api/billing/pilots', { method: 'POST', body: pilot }),
+    removePilot: (collegeId, { reason, everyone = false }) =>
+      client.request(`/api/billing/pilots/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason, everyone } }),
+    clearPayments: ({ count, confirm, reason }) => client.request('/api/billing/payments/clear', { method: 'POST', body: { count, confirm, reason } }),
+
     // ── collegeAdmin: their own college (the server takes the college from the token) ──
     getCollegeOverview: () => client.request('/api/college/overview'),
     getCollegeLecturers: () => client.request('/api/college/lecturers'),
+    /** PEER-52: a pilot's students. Invitations are sent again and withdrawn like a lecturer's. */
+    getCollegeStudents: () => client.request('/api/college/students'),
+    inviteStudent: ({ email, classId }) => client.request('/api/college/student-invites', { method: 'POST', body: { email, classId } }),
+    removeStudent: (uid) => client.request(`/api/college/students/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     inviteLecturer: (email) => client.request('/api/college/invites', { method: 'POST', body: { email } }),
     /** PEER-36: email an open invitation again; the classes and modules; this college's activity. */
     resendInvite: (email) => client.request(`/api/college/invites/${encodeURIComponent(email)}/resend`, { method: 'POST' }),

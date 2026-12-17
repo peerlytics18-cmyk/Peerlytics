@@ -22,7 +22,7 @@ export function createAuthRouter({ getClients = getAdmin } = {}) {
     // Admins can't be invited as lecturers, so don't look.
     const invitable = role === null || role === 'student' || role === 'lecturer';
     const invite = invitable ? await findInvite(getClients().db, req.user) : null;
-    res.json({ uid, email, role, collegeId, invite: invite && { collegeName: invite.collegeName } });
+    res.json({ uid, email, role, collegeId, invite: invite && { collegeName: invite.collegeName, role: invite.role } });
   }));
 
   // Both take an empty body: what an account becomes is decided here, never by the caller.

@@ -19,6 +19,10 @@ import {
   paymentCheck,
   planHeadline,
   superHome,
+  answeredPayments,
+  NEW_PILOT,
+  pilotFormErrors,
+  pilotPayload,
   auditChoices,
   auditCsvRows,
   auditRows,
@@ -291,4 +295,14 @@ test('PEER-41: who can take over a leaving lecturer: active lecturers of the sam
   assert.equal(successorError(true, ''), 'Choose who takes over their classes and modules.');
   assert.equal(successorError(true, 'b'), '');
   assert.equal(successorError(false, ''), '');
+});
+
+test('pilots: the form, what is sent, and which payments count as tests (PEER-52)', () => {
+  assert.deepEqual(Object.keys(pilotFormErrors(NEW_PILOT)).sort(), ['email', 'name']);
+  const form = { ...NEW_PILOT, name: ' CST ', email: ' Head@CST.edu.bt ' };
+  assert.deepEqual(pilotFormErrors(form), {});
+  assert.ok(pilotFormErrors({ ...form, days: '366' }).days);
+  assert.ok(pilotFormErrors({ ...form, seats: '0' }).seats);
+  assert.deepEqual(pilotPayload(form), { name: 'CST', type: 'college', email: 'head@cst.edu.bt', days: 30, seats: 10, students: 100, aiPerMonth: 100 });
+  assert.deepEqual(answeredPayments([pay('1', 'approved', 1), pay('2', 'rejected', 1), pay('3', 'pending', 1)]), { count: 2, approved: 1, total: 100 });
 });

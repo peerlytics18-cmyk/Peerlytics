@@ -91,6 +91,22 @@ export const registrationBody = collegeBody.extend({
   note: z.string().trim().max(500).default(''),
 });
 
+// Pilot testing (PEER-52, pilots.js).
+export const pilotBody = z
+  .object({
+    name: z.string().trim().min(2).max(200),
+    type: z.enum(INSTITUTION_TYPES).default('college'),
+    email, // its admin
+    seats: z.number().int().min(1).max(500),
+    students: z.number().int().min(1).max(10_000),
+    aiPerMonth: z.number().int().min(0).max(10_000),
+    days: z.number().int().min(1).max(365),
+  })
+  .strict();
+export const removePilotBody = z.object({ reason, everyone: z.boolean().default(false) }).strict();
+export const clearPaymentsBody = z.object({ confirm: z.literal('DELETE'), count: z.number().int().min(1), reason }).strict();
+export const studentInviteBody = z.object({ email, classId: idParam.nullable().optional() }).strict();
+
 export const appointBody = z
   .object({ email, reason })
   .strict();
