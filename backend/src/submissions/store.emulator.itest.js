@@ -267,6 +267,16 @@ function watchedSource() {
   };
 }
 
+test('PEER-49: the sources and footnotes the text uses are frozen with it', async () => {
+  const cited = { type: 'book', title: 'Rain', year: '2023' };
+  await db.doc('groups/g1/files/f1').update({ 'sources.aaaaaa': { ...cited, evil: 'x' }, 'sources.bbbbbb': { type: 'book', title: 'Not cited' }, 'notes.cccccc': 'See page 4' });
+  await db.doc('documents/f1').set({ html: '<p>Rain falls on the hills <a href="#cite-aaaaaa">(Rain, 2023)</a><a href="#fn-cccccc">*</a></p>', text: 'Rain falls on the hills (Rain, 2023)*' });
+  const { report } = await store().submit(pema, 'g1', { type: 'file', id: 'f1' });
+  const expected = { sources: { aaaaaa: cited }, notes: { cccccc: 'See page 4' } };
+  assert.deepEqual(report.references, expected);
+  assert.deepEqual((await read('submissions/sub_g1_f1')).references, expected);
+});
+
 test('the live text is handed in, not the copy a browser saved', async () => {
   await storeLive('group:g1:file:f1', [LIVE]);
   await db.doc('documents/f1').set({ html: '<p>A different text a browser saved.</p>', text: 'A different text a browser saved, long enough.' });

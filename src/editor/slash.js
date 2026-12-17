@@ -30,11 +30,14 @@ export const SLASH_ITEMS = [
   { id: 'bullets', label: 'Bulleted list', hint: 'Simple list', keywords: 'unordered ul points', run: (s, d) => toggleList('bulletList')(s, d) },
   { id: 'numbers', label: 'Numbered list', hint: '1, 2, 3', keywords: 'ordered ol', run: (s, d) => toggleList('orderedList')(s, d) },
   { id: 'checklist', label: 'Checklist', hint: 'Tick boxes', keywords: 'todo task check', run: (s, d) => toggleList('taskList')(s, d) },
-  { id: 'quote', label: 'Quote', hint: 'Quoted text', keywords: 'blockquote citation', run: toggleBlockquote },
+  { id: 'quote', label: 'Quote', hint: 'Quoted text', keywords: 'blockquote', run: toggleBlockquote },
   { id: 'code', label: 'Code block', hint: 'Fixed-width text', keywords: 'pre monospace', run: setCodeBlock },
   { id: 'table', label: 'Table', hint: '3 × 3 with a header row', keywords: 'grid rows columns', run: (s, d) => insertTable(3, 3)(s, d) },
   { id: 'divider', label: 'Divider', hint: 'Horizontal line', keywords: 'hr rule line separator', run: insertHorizontalRule },
   { id: 'image', label: 'Picture', hint: 'From your device', keywords: 'image photo figure', needsPage: true, run: (_s, _d, ctx) => ctx?.pickImage?.() ?? false },
+  { id: 'cite', label: 'Citation', hint: 'From the group’s sources', keywords: 'source reference apa', needsPage: true, run: (_s, _d, ctx) => ctx?.openRef?.('cite') ?? false },
+  { id: 'footnote', label: 'Footnote', hint: 'Numbered at the end', keywords: 'note', needsPage: true, run: (_s, _d, ctx) => ctx?.openRef?.('fn') ?? false },
+  { id: 'equation', label: 'Equation', hint: 'Written in LaTeX', keywords: 'math formula latex', needsPage: true, run: (_s, _d, ctx) => ctx?.openRef?.('eq') ?? false },
 ];
 
 /** Items matching what was typed after "/", best matches first. */

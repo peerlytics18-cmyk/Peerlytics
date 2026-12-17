@@ -20,6 +20,7 @@ import {
   saveWorkspaceFile,
   persistOpenFile,
   savePageSetup,
+  saveRef,
   ensureWorkspaceFolders,
   deleteWorkspaceFile,
   renameWorkspaceFile,
@@ -60,6 +61,7 @@ import { taskCounts } from '../utils/tasks';
 import { DEFAULT_RUBRIC } from '../courses/rubric';
 import SectionTabBar from '../editor/SectionTabBar';
 import { toggleApa } from '../utils/pageSetup';
+import { normalizeRefs } from '../utils/citations';
 import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
 import Logo from './Logo';
@@ -1105,7 +1107,7 @@ export default function WorkspacePanel({
     try {
       const html = mergedDocument()?.html ?? editorHtml;
       const { downloadDocx } = await import('../utils/docxExport');
-      await downloadDocx({ html, name: openFile?.name, pageSetup });
+      await downloadDocx({ html, name: openFile?.name, pageSetup, refs });
     } catch (err) {
       logger.error?.('Word download failed', err);
       pushToast?.('Could not make the Word file. Try again.');
@@ -1115,10 +1117,14 @@ export default function WorkspacePanel({
   };
 
   // Page setup (PEER-47) follows the saved file, so a change by anyone in the group shows here.
-  const pageSetup = useMemo(() => {
-    const stored = [...folders.flatMap((f) => f.files || []), ...(folders.rootFiles || [])].find((f) => f.id === openFile?.id);
-    return (stored || openFile)?.pageSetup || null;
-  }, [folders, openFile]);
+  const storedFile = useMemo(() => [...folders.flatMap((f) => f.files || []), ...(folders.rootFiles || [])].find((f) => f.id === openFile?.id) || openFile, [folders, openFile]);
+  const pageSetup = storedFile?.pageSetup || null;
+  // Sources and footnotes (PEER-49), the same object while nothing in them changed.
+  const refsJson = JSON.stringify([storedFile?.sources || null, storedFile?.notes || null]);
+  const refs = useMemo(() => {
+    const [sources, notes] = JSON.parse(refsJson);
+    return normalizeRefs({ sources, notes });
+  }, [refsJson]);
   const changePageSetup = async (setup) => {
     await savePageSetup(groupId, openFile.id, setup);
     setOpenFile((f) => (f ? { ...f, pageSetup: setup } : f));
@@ -1828,6 +1834,7 @@ export default function WorkspacePanel({
                   uid={currentUser?.uid}
                   canExport={docxExportEnabled}
                   pageSetup={pageSetup}
+                  refs={refs}
                   onWord={downloadWord}
                   wordBusy={downloadingDocx}
                   onBack={() => setDocView('write')}
@@ -1847,6 +1854,8 @@ export default function WorkspacePanel({
                   pageSetup={pageSetup}
                   onPageSetup={canSetPage ? changePageSetup : null}
                   coverDefaults={coverDefaults}
+                  refs={refs}
+                  onSaveRef={canSetPage ? (kind, id, value) => saveRef(groupId, openFile.id, kind, id, value) : null}
                   collab={collab}
                   exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
                   hideFooter

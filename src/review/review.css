@@ -70,3 +70,11 @@
   .pl-review-top { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
   .pl-review-title { flex-basis: 100%; }
 }
+
+/* The handed-in document with notes, equations and references (PEER-49) */
+.pl-submitted math { font-family: 'Cambria Math', 'STIX Two Math', math; }
+.pl-submitted .doc-cite, .pl-submitted .doc-note a { color: inherit; text-decoration: none; }
+.pl-submitted .doc-cite:hover { text-decoration: underline; }
+.pl-submitted .doc-ref { padding-left: 1.27cm; text-indent: -1.27cm; overflow-wrap: anywhere; }
+.pl-submitted .doc-eq-block { text-align: center; }
+.pl-submitted .doc-note-text, .pl-submitted .doc-caption { font-size: 0.9em; }

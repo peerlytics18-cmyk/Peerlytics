@@ -12,6 +12,7 @@ const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
+const SubmittedText = lazy(() => import('../review/SubmittedText'));
 const StoragePanel = lazy(() => import('./StoragePanel'));
 const CalendarPanel = lazy(() => import('./CalendarPanel'));
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
@@ -584,6 +585,7 @@ const PeerlyticsDashboard = () => {
       text: stored?.documentContent?.text || sub?.documentContent?.text || r0?.documentContent?.text || fb?.text || '',
       authorship: isAuthorshipUsable(frozen?.authorship) ? frozen.authorship : null,
       authorHtml: frozen?.documentContent?.html || '',
+      references: frozen?.references || null,
       sections: frozen?.sections || [],
       pasteEvents: frozen?.pasteEvents || r0?.pasteEvents || [],
     };
@@ -1053,7 +1055,7 @@ const PeerlyticsDashboard = () => {
                 fontFamily: '"Times New Roman", Times, serif', fontSize: 15, lineHeight: 1.8,
               }}>
                 {fileViewer.html
-                  ? <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(fileViewer.html) }} />
+                  ? <Suspense fallback={null}><SubmittedText html={fileViewer.html} references={fileViewer.references} /></Suspense>
                   : fileViewer.text
                     ? <div style={{ whiteSpace: 'pre-wrap' }}>{fileViewer.text}</div>
                     : <div style={{ color: '#888', textAlign: 'center', padding: 40 }}>No file content was captured with this submission.</div>}
@@ -1529,6 +1531,7 @@ const PeerlyticsDashboard = () => {
                           // to the text or the "no content" message instead of a blank page.
                           html: sanitizeHtml(lecturerDocContent.html),
                           text: lecturerDocContent.text,
+                          references: lecturerDocContent.references,
                         });
                       }}
                       style={{

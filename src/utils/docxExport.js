@@ -6,7 +6,9 @@
 // `docx` is loaded only when someone downloads, so it is not in the main bundle.
 
 import { safeFontFamily } from '../editor/blockStyle.js';
-import { coverLines, listHeadings, numberFigures } from '../editor/finish.js';
+import { coverLines, finishBody, listHeadings } from '../editor/finish.js';
+import { hasMath, loadMath } from '../editor/math.js';
+import { wordMath } from './docxMath.js';
 import { PLACES, hasSlots, headerFooterSlots, normalizePageSetup, pageSize } from './pageSetup.js';
 
 const HEADINGS = { H1: 'HEADING_1', H2: 'HEADING_2', H3: 'HEADING_3', H4: 'HEADING_4', H5: 'HEADING_5', H6: 'HEADING_6' };
@@ -103,6 +105,13 @@ function runsOf(node, docx, style = {}, images = null) {
     if (child.nodeType !== 1) continue;
     const tag = child.tagName;
     if (BLOCK_TAGS.has(tag) || SKIP.has(tag)) continue;
+    const note = Number(child.getAttribute('data-note'));
+    if (note) { out.push(new docx.FootnoteReferenceRun(note)); continue; }
+    if (child.hasAttribute('data-latex')) {
+      const math = wordMath(child.querySelector('math'), docx);
+      out.push(math || new docx.TextRun({ text: child.getAttribute('data-latex'), ...style }));
+      continue;
+    }
     if (tag === 'BR') { out.push(new docx.TextRun({ text: '', break: 1 })); continue; }
     if (tag === 'IMG') {
       const run = imageRun(child, docx, images);
@@ -157,7 +166,9 @@ function blocksOf(root, docx, ctx, list = null) {
     flushLoose();
     const look = paragraphStyle(node, docx);
     // APA: the first line of every paragraph of the text itself is indented.
-    if (ctx.apa && tag === 'P' && root === ctx.root && !node.classList.contains('doc-caption')) look.indent = { ...look.indent, firstLine: 720 };
+    if (ctx.apa && tag === 'P' && root === ctx.root && !/\bdoc-/.test(node.className)) look.indent = { ...look.indent, firstLine: 720 };
+    if (node.classList.contains('doc-ref')) look.indent = { left: 720, hanging: 720 };
+    if (node.classList.contains('doc-eq-block')) look.alignment = docx.AlignmentType.CENTER;
 
     if (HEADINGS[tag]) {
       out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], ...look, children: runsOf(node, docx, {}, ctx.images) }));
@@ -292,12 +303,12 @@ function pageOf(docx, setup) {
  * Build the Word document from an HTML body element.
  * @param {typeof import('docx')} docx  the library (passed in so tests and the lazy load share this code)
  * @param {Element} body  e.g. new DOMParser().parseFromString(html, 'text/html').body
- * @param {{ title?: string, images?: Map<string, { data: Uint8Array, type: 'png'|'jpg', width: number, height: number }>, pageSetup?: object }} [meta]
+ * @param {{ title?: string, images?: Map<string, { data: Uint8Array, type: 'png'|'jpg', width: number, height: number }>, pageSetup?: object, refs?: object }} [meta]
  */
-export function buildDocx(docx, body, { title = '', images = new Map(), pageSetup = null } = {}) {
+export function buildDocx(docx, body, { title = '', images = new Map(), pageSetup = null, refs = null } = {}) {
   const setup = normalizePageSetup(pageSetup);
   const apa = setup.style === 'apa';
-  numberFigures(body);
+  const notes = finishBody(body, { setup, refs, footnotes: 'word' });
   const children = [...frontOf(docx, body, setup, title), ...blocksOf(body, docx, { instance: 0, images, apa, root: body })];
   const decimal = Array.from({ length: 9 }, (_, level) => ({
     level,
@@ -310,6 +321,7 @@ export function buildDocx(docx, body, { title = '', images = new Map(), pageSetu
     title: title || undefined,
     creator: 'Peerlytics',
     ...(setup.toc ? { features: { updateFields: true } } : {}),
+    ...(notes.length ? { footnotes: Object.fromEntries(notes.map((text, i) => [i + 1, { children: [new docx.Paragraph({ children: [new docx.TextRun({ text: ` ${text}`, size: 18 })], spacing: { line: 240, after: 0 } })] }])) } : {}),
     numbering: { config: [{ reference: NUMBERED, levels: decimal }] },
     styles: {
       default: {
@@ -321,11 +333,11 @@ export function buildDocx(docx, body, { title = '', images = new Map(), pageSetu
 }
 
 /** Make the .docx in the browser and start the download. */
-export async function downloadDocx({ html, name, pageSetup }) {
-  const [docx, { convertImages }] = await Promise.all([import('docx'), import('./docxImages')]);
+export async function downloadDocx({ html, name, pageSetup, refs }) {
+  const [docx, { convertImages }] = await Promise.all([import('docx'), import('./docxImages'), hasMath(html) ? loadMath().catch(() => {}) : null]);
   const body = new DOMParser().parseFromString(String(html || ''), 'text/html').body;
   const images = await convertImages(body);
-  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name, images, pageSetup }));
+  const blob = await docx.Packer.toBlob(buildDocx(docx, body, { title: name, images, pageSetup, refs }));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

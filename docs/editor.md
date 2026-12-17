@@ -16,6 +16,8 @@ Since PEER-31, documents are written in our own editor, built directly on [Prose
 | `src/utils/pageSetup.js`, `src/editor/PageSetupDialog.jsx`, `PageFrame.jsx` | Paper, margins, header, footer and page numbers. |
 | `src/editor/find.js`, `FindBar.jsx`, `Outline.jsx` | Find and replace, and the list of headings beside the text. |
 | `src/editor/finish.js` | What is added to the finished document: cover page, contents, picture numbers. Used by the preview, printing and Word. |
+| `src/utils/citations.js` | Sources, footnotes and equations: the links used in the text, cleaning what is stored, and APA 7 entries. The server uses it too. |
+| `src/editor/refs.js`, `RefDialogs.jsx`, `math.js` | Citations, footnotes and equations in the editor, their boxes, and drawing LaTeX with Temml (loaded only when needed). |
 | `src/editor/images.js` | Picture compression and the size budget. |
 | `src/editor/view.js` | The first editor state and the checklist checkbox. |
 | `src/editor/editor.css` | Toolbar, menu and content styles. The page layout is in `components/workspace-editor.css`. |
@@ -110,7 +112,7 @@ On Render the API serves live editing itself at `/collab` (`backend/src/collab/a
 
 ## What a writer can do
 
-- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font, font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), line spacing and space before and after a paragraph, indent, start on a new page, find and replace, outline, page setup, bulleted, numbered and checklists, quote, link, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table. With a picture selected it sets the width (25, 50, 75 or 100%), the side and a caption.
+- **Toolbar:** undo and redo, text style (normal text, headings 1 to 3), font, font size, bold, italic, underline, strikethrough, text colour, highlight colour, alignment (left, centre, right, justified), line spacing and space before and after a paragraph, indent, start on a new page, find and replace, outline, page setup, bulleted, numbered and checklists, quote, link, citation, footnote, equation, table, picture and divider. While the cursor is in a table, the toolbar also adds or deletes rows and columns, turns the header row on or off, and deletes the table. With a picture selected it sets the width (25, 50, 75 or 100%), the side and a caption.
 - **"/" menu:** type `/` at the start of a line or after a space, then a word ("head", "table", "todo"...). Arrow keys and Enter choose an item; Escape closes the menu.
 - **Typing shortcuts:** `# `, `## `, `### ` for headings, `- ` or `* ` for a bulleted list, `1. ` for a numbered list, `[] ` for a checklist, `> ` for a quote, ```` ``` ```` for code, `---` for a divider.
 - **Keys:** Ctrl+B / I / U, Ctrl+Shift+X (strikethrough), Ctrl+K (link), Ctrl+F (find and replace), Ctrl+Alt+0 to 3 (text and headings), Ctrl+Shift+7 / 8 / 9 (numbered, bulleted and checklists), Ctrl+Shift+B (quote), Ctrl+[ and Ctrl+] (indent), Ctrl+Shift+Enter (start on a new page), Ctrl+Z / Ctrl+Y (undo, redo), Tab and Shift+Tab (indent list items, move between table cells), Shift+Enter (line break).
@@ -135,6 +137,15 @@ Comments by students and file attachments are not in the editor yet. Lecturers' 
 - **Pictures** have a width, a side and a caption, kept as attributes of the picture (`data-width`, `data-align`, `data-caption`). Captions show as "Figure #" while writing, because a section doesn't know the pictures before it; the preview, Word and the PDF number them through the whole document.
 - **Find and replace** works in the section on screen. A replacement is a tool's change, so it is never recorded as a paste.
 - The cover, contents and captions are not part of the text: they are not counted, checked for AI, or used for a grade.
+
+## Citations, footnotes and equations (PEER-49)
+
+In the text all three are ordinary links to a place inside the document: `#cite-<id>` (or `#cite-<id>+<id>`), `#fn-<id>` around a `*`, and `#eq-<id>` around the equation's LaTeX text. No new mark or node was added, so a tab with an older version keeps them. What they point at is on the file, one field each (`groups/{g}/files/{f}.sources.{id}` and `.notes.{id}`, `saveRef`), so two members adding one at once don't clash; autosave never writes them, and everything is read through `normalizeRefs()`.
+
+- **Citations.** The group shares one list of sources (article, book, chapter, web page, report). Citing puts the APA 7 text in the document, in brackets or as part of the sentence, with a page. Only cited sources are listed, sorted, under *References* at the end. Correcting a source also corrects its citations in the section on screen; the writer is told to check other sections. Deleting a source leaves its citations as plain words.
+- **Footnotes** show as `*` while writing, because a section doesn't know the notes before it. They are numbered in Merge & Preview and the PDF (listed under *Notes*), and are real footnotes in Word.
+- **Equations** are drawn as MathML by the browser. In Word they are real equations (`utils/docxMath.js`); anything Word's objects there don't cover, such as a matrix, stays as LaTeX text. Backspace takes a whole footnote or equation.
+- **Handing in.** The report and submissions keep the sources and notes the text uses (`references`, at most about 120,000 characters). *View submitted file* shows them finished (`src/review/SubmittedText.jsx`). They are not counted as words, checked for AI or graded; the citation's own words and an equation's LaTeX are part of the text and are.
 
 ## Old documents still open
 

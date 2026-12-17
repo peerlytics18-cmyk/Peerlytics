@@ -6,6 +6,7 @@ import {
   getDocs,
   addDoc,
   updateDoc,
+  deleteField,
   deleteDoc,
   query,
   where,
@@ -23,6 +24,7 @@ import {
 } from 'firebase/firestore';
 import { getFirestoreDb } from './config';
 import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
+import { normalizeRefs } from '../utils/citations.js';
 import { normalizePageSetup } from '../utils/pageSetup.js';
 import { logger } from '../utils/logger';
 
@@ -457,7 +459,7 @@ export async function saveWorkspaceFile(groupId, file) {
 // Who owns a file decides who may rename or delete it (firestore.rules), so saving never
 // writes those fields: a member's autosave can't undo the owner's rename or a move.
 // The page setup has its own save (savePageSetup), so an old copy can't overwrite a new one.
-const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId', 'pageSetup'];
+const OWNER_FIELDS = ['name', 'ownerId', 'ownerName', 'folderId', 'pageSetup', 'sources', 'notes'];
 
 /**
  * Persist file metadata + document body. `create: true` makes a new file owned by `userId`;
@@ -491,6 +493,17 @@ export async function persistOpenFile(groupId, userId, file, { html = '', text =
 /** Paper, margins, header, footer and page numbers of a document (PEER-47, utils/pageSetup.js). */
 export async function savePageSetup(groupId, fileId, setup) {
   await updateDoc(doc(db(), 'groups', groupId, 'files', fileId), { pageSetup: normalizePageSetup(setup) });
+}
+
+/**
+ * One source or footnote of a document (PEER-49, utils/citations.js), or null to delete it. Each is
+ * its own field, so two members adding one at the same time don't overwrite each other.
+ */
+export async function saveRef(groupId, fileId, kind, id, value) {
+  if (!['sources', 'notes'].includes(kind) || !/^[a-z0-9]{6,20}$/.test(id)) throw new Error('Unknown source or note');
+  const clean = value == null ? null : normalizeRefs({ [kind]: { [id]: value } })[kind][id];
+  if (value != null && !clean) throw new Error('A source needs a title and a note needs text');
+  await updateDoc(doc(db(), 'groups', groupId, 'files', fileId), { [`${kind}.${id}`]: clean ?? deleteField() });
 }
 
 export async function deleteWorkspaceFile(groupId, fileId) {

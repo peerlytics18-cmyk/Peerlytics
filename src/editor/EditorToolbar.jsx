@@ -31,6 +31,7 @@ import {
 } from './commands.js';
 import { FONT_FAMILIES, IMAGE_WIDTHS, MAX_CAPTION, LINE_HEIGHTS, SPACES } from './blockStyle.js';
 import { FONT_SIZES } from './schema.js';
+import { citeAt } from './refs.js';
 import { redoCommand, undoCommand } from './plugins.js';
 import { Icon } from './icons.jsx';
 
@@ -250,7 +251,7 @@ const STYLE_OPTIONS = [
  * onPickImage(): opens the picture chooser. onLink(): opens the link form.
  * onPageSetup(): opens paper, margins, header and footer; left out where it can't be saved.
  */
-export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onFind, onOutline, outlineOpen }) {
+export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onRef, onFind, onOutline, outlineOpen }) {
   if (!editor?.view || !editor.state) return null;
   const { view, state, live } = editor;
   const { marks, nodes } = state.schema;
@@ -383,6 +384,9 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <Btn label="Quote" icon="quote" shortcut="Ctrl+Shift+B" disabled={!can(toggleBlockquote)} onRun={run(toggleBlockquote)} />
       <Divider />
       <Btn label="Link" icon="link" shortcut="Ctrl+K" active={!!linkRange(state) || markActive(state, marks.link)} disabled={disabled || isCode} onRun={onLink} />
+      <Btn label="Cite a source" icon="cite" active={!!citeAt(state)} disabled={disabled || isCode || !onRef} onRun={() => onRef('cite')} />
+      <Btn label="Footnote" icon="footnote" disabled={disabled || isCode || !onRef} onRun={() => onRef('fn')} />
+      <Btn label="Equation" icon="equation" disabled={disabled || isCode || !onRef} onRun={() => onRef('eq')} />
       <Btn label="Insert table" icon="table" disabled={!can(insertTable(3, 3))} onRun={run(insertTable(3, 3))} />
       <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
       <Btn label="Divider line" icon="divider" disabled={!can(insertHorizontalRule)} onRun={run(insertHorizontalRule)} />
@@ -390,9 +394,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <Btn label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
       <Btn label="Outline" icon="outline" active={!!outlineOpen} onRun={onOutline} />
       {onPageSetup && (
-        <button type="button" className="pe-btn pe-btn-wide" disabled={disabled} title="Paper, margins, header, footer and page numbers" onMouseDown={(e) => e.preventDefault()} onClick={onPageSetup}>
-          <Icon name="pageSetup" /> Page setup
-        </button>
+        <Btn label="Page setup" why="Page setup: paper, margins, header, footer, page numbers, cover and contents" icon="pageSetup" disabled={disabled} onRun={onPageSetup} />
       )}
       {image && !disabled && (
         <span className="pe-table-tools" role="group" aria-label="Picture">
