@@ -105,6 +105,7 @@ export function paymentReport({ payments = [], subs = [], filters = NO_REPORT_FI
     plans.set(id, { ...row, count: row.count + 1, total: row.total + (Number(p.amount) || 0) });
   }
   const states = subs
+    .filter((s) => s.source !== 'pilot') // free tests are not customers (PEER-52)
     .filter((s) => (college === 'all' || (s.collegeId || s.id) === college) && (plan === 'all' || s.planId === plan))
     .map((s) => subscriptionState(s, { graceDays, now }).status);
   return {

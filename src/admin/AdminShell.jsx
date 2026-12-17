@@ -9,7 +9,7 @@ import UserAvatar from '../components/UserAvatar';
 import { ConfirmDialog } from '../components/Dialog';
 import { SignOutButton } from '../components/HeaderButtons';
 import LogoutConfirm from '../components/LogoutConfirm';
-import { subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
+import { subscribeCollege, subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
 import { LeaveGuardContext, Loading, ToastProvider } from './ui';
@@ -20,6 +20,7 @@ const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const SCREENS = {
   'ca-overview': lazy(() => import('./college/Overview')),
   'ca-lecturers': lazy(() => import('./college/Lecturers')),
+  'ca-students': lazy(() => import('./college/Students')),
   'ca-plan': lazy(() => import('./college/CollegePlan')),
   'ca-renew': lazy(() => import('./college/RenewPlan')),
   'ca-courses': lazy(() => import('./college/Courses')),
@@ -32,6 +33,7 @@ const SCREENS = {
   'sa-plans': lazy(() => import('./super/Plans')),
   'sa-payment': lazy(() => import('./super/PaymentSettings')),
   'sa-colleges': lazy(() => import('./super/Colleges')),
+  'sa-pilots': lazy(() => import('./super/Pilots')),
   'sa-users': lazy(() => import('./super/Users')),
   'sa-reports': lazy(() => import('./super/Reports')),
   'sa-audit': lazy(() => import('./super/AuditLog')),
@@ -61,6 +63,10 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
   });
   const isSuper = role === 'superAdmin';
   const badges = { pending: useCount(subscribePendingPayments, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
+  // PEER-52: only an institution in a pilot test adds students by email.
+  const collegeId = isSuper ? null : user?.collegeId;
+  const [pilot, setPilot] = useState(false);
+  useEffect(() => (collegeId ? subscribeCollege(collegeId, (c) => setPilot(c?.pilot === true)) : undefined), [collegeId]);
   const [settingsTab, setSettingsTab] = useState(null); // the open Settings section, or null
   const [leaving, setLeaving] = useState(null); // { message, next }: unsaved changes on this screen
   const [loggingOut, setLoggingOut] = useState(false);
@@ -122,7 +128,7 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
 
         <div className="shell">
           <nav className="side" aria-label={`${ROLE_LABEL[role]} menu`}>
-            {ADMIN_NAV[role].map((item) =>
+            {ADMIN_NAV[role].filter((item) => !item.pilotOnly || pilot).map((item) =>
               item.section ? (
                 <div key={item.section} className="sect">{item.section}</div>
               ) : (

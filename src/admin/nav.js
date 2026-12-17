@@ -5,6 +5,7 @@ export const ADMIN_NAV = {
   collegeAdmin: [
     { id: 'ca-overview', label: 'Overview', icon: 'grid' },
     { id: 'ca-lecturers', label: 'Lecturers', icon: 'users' },
+    { id: 'ca-students', label: 'Students', icon: 'users', pilotOnly: true }, // PEER-52
     { id: 'ca-classes', label: 'Classes', icon: 'building' },
     { id: 'ca-courses', label: 'Modules', icon: 'book' },
     { id: 'ca-plan', label: 'Plan', icon: 'card' },
@@ -20,6 +21,7 @@ export const ADMIN_NAV = {
     { id: 'sa-payment', label: 'Payment settings', icon: 'bank' },
     { section: 'Platform' },
     { id: 'sa-colleges', label: 'Institutions', icon: 'building', badge: 'requests' },
+    { id: 'sa-pilots', label: 'Pilot testing', icon: 'flask' }, // PEER-52
     { id: 'sa-users', label: 'Users', icon: 'users' },
     { id: 'sa-reports', label: 'Reports', icon: 'chart' },
     { id: 'sa-audit', label: 'Audit log', icon: 'list' },

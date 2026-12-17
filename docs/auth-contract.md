@@ -96,7 +96,7 @@ Errors are JSON with the HTTP status below. `error` is the human-readable messag
 
 Requires `requireAuth` only, so it works before the account has a role.
 
-`200` `{ "uid": "…", "email": "…", "role": "student" | null, "collegeId": null, "invite": { "collegeName": "…" } | null }`. `invite` is an open lecturer invitation for the caller's verified address.
+`200` `{ "uid": "…", "email": "…", "role": "student" | null, "collegeId": null, "invite": { "collegeName": "…", "role": "lecturer" | "collegeAdmin" | "student" } | null }`. `invite` is an open invitation for the caller's verified address. Only a pilot test (PEER-52) invites an admin or a student.
 
 ### `POST /api/auth/setup`: give a new account its role
 
@@ -222,3 +222,19 @@ A notification's `link` is never an address: it is `{ view: 'workspace', groupId
 
 - Rules that read `request.auth.token.role` directly: K3 (step 1.8).
 - Course-level permissions (which lecturer teaches which course): they come from the course's `lecturerIds` in Firestore, not from claims.
+
+## Pilot testing (PEER-52)
+
+A pilot is an institution with `pilot: true` and a free plan (`subscriptions/{id}.source` is `pilot`). Everything else works as for any institution. The code is `backend/src/billing/pilots.js`.
+
+| Route | Who | Body | What it does |
+|---|---|---|---|
+| `GET /api/billing/pilots` | superAdmin | – | Every pilot, its people and what removing it deletes |
+| `POST /api/billing/pilots` | superAdmin | `{ name, type, email, seats, students, aiPerMonth, days }` | Makes the institution and its plan, and invites `email` as its admin. `409 IS_ADMIN`, `AT_ANOTHER_COLLEGE`, `ALREADY_INVITED` |
+| `POST /api/billing/pilots/:id/remove` | superAdmin | `{ reason, everyone? }` | Deletes everything under it, see below. `409 NOT_PILOT` for any other institution |
+| `POST /api/billing/payments/clear` | superAdmin | `{ confirm: "DELETE", count, reason }` | Deletes every approved and rejected payment. `409 PAYMENTS_CHANGED` when there are not exactly `count` |
+| `GET /api/college/students` | collegeAdmin | – | The institution's students and open student invitations |
+| `POST /api/college/student-invites` | collegeAdmin of a pilot | `{ email, classId? }` | Invites a student, into a class when one is given. `409 NOT_PILOT`, `NOT_A_STUDENT`, `ALREADY_STUDENT`, `ALREADY_INVITED` |
+| `DELETE /api/college/students/:id` | collegeAdmin of a pilot | – | The student leaves the institution and its class; the account stays |
+
+Removing a pilot deletes its classes, modules, assignments, workspaces, documents, live text, reports, submissions, payments, usage, invitations and plan. Its admins, lecturers and students made since it started lose their accounts. Older accounts become free accounts, unless `everyone` is true. Nobody who belongs to another institution is deleted. The audit log stays.

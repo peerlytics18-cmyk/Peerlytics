@@ -33,6 +33,7 @@ import { singleCheckMethods } from './singleChecks.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
+import { pilotMethods } from './pilots.js';
 import { findSuccessor, handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
 
 export class StoreError extends Error {
@@ -214,14 +215,14 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
   }
 
   /** The invitation email; true when it was sent. Failures are logged, not thrown. */
-  async function sendInviteEmail(email, college, actor) {
+  async function sendInviteEmail(email, college, actor, role = 'lecturer') {
     if (!mailer) return false;
     try {
       await mailer.send(
         email,
         `You're invited to Peerlytics by ${college.name}`,
         `${actor.name || 'Your college admin'} invited you to use Peerlytics at ${college.name}.\n\n` +
-          `Use this exact address (${email}): sign up, or sign in if you already have an account, and you will be a lecturer at ${college.name}.`
+          `Use this exact address (${email}): sign up, or sign in if you already have an account, and you will be ${{ collegeAdmin: 'the admin of', student: 'a student at' }[role] || 'a lecturer at'} ${college.name}.`
       );
       return true;
     } catch (err) {
@@ -275,6 +276,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     auditEntry,
     ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds: () => superAdminIds(db) }),
     ...checks,
+    ...pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCollege, requireCollege, accountByEmail, sendInviteEmail, commitAll, removeAccount }),
 
     /** Write one auditLog entry on its own (role changes in auth/routes.js). */
     async audit(actor, action, opts) {
@@ -706,6 +708,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       rows.sort((a, b) => a.name.localeCompare(b.name));
       const joined = new Set(rows.map((r) => r.email.toLowerCase()));
       const invites = invitesSnap.docs
+        .filter((d) => (d.get('role') || 'lecturer') === 'lecturer') // PEER-52: a pilot also invites students
         .map((d) => ({ email: d.id, invitedAt: toMillis(d.get('invitedAt')), emailed: Boolean(d.get('emailed')), emailedAt: toMillis(d.get('emailedAt')) ?? null }))
         .filter((i) => !joined.has(i.email))
         .sort((a, b) => (b.invitedAt || 0) - (a.invitedAt || 0));
@@ -724,8 +727,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       await db.runTransaction(async (tx) => {
         const open = await tx.get(inviteRef);
         if (open.exists && open.get('collegeId') !== collegeId) fail(409, 'INVITED_ELSEWHERE');
+        if (open.exists && (open.get('role') || 'lecturer') !== 'lecturer') fail(409, 'ALREADY_INVITED');
         tx.set(inviteRef, {
           email,
+          role: 'lecturer',
           collegeId,
           collegeName: college.name,
           invitedAt: FieldValue.serverTimestamp(),
@@ -747,7 +752,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       const open = await ref.get();
       if (!open.exists || open.get('collegeId') !== collegeId) fail(404, 'NOT_FOUND');
       if (!mailer) fail(503, 'EMAIL_OFF');
-      if (!(await sendInviteEmail(email, college, actor))) fail(502, 'EMAIL_FAILED');
+      if (!(await sendInviteEmail(email, college, actor, open.get('role')))) fail(502, 'EMAIL_FAILED');
       const batch = db.batch();
       batch.update(ref, { emailed: true, emailedAt: FieldValue.serverTimestamp() });
       batch.set(auditRef(), auditEntry(actor, 'Invitation sent again', { target: `${email} · ${college.name}`, details: { collegeId } }));
@@ -760,7 +765,8 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       const ref = col('lecturerInvites').doc(email);
       await db.runTransaction(async (tx) => {
         const open = await tx.get(ref);
-        if (!open.exists || open.get('collegeId') !== collegeId) fail(404, 'NOT_FOUND');
+        // A pilot's own admin was invited by a super admin, who takes that back by removing the pilot.
+        if (!open.exists || open.get('collegeId') !== collegeId || open.get('role') === 'collegeAdmin') fail(404, 'NOT_FOUND');
         tx.delete(ref);
         tx.set(auditRef(), auditEntry(actor, 'Invitation withdrawn', { target: `${email} · ${college.name}`, details: { collegeId } }));
       });
@@ -884,8 +890,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       return { classes, students: classes.reduce((n, c) => n + c.students, 0), formerLecturers };
     },
 
-    /** Audit entries about this college only, newest first (PEER-36). */
-    /** The newest entries about this college, on the days chosen ("YYYY-MM-DD", UTC, both included). */
+    /** Audit entries about this college only, newest first (PEER-36), on the days chosen ("YYYY-MM-DD", UTC, both included). */
     async activity(collegeId, { from, to, max = 200 } = {}) {
       await requireCollege(collegeId);
       let found = col('auditLog').where('collegeIds', 'array-contains', collegeId);

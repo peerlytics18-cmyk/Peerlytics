@@ -371,3 +371,25 @@ test('PEER-45: your name, a test notification and a two-step reset go to the ser
     ['POST', '/api/billing/users/u%2F1/reset-two-step', { reason: 'Lost phone' }],
   ]);
 });
+
+test('pilot testing calls use the right paths, methods and bodies (PEER-52)', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { ok: true } });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.getPilots();
+  await api.startPilot({ name: 'CST' });
+  await api.removePilot('p1', { reason: 'Finished' });
+  await api.clearPayments({ count: 3, confirm: 'DELETE', reason: 'All tests' });
+  await api.getCollegeStudents();
+  await api.inviteStudent({ email: 's@x.bt', classId: null });
+  await api.removeStudent('s1');
+  assert.deepEqual(calls.map((c) => [c.init.method ?? 'GET', c.url]), [
+    ['GET', '/api/billing/pilots'],
+    ['POST', '/api/billing/pilots'],
+    ['POST', '/api/billing/pilots/p1/remove'],
+    ['POST', '/api/billing/payments/clear'],
+    ['GET', '/api/college/students'],
+    ['POST', '/api/college/student-invites'],
+    ['DELETE', '/api/college/students/s1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[2].init.body), { reason: 'Finished', everyone: false });
+});

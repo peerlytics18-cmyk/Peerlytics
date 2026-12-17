@@ -918,3 +918,135 @@ describe('deleting your own account (PEER-42)', () => {
     await assert.rejects(store.deleteOwnAccount(me('ca-1', 'collegeAdmin', 'cst')), { code: 'ADMIN_SELF_DELETE' });
   });
 });
+
+describe('pilot testing (PEER-52)', () => {
+  beforeEach(setUp);
+  const PILOT = { name: 'Pilot College', type: 'college', email: 'head@pilot.bt', seats: 5, students: 50, aiPerMonth: 10, days: 30 };
+  const exists = async (path) => (await db.doc(path).get()).exists;
+  const signedUp = async (uid) => Boolean(await auth.getUser(uid).catch(() => null));
+
+  async function account(uid, role, collegeId = null) {
+    const email = `${uid}@pilot.bt`;
+    await auth.createUser({ uid, email, emailVerified: true });
+    await auth.setCustomUserClaims(uid, { role, collegeId });
+    await db.doc(`users/${uid}`).set({ name: uid, email, role, collegeId });
+  }
+
+  /** A pilot with an admin, a lecturer, a class with two students, a module and a started assignment. */
+  async function running() {
+    const { id } = await store.createPilot(PILOT, actor);
+    await account('p-admin', 'collegeAdmin', id);
+    await account('p-lect', 'lecturer', id);
+    await account('p-stud', 'student');
+    await account('p-added', 'student');
+    await db.doc(`colleges/${id}/students/p-added`).set({ name: 'p-added', email: 'p-added@pilot.bt' });
+    await db.doc(`colleges/${id}/seats/p-lect`).set({ uid: 'p-lect' });
+    await db.doc('classes/pc').set({ name: '1IT', collegeId: id, ownerId: 'p-lect', lecturerIds: ['p-lect'], lecturers: [], studentCount: 1, joinCode: 'AAAA1111', lecturerCode: 'BBBB2222' });
+    await db.doc(`classNames/c:${id}|1IT`).set({ classId: 'pc' });
+    for (const code of ['AAAA1111', 'BBBB2222', 'CCCC3333']) await db.doc(`joinCodes/${code}`).set({ classId: 'pc' });
+    await db.doc('classes/pc/members/p-stud').set({ name: 'p-stud', email: 'p-stud@pilot.bt', role: 'student' });
+    await db.doc('studentClasses/p-stud').set({ classId: 'pc' });
+    await db.doc('courses/pm').set({ classId: 'pc', ownerId: 'p-lect', lecturerIds: ['p-lect'] });
+    await db.doc('courses/pm/announcements/a').set({ body: 'Hi' });
+    await db.doc('assignments/pa').set({ classId: 'pc', courseId: 'pm', collegeId: id, joinCode: 'CCCC3333' });
+    await db.doc('groups/pg').set({ name: 'Group 1', assignmentId: 'pa', collegeId: id, memberIds: ['p-stud'], lecturerIds: ['p-lect'] });
+    await db.doc('groups/pg/files/pf').set({ name: 'Report' });
+    await db.doc('documents/pf').set({ groupId: 'pg' });
+    await db.doc('collabDocs/group:pg:file:pf').set({ state: 'x' });
+    await db.doc('reports/pr').set({ groupId: 'pg' });
+    await db.doc('submissions/ps').set({ workspaceId: 'pg' });
+    await db.doc('analytics/pg/members/p-stud').set({ edits: 1 });
+    await db.doc('groups/own').set({ name: 'My own', ownerId: 'p-stud', memberIds: ['p-stud'], lecturerIds: [] });
+    await db.doc(`usage/${id}/months/2026-11`).set({ checks: 1 });
+    await db.doc('payments/pp').set({ collegeId: id, status: 'approved', amount: 10 });
+    return id;
+  }
+  const INSIDE = ['classes/pc', 'classes/pc/members/p-stud', 'studentClasses/p-stud', 'courses/pm', 'courses/pm/announcements/a', 'assignments/pa', 'groups/pg', 'groups/pg/files/pf',
+    'documents/pf', 'collabDocs/group:pg:file:pf', 'reports/pr', 'submissions/ps', 'analytics/pg/members/p-stud', 'joinCodes/AAAA1111', 'joinCodes/BBBB2222', 'joinCodes/CCCC3333', 'payments/pp'];
+
+  test('starting one makes the institution, its free plan and the admin’s invitation', async () => {
+    const out = await store.createPilot(PILOT, actor);
+    assert.equal(out.emailed, true);
+    const sub = (await db.doc(`subscriptions/${out.id}`).get()).data();
+    assert.deepEqual([sub.source, sub.seats, sub.students, sub.status, toMillis(sub.endsAt)], ['pilot', 5, 50, 'active', NOW + 30 * DAY_MS]);
+    const invite = (await db.doc('lecturerInvites/head@pilot.bt').get()).data();
+    assert.deepEqual([invite.role, invite.collegeId], ['collegeAdmin', out.id]);
+    const { pilots } = await store.pilots();
+    assert.deepEqual(pilots.map((p) => [p.name, p.admins.length, p.invited[0].email]), [['Pilot College', 0, 'head@pilot.bt']]);
+    await assert.rejects(store.createPilot({ ...PILOT, name: 'Again' }, actor), { code: 'ALREADY_INVITED' });
+    // The pilot's lecturers list shows only lecturers' invitations, and can't take back the admin's.
+    assert.deepEqual((await store.lecturers(out.id)).invites, []);
+    await assert.rejects(store.withdrawInvite(out.id, 'head@pilot.bt', actor), { code: 'NOT_FOUND' });
+    await assert.rejects(store.invite(out.id, 'head@pilot.bt', actor), { code: 'ALREADY_INVITED' });
+  });
+
+  test('the list names its people, from the sign-in account when the profile has no name', async () => {
+    await running();
+    await db.doc('users/p-lect').update({ name: '', email: '' });
+    const [p] = (await store.pilots()).pilots;
+    assert.deepEqual(p.lecturers, [{ uid: 'p-lect', name: 'p-lect@pilot.bt', email: 'p-lect@pilot.bt' }]);
+    assert.deepEqual([p.admins.length, p.students.length, p.classes, p.workspaces, p.payments], [1, 2, 1, 1, 1]);
+  });
+
+  test('its admin adds and removes students; no other institution can', async () => {
+    const id = await running();
+    await store.inviteStudent(id, { email: 'new@pilot.bt', classId: 'pc' }, actor);
+    await assert.rejects(store.inviteStudent(id, { email: 'new@pilot.bt' }, actor), { code: 'ALREADY_INVITED' });
+    await assert.rejects(store.inviteStudent(id, { email: 'p-lect@pilot.bt' }, actor), { code: 'NOT_A_STUDENT' });
+    await assert.rejects(store.inviteStudent(id, { email: 'p-added@pilot.bt' }, actor), { code: 'ALREADY_STUDENT' });
+    await assert.rejects(store.inviteStudent(id, { email: 'x@pilot.bt', classId: 'other' }, actor), { code: 'CLASS_NOT_FOUND' });
+    await assert.rejects(store.inviteStudent('cst', { email: 'x@cst.edu.bt' }, actor), { code: 'NOT_PILOT' });
+    const list = await store.students(id);
+    assert.deepEqual(list.students.map((s) => [s.uid, s.className]), [['p-added', ''], ['p-stud', '1IT']]);
+    assert.deepEqual(list.invites.map((i) => [i.email, i.className]), [['new@pilot.bt', '1IT']]);
+
+    await store.removeStudent(id, 'p-stud', actor);
+    assert.equal(await exists('studentClasses/p-stud'), false);
+    assert.equal((await db.doc('classes/pc').get()).get('studentCount'), 0);
+    assert.equal(await signedUp('p-stud'), true);
+    await assert.rejects(store.removeStudent(id, 'p-stud', actor), { code: 'STUDENT_NOT_FOUND' });
+  });
+
+  test('removing it deletes its people and everything they made, and nothing else', async () => {
+    const id = await running();
+    await account('other-stud', 'student');
+    await db.doc('classes/cc').set({ name: '1IT', collegeId: 'cst', lecturerIds: [], studentCount: 1 });
+    await db.doc('studentClasses/other-stud').set({ classId: 'cc' });
+    await db.doc('groups/pg').update({ memberIds: ['p-stud', 'other-stud'] }); // a guest from another institution
+    await db.doc('groups/pg2').set({ collegeId: 'cst', memberIds: ['other-stud'] });
+    await db.doc('documents/keep').set({ groupId: 'pg2' });
+    await db.doc('payments/keep').set({ collegeId: 'cst', status: 'approved', amount: 10 });
+    const out = await store.removePilot(id, { reason: 'Finished', everyone: true }, actor);
+    assert.deepEqual([out.accounts, out.keptAccounts, out.classes, out.payments], [4, 1, 1, 1]);
+    for (const path of [...INSIDE, 'groups/own', `colleges/${id}`, `subscriptions/${id}`, `usage/${id}/months/2026-11`, `colleges/${id}/students/p-added`, `colleges/${id}/seats/p-lect`, `classNames/c:${id}|1IT`, 'lecturerInvites/head@pilot.bt']) {
+      assert.equal(await exists(path), false, path);
+    }
+    for (const uid of ['p-admin', 'p-lect', 'p-stud', 'p-added']) assert.deepEqual([uid, await signedUp(uid), await exists(`users/${uid}`)], [uid, false, false]);
+    assert.equal(await signedUp('other-stud'), true);
+    for (const path of ['users/other-stud', 'studentClasses/other-stud', 'classes/cc', 'groups/pg2', 'documents/keep', 'payments/keep', 'colleges/cst']) assert.equal(await exists(path), true, path);
+    assert.equal((await auditActions()).at(-1), 'Pilot removed');
+    await assert.rejects(store.removePilot(id, { reason: 'Again' }, actor), { code: 'COLLEGE_NOT_FOUND' });
+    await assert.rejects(store.removePilot('cst', { reason: 'Not one' }, actor), { code: 'NOT_PILOT' });
+  });
+
+  test('accounts older than the pilot become free ones, unless asked for', async () => {
+    const id = await running();
+    await db.doc(`colleges/${id}`).update({ pilotStartedAt: new Date(Date.now() + DAY_MS) }); // everyone is older
+    const out = await store.removePilot(id, { reason: 'Finished' }, actor);
+    assert.deepEqual([out.accounts, out.keptAccounts], [0, 4]);
+    for (const uid of ['p-admin', 'p-lect', 'p-stud', 'p-added']) {
+      assert.deepEqual((await auth.getUser(uid)).customClaims, { role: 'student', collegeId: null }, uid);
+    }
+    for (const path of INSIDE) assert.equal(await exists(path), false, path);
+    assert.equal(await exists('groups/own'), true);
+  });
+
+  test('test payments go only when the number is still what was shown; waiting ones stay', async () => {
+    for (const [id, status] of [['a', 'approved'], ['b', 'rejected'], ['c', 'pending']]) await db.doc(`payments/${id}`).set({ status, amount: 500 });
+    await assert.rejects(store.clearPayments({ count: 1, reason: 'Tests' }, actor), { code: 'PAYMENTS_CHANGED' });
+    assert.equal(await exists('payments/a'), true);
+    assert.deepEqual(await store.clearPayments({ count: 2, reason: 'Tests' }, actor), { deleted: 2, total: 500 });
+    assert.deepEqual((await db.collection('payments').get()).docs.map((d) => d.id), ['c']);
+    assert.ok((await auditActions()).includes('Test payments deleted'));
+  });
+});
