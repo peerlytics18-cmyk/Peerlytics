@@ -6,7 +6,7 @@
 import { getFirebaseApp } from '../firebase/config';
 import { deleteFcmToken, saveFcmToken } from '../firebase/firestoreService';
 
-export { PUSH_REASONS, pushUnavailableReason } from './pushSupport';
+export { PUSH_REASONS, pushUnavailableReason, systemHint, unblockSteps } from './pushSupport';
 
 const SW_URL = '/push-sw.js';
 const STORE_KEY = 'peerlytics-push-token';
@@ -17,7 +17,7 @@ export const storedToken = () => {
 
 export async function enablePush(uid, vapidKey) {
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw Object.assign(new Error('Notifications were not allowed.'), { code: 'push/denied' });
+  if (permission !== 'granted') throw Object.assign(new Error('Notifications were not allowed.'), { code: permission === 'denied' ? 'push/denied' : 'push/dismissed' });
   const registration = await navigator.serviceWorker.register(SW_URL);
   const { getMessaging, getToken } = await import('firebase/messaging');
   const token = await getToken(getMessaging(getFirebaseApp()), { vapidKey, serviceWorkerRegistration: registration });

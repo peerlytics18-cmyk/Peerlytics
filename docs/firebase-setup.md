@@ -88,7 +88,7 @@ The institution's email domain is optional. When it is set, it only stops typing
 
 People can add an authenticator app (Google Authenticator, Microsoft Authenticator) in Settings → Security. Firebase keeps the secret and checks the codes. It is off until these are done once, in this order:
 
-1. Firebase console → Authentication → Settings: upgrade to **Authentication with Identity Platform**. It has a free monthly allowance; check the limits the console shows.
+1. Firebase console → Authentication → Settings → **Blocking functions** (it has a lock) → **Upgrade to enable**. This upgrades to **Authentication with Identity Platform**. It has a free monthly allowance; check the limits the console shows.
 2. From the repo root, with `FIREBASE_SERVICE_ACCOUNT` in `.env`: `node backend/src/auth/two-step.js enable`.
 3. Remote Config → **Client** tab: `mfa_enabled` = `true` (Boolean), then publish.
 4. Turn it on for your own account first, log out, and sign in with a code.
