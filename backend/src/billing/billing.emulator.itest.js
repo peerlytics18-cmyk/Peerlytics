@@ -281,7 +281,7 @@ describe('college admin', () => {
       assert.equal((await reserve(words(2001))).checks, 2);
       assert.deepEqual(await reserve(words(2001)), { checks: 0, reason: 'AI_LIMIT' });
       assert.equal((await reserve(words(10))).checks, 1);
-      const use = await store.usage('cst', '2026-11');
+      const use = await store.usage('cst', { from: '2026-11' });
       assert.deepEqual([use.checks, use.planMonth.checks, use.limit], [4, 4, 4]);
       assert.deepEqual(use.byLecturer, [{ uid: 'le-1', name: 'le-1', count: 4 }]);
       assert.deepEqual(await reserve(words(10), { now: NOW + 20 * DAY_MS }), { checks: 0, reason: 'PLAN_ENDED' });
@@ -297,8 +297,24 @@ describe('college admin', () => {
       await plan();
       await settleChecks({ db, group, ...(await reserve(words(3000))), aiUsed: false, now: NOW });
       await settleChecks({ db, group, ...(await reserve('a short text')), aiUsed: true, now: NOW });
-      const use = await store.usage('cst', '2026-11');
+      const use = await store.usage('cst', { from: '2026-11' });
       assert.deepEqual([use.checks, use.planMonth.checks, use.checked, use.unchecked], [1, 1, 1, 1]);
+    });
+
+    test('usage over several months adds up, and keeps each month and lecturer apart (PEER-51)', async () => {
+      await lecturer('le-1', 'one@cst.edu.bt', { collegeId: 'cst' });
+      const month = (key, data) => db.doc(`usage/cst/months/${key}`).set(data);
+      await month('2026-08', { checks: 50, byLecturer: { 'le-1': 50 } });
+      await month('2026-09', { checks: 3, checked: 2, unchecked: 1, byLecturer: { 'le-1': 3, gone: 0 } });
+      await month('2026-11', { checks: 5, checked: 4, byLecturer: { 'le-1': 1, gone: 4 } });
+      const use = await store.usage('cst', { from: '2026-09', to: '2026-11' });
+      assert.deepEqual([use.checks, use.checked, use.unchecked], [8, 6, 1]);
+      assert.deepEqual(use.byLecturer.map((l) => [l.uid, l.name, l.count]).sort(), [['gone', 'Former lecturer', 4], ['le-1', 'le-1', 4]]);
+      assert.deepEqual(use.byMonth.map((m) => [m.month, m.checks, m.byLecturer]), [
+        ['2026-09', 3, { 'le-1': 3 }],
+        ['2026-10', 0, {}],
+        ['2026-11', 5, { 'le-1': 1, gone: 4 }],
+      ]);
     });
 
     test('a 30-day plan has its checks once, also across two calendar months; renewing gives new ones', async () => {
@@ -327,7 +343,7 @@ describe('college admin', () => {
       assert.equal((await reserve('a short text', { group: own })).checks, 1);
       assert.equal((await reserve('a short text', { group: { ...own, memberIds: ['s1', 's3'] } })).reason, 'STUDENT_LIMIT');
       assert.equal((await reserve('a short text', { group: { ...own, memberIds: ['s2'] } })).checks, 1);
-      const use = await store.usage('cst', '2026-11');
+      const use = await store.usage('cst', { from: '2026-11' });
       assert.deepEqual([use.students, use.studentLimit, use.checks], [2, 2, 2]);
     });
   });
@@ -615,6 +631,21 @@ describe('college admin views (PEER-36)', () => {
     assert.ok(log.every((e) => Array.isArray(e.collegeIds)));
     assert.deepEqual(log.find((e) => e.action === 'College added').collegeIds, [other]);
     await assert.rejects(store.activity('nope'), { code: 'COLLEGE_NOT_FOUND' });
+  });
+
+  test('activity: only the days asked for, both ends included (PEER-51)', async () => {
+    const entry = (id, at, collegeId = 'cst') => db.doc(`auditLog/${id}`).set({ at: new Date(at), action: id, collegeIds: [collegeId] });
+    await Promise.all([
+      entry('before', '2026-11-01T23:59:59Z'),
+      entry('first', '2026-11-02T00:00:00Z'),
+      entry('last', '2026-11-04T23:59:59Z'),
+      entry('after', '2026-11-05T00:00:00Z'),
+      entry('other', '2026-11-03T10:00:00Z', 'gcit'),
+    ]);
+    const days = async (range) => (await store.activity('cst', range)).entries.map((e) => e.action);
+    assert.deepEqual(await days({ from: '2026-11-02', to: '2026-11-04' }), ['last', 'first']);
+    assert.deepEqual(await days({ from: '2026-11-05' }), ['after']);
+    assert.deepEqual(await days({ to: '2026-11-01' }), ['before']);
   });
 
   test('classes: this college only, with lecturers, student counts and modules', async () => {

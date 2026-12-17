@@ -355,6 +355,19 @@ export function useAction() {
   return { busy, run };
 }
 
+/** A labelled drop-down for a row of filters: options are { id, label } or { id, name } (PEER-51). */
+export function FilterSelect({ label, value, onChange, all, options }) {
+  return (
+    <label className="f-sel">
+      <span>{label}</span>
+      <select className="in" value={value} onChange={(e) => onChange(e.target.value)}>
+        {all && <option value="all">{all}</option>}
+        {options.map((o) => <option key={o.id} value={o.id}>{o.label || o.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export const formatDate = (ms) =>
   ms == null ? '—' : new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 

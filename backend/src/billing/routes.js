@@ -10,6 +10,7 @@ import { limitPerUser } from '../auth/limitPerUser.js';
 import { createMailer } from './mailer.js';
 import {
   accountEditBody,
+  activityQuery,
   collegeEditBody,
   deleteAccountBody,
   deleteOwnAccountBody,
@@ -29,6 +30,7 @@ import {
   registrationBody,
   settingsBody,
   suspendBody,
+  usageQuery,
 } from './schemas.js';
 import { createBillingStore, StoreError } from './store.js';
 
@@ -283,7 +285,9 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   }));
 
   router.get('/college/activity', collegeAdmin, wrap(async (req, res) => {
-    res.json(await req.store.activity(req.user.collegeId));
+    const query = parse(activityQuery, req.query, res);
+    if (!query) return undefined;
+    return res.json(await req.store.activity(req.user.collegeId, query));
   }));
 
   router.delete('/college/invites/:email', collegeAdmin, wrap(async (req, res) => {
@@ -326,8 +330,10 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   }));
 
   router.get('/college/usage', collegeAdmin, wrap(async (req, res) => {
-    const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : undefined;
-    res.json(await req.store.usage(req.user.collegeId, month));
+    const query = parse(usageQuery, req.query, res);
+    if (!query) return undefined;
+    const { from = query.month, to = query.month } = query;
+    return res.json(await req.store.usage(req.user.collegeId, { from, to }));
   }));
 
   router.post('/college/payments', collegeAdmin, wrap(async (req, res) => {

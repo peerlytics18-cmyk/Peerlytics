@@ -1,7 +1,7 @@
 // Request bodies for the billing and college admin routes (routes.js). Strict: unknown fields
 // are rejected.
 import { z } from 'zod';
-import { CHECK_PRICE, INSTITUTION_TYPES, MAX_GRACE_DAYS, MAX_PAYMENT_APPS, PAYMENT_APP_MAX, PAYMENT_METHODS, REFERENCE_PATTERN, normalizeDomain } from '../../../src/utils/billing.js';
+import { CHECK_PRICE, INSTITUTION_TYPES, MAX_GRACE_DAYS, MAX_PAYMENT_APPS, PAYMENT_APP_MAX, PAYMENT_METHODS, REFERENCE_PATTERN, monthsBetween, normalizeDomain } from '../../../src/utils/billing.js';
 
 const reason = z.string().trim().min(3, 'Give a reason.').max(500);
 const optionalReason = z.string().trim().max(500).optional();
@@ -122,6 +122,24 @@ export const paymentBody = z
     paidOn: isoDay,
   })
   .strict();
+
+// What the college admin's Usage and Activity log filter by (PEER-51).
+export const MAX_USAGE_MONTHS = 12;
+const month = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Use a month like 2026-11.');
+/** One month, or every month from `from` to `to`; neither means this month. */
+export const usageQuery = z
+  .object({ month: month.optional(), from: month.optional(), to: month.optional() })
+  .strict()
+  .refine((q) => !q.from === !q.to, 'Give both the first and the last month.')
+  .refine((q) => {
+    if (!q.from || !q.to) return true;
+    const count = monthsBetween(q.from, q.to).length;
+    return count >= 1 && count <= MAX_USAGE_MONTHS;
+  }, `Choose between 1 and ${MAX_USAGE_MONTHS} months.`);
+export const activityQuery = z
+  .object({ from: isoDay.optional(), to: isoDay.optional() })
+  .strict()
+  .refine((q) => !q.from || !q.to || q.from <= q.to, 'The start date is after the end date.');
 
 // One AI check for one document (singleChecks.js): a plan payment without the plan.
 const fileId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
