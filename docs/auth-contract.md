@@ -139,7 +139,8 @@ Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "colleg
 | `PATCH /api/billing/colleges/:id` | superAdmin | `{ name, type, emailDomain, reason? }` | Changes the institution. A new domain must be free (`409 DOMAIN_TAKEN`); the old one is let go. The name also changes on its plan and open invitations |
 | `POST /api/billing/colleges/:id/remove` | superAdmin | `{ reason }` | Removes it. Refused with `409` while it has a running plan (`PLAN_RUNNING`), a payment waiting (`PAYMENT_PENDING`), lecturers (`LECTURERS_REMAIN`), classes (`CLASSES_REMAIN`) or workspaces (`WORKSPACES_REMAIN`). Its admins become students and are signed out; seats, invitations, the domain and the plan record go; payments and the audit log stay |
 | `GET /api/college/classes` | collegeAdmin | – | `{ classes: [{ id, name, lecturers, students, createdAt, modules, orphaned }], students, formerLecturers }` for their college (PEER-41: `formerLecturers` hold classes or modules but are no longer lecturers there) |
-| `GET /api/college/activity` | collegeAdmin | – | `{ entries }`: the newest 200 audit entries whose `collegeIds` contain their college |
+| `GET /api/college/activity` | collegeAdmin | `?from=YYYY-MM-DD&to=YYYY-MM-DD`, both optional | `{ entries }`: the newest 200 audit entries whose `collegeIds` contain their college, on those days (PEER-51) |
+| `GET /api/college/usage` | collegeAdmin | `?month=YYYY-MM`, or `?from=YYYY-MM&to=YYYY-MM` (up to 12 months) | AI checks in total, per month (`byMonth`) and per lecturer (`byLecturer`); this month by default |
 | `POST /api/college/invites/:email/resend` | collegeAdmin | – | Emails an open invitation again. `503 EMAIL_OFF` without email set up, `502 EMAIL_FAILED` when sending fails |
 
 A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NOT_ACCEPTED`).

@@ -153,6 +153,16 @@ export function lastMonths({ count = 6, now = Date.now() } = {}) {
   });
 }
 
+/** Every month from "2026-09" to "2026-11", both included; [] when they are the wrong way round. */
+export function monthsBetween(from, to) {
+  const index = (key) => {
+    const [y, m] = key.split('-').map(Number);
+    return y * 12 + m - 1;
+  };
+  const start = index(from);
+  return Array.from({ length: Math.max(0, index(to) - start + 1) }, (_, i) => monthKey(Date.UTC(Math.floor((start + i) / 12), (start + i) % 12, 1)));
+}
+
 function csvCell(value) {
   const text = value == null ? '' : String(value);
   // A leading = + - @ would run as a formula in a spreadsheet; prefix it with an apostrophe.

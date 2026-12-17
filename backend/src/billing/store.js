@@ -19,6 +19,7 @@ import {
   emailMatchesDomain,
   isCovered,
   monthKey,
+  monthsBetween,
   nextPeriod,
   paymentAppsOf,
   planMonth,
@@ -884,9 +885,13 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     },
 
     /** Audit entries about this college only, newest first (PEER-36). */
-    async activity(collegeId, { max = 200 } = {}) {
+    /** The newest entries about this college, on the days chosen ("YYYY-MM-DD", UTC, both included). */
+    async activity(collegeId, { from, to, max = 200 } = {}) {
       await requireCollege(collegeId);
-      const snap = await col('auditLog').where('collegeIds', 'array-contains', collegeId).orderBy('at', 'desc').limit(max).get();
+      let found = col('auditLog').where('collegeIds', 'array-contains', collegeId);
+      if (from) found = found.where('at', '>=', new Date(`${from}T00:00:00Z`));
+      if (to) found = found.where('at', '<', new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS));
+      const snap = await found.orderBy('at', 'desc').limit(max).get();
       return {
         entries: snap.docs.map((d) => ({
           id: d.id,
@@ -961,27 +966,42 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       return { modules, workspaces };
     },
 
-    async usage(collegeId, month = monthKey(now())) {
+    /** AI checks from one month to another (both included; this month when none is given). */
+    async usage(collegeId, { from = monthKey(now()), to = from } = {}) {
       const college = await requireCollege(collegeId);
-      const [snap, profiles, subSnap, year] = await Promise.all([
-        col('usage').doc(collegeId).collection('months').doc(month).get(),
+      const keys = monthsBetween(from, to);
+      const [snaps, profiles, subSnap, year] = await Promise.all([
+        Promise.all(keys.map((key) => col('usage').doc(collegeId).collection('months').doc(key).get())),
         collegeLecturerProfiles(college),
         col('subscriptions').doc(collegeId).get(),
-        col('usage').doc(collegeId).collection('years').doc(month.slice(0, 4)).get(),
+        col('usage').doc(collegeId).collection('years').doc(to.slice(0, 4)).get(),
       ]);
-      const data = snap.exists ? snap.data() : {};
+      const byMonth = snaps.map((snap, i) => {
+        const d = snap.exists ? snap.data() : {};
+        return {
+          month: keys[i],
+          checks: d.checks || 0,
+          checked: d.checked || 0,
+          unchecked: d.unchecked || 0,
+          byLecturer: Object.fromEntries(Object.entries(d.byLecturer || {}).filter(([, count]) => count > 0)),
+        };
+      });
+      const total = (key) => byMonth.reduce((sum, m) => sum + m[key], 0);
+      const counts = new Map();
+      for (const m of byMonth) for (const [uid, count] of Object.entries(m.byLecturer)) counts.set(uid, (counts.get(uid) || 0) + count);
       const current = subSnap.exists ? planMonth(subSnap.data(), now()) : null;
       const period = current && (await col('usage').doc(collegeId).collection('periods').doc(current.key).get());
       const names = new Map(profiles.map((p) => [p.uid, p.name || p.email || 'Lecturer']));
-      const byLecturer = Object.entries(data.byLecturer || {})
-        .filter(([, count]) => count > 0)
+      const byLecturer = [...counts]
         .map(([uid, count]) => ({ uid, name: names.get(uid) || 'Former lecturer', count }))
         .sort((a, b) => b.count - a.count);
       return {
-        month,
-        checks: data.checks || 0,
-        checked: data.checked || 0,
-        unchecked: data.unchecked || 0,
+        from,
+        to,
+        checks: total('checks'),
+        checked: total('checked'),
+        unchecked: total('unchecked'),
+        byMonth,
         // The limit is for the plan's own month, which rarely starts on the 1st.
         planMonth: { checks: (period?.exists && period.get('checks')) || 0, endsAt: current?.endsAt ?? null },
         limit: subSnap.exists ? Number(subSnap.get('aiPerMonth')) || 0 : 0,

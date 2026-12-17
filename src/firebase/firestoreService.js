@@ -1037,22 +1037,6 @@ export async function getPaymentTotals({ months = 6, now = Date.now() } = {}) {
 }
 
 /**
- * Approved money per plan, all time (super admin, PEER-36). Firestore does the adding up, one
- * count-and-sum per plan plus the single AI checks. Adding up an amount needs an index of its own
- * (firestore.indexes.json: status, plan.id, amount), which the emulator does not check.
- */
-export async function getPaymentTotalsByPlan(plans = []) {
-  const ids = [...plans.map((p) => ({ id: p.id, name: p.name })), { id: 'single-check', name: 'One AI check' }];
-  return Promise.all(
-    ids.map(async ({ id, name }) => {
-      const q = query(collection(db(), 'payments'), where('status', '==', 'approved'), where('plan.id', '==', id));
-      const data = (await getAggregateFromServer(q, { count: count(), total: sum('amount') })).data();
-      return { id, name: name || id, count: data.count, total: data.total || 0 };
-    })
-  );
-}
-
-/**
  * The super admin's home (PEER-36): AI checks used this calendar month across every college (one
  * small read per college) and how many accounts there are (counted by Firestore).
  */
@@ -1065,7 +1049,7 @@ export async function getPlatformMonth(collegeIds = [], { now = Date.now() } = {
   return { month: key, checks: usage.reduce((a, b) => a + b, 0), accounts: users.data().count };
 }
 
-/** Every payment, newest first, read once for the CSV export. */
+/** Every payment, newest first, read once for the Reports screen (PEER-51) and its CSV. */
 export async function getAllPayments() {
   const snap = await getDocs(query(collection(db(), 'payments'), orderBy('submittedAt', 'desc')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
