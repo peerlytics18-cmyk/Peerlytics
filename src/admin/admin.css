@@ -126,7 +126,7 @@
 .pl-admin .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 
 .pl-admin .banner { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; border-radius: 10px; padding: 10px 14px; font-size: 13px; border: 1px solid transparent; }
-.pl-admin .banner .t { flex: 1; min-width: 220px; }
+.pl-admin .banner .t { flex: 1; min-width: min(220px, 100%); overflow-wrap: anywhere; }
 .pl-admin .banner strong { display: block; }
 .pl-admin .banner .t span { color: var(--fg); }
 .pl-admin .b-warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 25%, transparent); }

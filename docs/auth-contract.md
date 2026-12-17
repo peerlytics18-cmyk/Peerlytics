@@ -197,6 +197,13 @@ A notification's `link` is never an address: it is `{ view: 'workspace', groupId
 - It does what an admin's delete does (above), and also takes the student out of their class (`studentCount` goes down) and deletes their inbox. A lecturer who must hand over gets `409 HAND_OVER_REQUIRED`; there is no `successorId` here, because the college admin chooses.
 - The whole table of who may create, read, update and delete what is `docs/crud.md`.
 
+### Settings: name, test notification and two-step sign-in (PEER-45)
+
+- `PATCH /api/account/name` `{ name }`, every role: once every 30 days (`409 NAME_TOO_SOON`; `409 NAME_UNCHANGED` for the same name). It saves `users/{uid}.name` and `nameChangedAt`; `firestore.rules` refuse both from the browser.
+- `POST /api/account/test-notification`, every role: one notification in the caller's own inbox, at most 3 a minute.
+- `POST /api/billing/users/:id/reset-two-step` `{ reason }`, super admin: removes the authenticator app, signs the person out and writes the audit log.
+- Passwords are checked by Firebase in the browser. After 5 wrong tries the app makes that browser wait 15 minutes (`src/utils/tryLimit.js`). This is a courtesy limit that clearing the browser's data removes; Firebase's own limit on its servers is the real protection.
+
 ## 6. Setup and migration
 
 - **First superAdmin:** a one-off script in `backend/src/auth/` run with `FIREBASE_SERVICE_ACCOUNT` set, for example `node backend/src/auth/set-role.js <uid> superAdmin`. It is not an HTTP route.

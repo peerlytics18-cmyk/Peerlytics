@@ -4,6 +4,7 @@ import { signInWithGoogle } from '../firebase/authService';
 import { useAuth } from '../context/AuthContext';
 import { mapAuthError } from '../utils/authErrors';
 import { authSecondaryBtnStyle, authSubtitleStyle } from './authStyles';
+import { useCodePrompt } from './useCodePrompt';
 
 // Google's "G" in its standard colours. Decorative: the button's text says what it does.
 function GoogleLogo() {
@@ -23,12 +24,13 @@ export default function GoogleSignInButton({ darkMode, disabled, onError }) {
   const navigate = useNavigate();
   const { applyProfile } = useAuth();
   const [loading, setLoading] = useState(false);
+  const { withCode, codePrompt } = useCodePrompt(darkMode);
 
   const handleClick = async () => {
     onError?.('');
     setLoading(true);
     try {
-      applyProfile(await signInWithGoogle());
+      applyProfile(await withCode(signInWithGoogle));
       navigate('/dashboard', { replace: true });
     } catch (err) {
       onError?.(mapAuthError(err));
@@ -39,6 +41,7 @@ export default function GoogleSignInButton({ darkMode, disabled, onError }) {
 
   return (
     <>
+      {codePrompt}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 12px' }}>
         <span style={{ flex: 1, height: 1, background: darkMode ? '#2a2a2a' : '#dce5e0' }} />
         <span style={{ ...authSubtitleStyle(darkMode), fontSize: 12 }}>or</span>

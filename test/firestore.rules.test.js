@@ -201,7 +201,10 @@ test('denies changing or removing your own role', async () => {
 test('allows updating your own profile fields other than role', async () => {
   await seedUser('student-3', { uid: 'student-3', name: 'S', role: 'student', classSection: '' });
   const db = testEnvironment.authenticatedContext('student-3').firestore();
-  await assertSucceeds(updateDoc(doc(db, 'users/student-3'), { name: 'Renamed', classSection: 'CS Year 2' }));
+  await assertSucceeds(updateDoc(doc(db, 'users/student-3'), { classSection: 'CS Year 2' }));
+  // PEER-45: names change through the server, which keeps the 30 days.
+  await assertFails(updateDoc(doc(db, 'users/student-3'), { name: 'Renamed' }));
+  await assertFails(updateDoc(doc(db, 'users/student-3'), { nameChangedAt: null }));
 });
 
 // PEER-42: deleting an account goes through POST /api/account/delete (fresh sign-in, hand-over,
@@ -611,7 +614,7 @@ test('users cannot set their own collegeId or suspended flag', async () => {
   const db = as('self-1', 'lecturer');
   await assertFails(update(doc(db, 'users/self-1'), { collegeId: 'col-a' }));
   await assertFails(update(doc(db, 'users/self-1'), { suspended: false }));
-  await assertSucceeds(update(doc(db, 'users/self-1'), { name: 'New name' }));
+  await assertSucceeds(update(doc(db, 'users/self-1'), { theme: 'dark' }));
   await assertFails(setDoc(doc(as('self-2', 'lecturer'), 'users/self-2'), { name: 'X', collegeId: 'col-a' }));
 });
 

@@ -103,7 +103,7 @@ PEER-37: lecturers edit and delete modules, announcements, assignments and empty
 
 | Table | Firestore | Status |
 |---|---|---|
-| `users` | `users/{uid}` (also `theme`: `light`, `dark` or `system`, and `language`: `en` or `dz`, saved from Profile settings, PEER-35) | Used |
+| `users` | `users/{uid}` (also `theme`: `light`, `dark` or `system`, and `language`: `en` or `dz`, saved from Settings, PEER-35; `name` and `nameChangedAt` are written only by the server, PEER-45) | Used |
 | `colleges`, `college_domains`, `licences` | `colleges`, `collegeDomains`, `colleges/{id}/licences` | Used |
 | `classes`, `class_members` | `classes`, `classes/{id}/members` | Used |
 | `courses`, `announcements`, `assignments` | the same names; announcements under their course | Used |

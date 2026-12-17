@@ -1,49 +1,60 @@
-// PEER-43: "Notifications on this device" in Profile settings. Nothing shows while the
-// push_enabled flag is off, so there is never a switch that does nothing.
+// "Notifications on this device" in Settings, for every role (PEER-45; PEER-43 showed it to
+// students and lecturers only). When push can't be offered here, it says why.
 import React, { useState } from 'react';
+import { sendTestNotification } from '../api';
 import { useFlag } from '../flags/FlagsProvider';
 import { PUSH_REASONS, disablePush, enablePush, pushUnavailableReason, storedToken } from './push';
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY || '';
 
-export default function PushSetting({ uid, darkMode = false }) {
+export default function PushSetting({ uid, onMessage }) {
   const flag = useFlag('push_enabled');
   const [on, setOn] = useState(() => Boolean(storedToken()));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const reason = pushUnavailableReason({ flag, vapidKey: VAPID_KEY });
-  if (reason === 'off' || !uid) return null;
 
-  const sub = darkMode ? 'text-ink-400' : 'text-slate-600';
-  const toggle = async () => {
+  const run = async (action, failed) => {
     setBusy(true);
     setError('');
     try {
-      if (on) await disablePush(uid);
-      else await enablePush(uid, VAPID_KEY);
-      setOn(!on);
+      await action();
     } catch (err) {
-      setError(err?.code === 'push/denied' ? PUSH_REASONS.blocked : 'Push notifications could not be changed. Try again.');
+      setError({ 'push/denied': PUSH_REASONS.blocked, TOO_MANY_TRIES: err?.message }[err?.code] || failed);
     } finally {
       setBusy(false);
     }
   };
+  const toggle = () => run(async () => {
+    if (on) await disablePush(uid);
+    else await enablePush(uid, VAPID_KEY);
+    setOn(!on);
+  }, 'Push notifications could not be changed. Try again.');
+  const test = () => run(async () => {
+    await sendTestNotification();
+    onMessage('Sent. It should reach the bell and this device within a few seconds.');
+  }, 'The test could not be sent. Try again.');
 
   return (
-    <section className={`mt-6 pt-5 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`} aria-labelledby="push-title">
-      <h3 id="push-title" className="m-0 mb-2 text-sm font-bold">Notifications on this device</h3>
+    <section className="st-card" aria-labelledby="push-title">
+      <h3 id="push-title">Notifications on this device</h3>
+      <p>The bell always keeps every notification. Turn this on to see new ones on this device too, even when Peerlytics is closed.</p>
       {reason ? (
-        <p className={`m-0 text-xs ${sub}`}>{PUSH_REASONS[reason]}</p>
+        <p className="st-hint" role="note">{PUSH_REASONS[reason]}</p>
       ) : (
         <>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <label className="st-check">
             <input type="checkbox" checked={on} disabled={busy} onChange={toggle} />
-            Show new notifications here, also when Peerlytics is closed
+            Show notifications on this device
           </label>
-          <p className={`mt-1 mb-0 text-xs ${sub}`}>The bell keeps every notification either way. Turn this on for each device you use.</p>
+          {on && (
+            <div className="st-row">
+              <button type="button" className="pd-btn" onClick={test} disabled={busy}>Send a test notification</button>
+            </div>
+          )}
         </>
       )}
-      {error && <p role="alert" className="mt-2 mb-0 text-xs text-rose-600">{error}</p>}
+      {error && <p role="alert" className="pd-err">{error}</p>}
     </section>
   );
 }

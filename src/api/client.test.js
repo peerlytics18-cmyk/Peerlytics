@@ -354,3 +354,16 @@ test('PEER-41/42: who takes over is sent only when chosen; deleting your own acc
     ['POST', '/api/account/delete', { confirm: 'DELETE' }],
   ]);
 });
+
+test('PEER-45: your name, a test notification and a two-step reset go to the server', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: {} });
+  const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
+  await api.changeMyName('Pema');
+  await api.sendTestNotification();
+  await api.resetTwoStep('u/1', { reason: 'Lost phone' });
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url, JSON.parse(c.init.body)]), [
+    ['PATCH', '/api/account/name', { name: 'Pema' }],
+    ['POST', '/api/account/test-notification', {}],
+    ['POST', '/api/billing/users/u%2F1/reset-two-step', { reason: 'Lost phone' }],
+  ]);
+});

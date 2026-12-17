@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { PasswordInput, FieldError } from './AuthFields';
 import AuthAlert from './AuthAlert';
+import { useCodePrompt } from './useCodePrompt';
 import { deleteMyAccount } from '../firebase/authService';
 import { deleteOwnAccount } from '../api';
 import { deleteAccountErrors, deleteAccountMessage } from '../utils/signupLogic';
@@ -16,6 +17,7 @@ export default function DeleteAccountForm({ user, darkMode, onDeleted }) {
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const { withCode, codePrompt } = useCodePrompt(darkMode);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -25,7 +27,7 @@ export default function DeleteAccountForm({ user, darkMode, onDeleted }) {
     if (Object.keys(problems).length) return;
     setBusy(true);
     try {
-      await deleteMyAccount(hasPassword ? password : null, deleteOwnAccount);
+      await withCode((askCode) => deleteMyAccount(hasPassword ? password : null, deleteOwnAccount, askCode));
       onDeleted?.();
     } catch (err) {
       setError(deleteAccountMessage(err));
@@ -36,6 +38,7 @@ export default function DeleteAccountForm({ user, darkMode, onDeleted }) {
   const input = `w-full px-3 py-2.5 rounded-lg border outline-none ${darkMode ? 'bg-white/5 text-ink-100 border-ink-700' : 'bg-slate-50 text-slate-900 border-slate-200'}`;
   return (
     <form onSubmit={submit} aria-label="Delete my account" className="mt-3 grid gap-3">
+      {codePrompt}
       <p style={{ ...authSubtitleStyle(darkMode), fontSize: 13, lineHeight: 1.5, margin: 0 }}>
         Your sign-in, profile and notifications are deleted, and you leave your workspaces and class. Work already handed in stays with
         your group and lecturer, as the privacy notice says. This can’t be undone.

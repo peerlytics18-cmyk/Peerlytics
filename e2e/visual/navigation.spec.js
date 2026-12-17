@@ -113,14 +113,14 @@ test('Back and Forward return to the previous screen, including the module you c
 test('a student deletes their own account after typing their password again', async ({ page }) => {
   await signIn(page, LEAVER.email);
   await page.getByRole('button', { name: /^Profile settings for / }).first().click();
-  await page.getByRole('button', { name: 'Delete my account' }).click();
+  await page.getByRole('tab', { name: 'Delete account' }).click();
   const form = page.getByRole('form', { name: 'Delete my account' });
   await form.getByRole('button', { name: 'Delete my account' }).click();
   await expect(form.getByText('Type DELETE in capital letters.')).toBeVisible();
   await form.getByLabel('Your password', { exact: true }).fill('not-the-password');
   await form.getByLabel('Type DELETE to confirm').fill('DELETE');
   await form.getByRole('button', { name: 'Delete my account' }).click();
-  await expect(form.getByText('Your current password is not right.')).toBeVisible();
+  await expect(form.getByText(/Your current password is not right\./)).toBeVisible();
   expect((await db.doc(`users/${LEAVER.uid}`).get()).exists).toBe(true);
   await form.getByLabel('Your password', { exact: true }).fill(PASSWORD);
   await shot(page, 'delete-account');

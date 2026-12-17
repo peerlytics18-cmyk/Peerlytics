@@ -26,6 +26,7 @@ const emulatorEnv = {
   VITE_FLAG_DOC_TABS_ENABLED: String(LIVE),
   VITE_FLAG_DOCX_EXPORT_ENABLED: 'true',
   VITE_FLAG_AI_CHECKS_AVAILABLE: AI,
+  VITE_FLAG_MFA_ENABLED: 'true',
   BROWSER: 'none',
 };
 

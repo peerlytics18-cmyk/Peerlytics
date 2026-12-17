@@ -4,6 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { createHealthRouter } from './routes/health.js';
+import { createAccountRouter } from './src/account/routes.js';
 import { createAdminRouter } from './src/admin/routes.js';
 import { createBillingRouter } from './src/billing/routes.js';
 import { sendError } from './src/auth/errors.js';
@@ -37,6 +38,7 @@ export function createApp({ config, metrics = createMetrics(), getClients = getA
   app.use('/api', createHealthRouter());
 
   app.use('/api', createAuthRouter({ getClients }));
+  app.use('/api', createAccountRouter({ getClients }));
   app.use('/api', createWorkspaceRouter({ getClients }));
   app.use('/api', createNotificationRouter({ getClients }));
   app.use('/api', createSubmissionRouter({ getClients }));

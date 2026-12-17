@@ -45,7 +45,7 @@ function BellIcon() {
  * @param {{ uid: string, darkMode?: boolean, onOpen: (link: object) => void, buttonClassName?: string, buttonStyle?: object }} props
  *   onOpen gets a link from cleanLink(); the host decides how to show that screen.
  */
-export default function NotificationBell({ uid, darkMode = false, onOpen, buttonClassName = '', buttonStyle }) {
+export default function NotificationBell({ uid, darkMode = false, onOpen, onSettings, buttonClassName = '', buttonStyle }) {
   const [raw, setRaw] = useState([]);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
@@ -152,6 +152,11 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, button
               </li>
             ))}
           </ul>
+          {onSettings && (
+            <div className="nb-foot">
+              <button type="button" className="nb-link" onClick={() => { setOpen(false); onSettings(); }}>Notification settings</button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -10,6 +10,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   doc_tabs_enabled: false,
   offline_enabled: false,
   push_enabled: false,
+  mfa_enabled: false,
   csv_invite_enabled: false,
   docx_export_enabled: false,
   licensing_enabled: false,

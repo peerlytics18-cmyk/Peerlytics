@@ -1,7 +1,9 @@
-// "Change password" for a signed-in user, used in the profile panel and the admin screens.
+// "Change password" for a signed-in user, in Settings (every role). It asks before it saves (PEER-45).
 import React, { useState } from 'react';
 import { PasswordInput, PasswordStrength, FieldError } from './AuthFields';
 import AuthAlert from './AuthAlert';
+import { ConfirmDialog } from './Dialog';
+import { useCodePrompt } from './useCodePrompt';
 import { changePassword } from '../firebase/authService';
 import { changePasswordErrors, mapChangePasswordError } from '../utils/signupLogic';
 import { authBtnStyle, authSubtitleStyle } from './authStyles';
@@ -14,6 +16,8 @@ export default function ChangePasswordForm({ user, darkMode, onDone }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const { withCode, codePrompt } = useCodePrompt(darkMode);
 
   if (!user?.hasPassword) {
     return (
@@ -23,16 +27,20 @@ export default function ChangePasswordForm({ user, darkMode, onDone }) {
     );
   }
 
-  const submit = async (e) => {
+  const submit = (e) => {
     e.preventDefault();
     const problems = changePasswordErrors({ current, next, confirm });
     setErrors(problems);
     setError('');
     setDone(false);
-    if (Object.keys(problems).length) return;
+    if (!Object.keys(problems).length) setAsking(true);
+  };
+
+  const save = async () => {
+    setAsking(false);
     setSaving(true);
     try {
-      await changePassword(current, next);
+      await withCode((askCode) => changePassword(current, next, askCode));
       setCurrent(''); setNext(''); setConfirm('');
       setDone(true);
       onDone?.();
@@ -45,6 +53,12 @@ export default function ChangePasswordForm({ user, darkMode, onDone }) {
 
   return (
     <form onSubmit={submit} noValidate aria-label="Change password">
+      {codePrompt}
+      {asking && (
+        <ConfirmDialog title="Change your password?" confirmLabel="Yes, change it" darkMode={darkMode} onClose={() => setAsking(false)} onConfirm={save}>
+          <p>You stay signed in here. Your other devices will have to sign in again with the new password.</p>
+        </ConfirmDialog>
+      )}
       <PasswordInput id="cp-current" label="Current password" value={current} onChange={setCurrent} darkMode={darkMode} autoComplete="current-password" disabled={saving} error={errors.current} />
       <PasswordInput id="cp-next" label="New password" value={next} onChange={setNext} darkMode={darkMode} disabled={saving} error={errors.next} />
       <PasswordStrength password={next} darkMode={darkMode} />

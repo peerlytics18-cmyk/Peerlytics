@@ -256,6 +256,11 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.deleteOwnAccount(req.user));
   }));
 
+  router.post('/billing/users/:id/reset-two-step', superAdmin, wrap(async (req, res) => {
+    const uid = id(req, res);
+    const body = uid && parse(reasonBody, req.body, res);
+    return body ? res.json(await req.store.resetTwoStep(uid, body, req.actor)) : undefined;
+  }));
   router.patch('/billing/users/:id', superAdmin, editAccount);
   router.post('/billing/users/:id/delete', superAdmin, deleteAccount);
   router.patch('/college/lecturers/:id', collegeAdmin, editAccount);

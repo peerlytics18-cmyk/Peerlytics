@@ -32,6 +32,7 @@ export function buildSessionUser({ fbUser, claims, profile }) {
     collegeId: resolveCollegeId(claims),
     groupId: profile?.groupId ?? null,
     classSection: profile?.classSection || '',
+    nameChangedAt: profile?.nameChangedAt?.toMillis?.() ?? null, // PEER-45: once in 30 days
     // Profile settings (PEER-35); null when never chosen, so this device's choice stays.
     theme: THEMES.includes(profile?.theme) ? profile.theme : null,
     language: LANGUAGES.includes(profile?.language) ? profile.language : null,

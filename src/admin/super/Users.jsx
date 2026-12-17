@@ -23,6 +23,7 @@ export default function Users({ user }) {
   const [suspending, setSuspending] = useState(null); // { row, reason }
   const [editing, setEditing] = useState(null); // { row, name }
   const [deleting, setDeleting] = useState(null); // { row, reason, confirm }
+  const [resetting, setResetting] = useState(null); // { row, reason }: two-step sign-in (PEER-45)
   const [errors, setErrors] = useState({});
   const [filters, setFilters] = useState({ role: 'all', collegeId: 'all', status: 'all' });
   const setFilter = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
@@ -68,6 +69,17 @@ export default function Users({ user }) {
     if (Object.keys(e).length) return;
     const r = await run(() => billingApi.editUser(editing.row.uid, { name }), `${name} is saved.`);
     if (r.ok) setEditing(null);
+  };
+
+  const saveReset = async () => {
+    const rErr = reasonError(resetting.reason);
+    setErrors({ reason: rErr });
+    if (rErr) return;
+    const r = await run(
+      () => billingApi.resetTwoStep(resetting.row.uid, { reason: resetting.reason.trim() }),
+      `${resetting.row.name} can sign in with the password alone.`
+    );
+    if (r.ok) setResetting(null);
   };
 
   const saveDelete = async () => {
@@ -233,6 +245,24 @@ export default function Users({ user }) {
             <input maxLength={100} value={editing.name} onChange={(e) => setEditing((d) => ({ ...d, name: e.target.value }))} />
           </Field>
           <p className="s" style={{ margin: 0 }}>Email: {editing.row.email}. To change the role or college, use Change role.</p>
+          <div style={{ marginTop: 12 }}>
+            <Button variant="secondary" size="sm" onClick={() => { setResetting({ row: editing.row, reason: '' }); setEditing(null); setErrors({}); }}>Lost their phone? Reset two-step sign-in</Button>
+          </div>
+        </Modal>
+      )}
+
+      {resetting && (
+        <Modal
+          title={`Reset two-step sign-in for ${resetting.row.name}?`}
+          onClose={() => setResetting(null)}
+          footer={<><Button variant="secondary" onClick={() => setResetting(null)}>Cancel</Button><Button variant="danger" onClick={saveReset} disabled={busy}>Reset</Button></>}
+        >
+          <Banner tone="warn" title="Make sure it is really them.">
+            Their password alone will be enough to sign in until they set it up again. They are signed out everywhere.
+          </Banner>
+          <Field label="Reason (written to the audit log)" error={errors.reason}>
+            <textarea value={resetting.reason} onChange={(e) => setResetting((d) => ({ ...d, reason: e.target.value }))} />
+          </Field>
         </Modal>
       )}
 
