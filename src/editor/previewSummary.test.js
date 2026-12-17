@@ -54,7 +54,7 @@ test('the print page has the title, the document and A4 print rules, and escapes
   assert.match(page, /^<!DOCTYPE html>/);
   assert.match(page, /<title>Report &lt;draft&gt;<\/title>/);
   assert.match(page, /<p>ADS · Group 1<\/p>/);
-  assert.match(page, /@page \{ size: A4;/);
+  assert.match(page, /@page \{ size: 21cm 29\.7cm;/);
   assert.ok(page.includes('<main><h1 data-tab-id="a">Intro</h1><p>Text</p></main>'));
   assert.doesNotMatch(buildPrintHtml({ title: 'T', html: '' }), /<p><\/p>/);
 });

@@ -60,6 +60,8 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Settings and security (PEER-45).** Every role opens the same `src/settings/SettingsPanel.jsx` (Profile, Security, Notifications, Appearance). Boxes that ask or confirm use `src/components/Dialog.jsx` (`ConfirmDialog`). A name changes only through `PATCH /api/account/name`, once every 30 days. Two-step sign-in (TOTP, `src/firebase/twoStep.js`, `useCodePrompt.jsx`) sits behind `mfa_enabled` and needs the setup in `docs/firebase-setup.md`; any password check must pass `askCode`. Five wrong passwords make the browser wait 15 minutes (`utils/tryLimit.js`).
 
+**Page setup (PEER-47).** Fonts, spacing, indents and page breaks are attributes in `src/editor/blockStyle.js`, shared by the schema and the server's `yjsHtml.js` (add a style there, never in one of them alone). Paper, margins, header, footer and page numbers are `files/{f}.pageSetup`, read only through `normalizePageSetup()` in `src/utils/pageSetup.js` and used by the editor, preview, printing and Word. See `docs/editor.md`.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.

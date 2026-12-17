@@ -1,39 +1,42 @@
 // Print a document, or save it as PDF from the print dialog (PEER-33). The page is built on
 // its own in a hidden frame, so none of the app's screens, menus or colours are printed and a
-// long document runs over as many A4 pages as it needs. The browser makes the PDF, with real,
+// long document runs over as many pages as it needs. The browser makes the PDF, with real,
 // selectable text. `html` must already be sanitised (utils/sanitizeHtml.js).
+
+import { pageCss } from './pageSetup.js';
 
 const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export const PRINT_CSS = `
-@page { size: A4; margin: 22mm 20mm; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; font: 11.5pt/1.55 Arial, "Helvetica Neue", sans-serif; color: #1a1a1a; }
+body { margin: 0; font: 11pt/1.5 Arial, "Helvetica Neue", sans-serif; color: #1a1a1a; }
 header.doc-head { border-bottom: 1px solid #ccc; margin-bottom: 18px; padding-bottom: 8px; }
 header.doc-head h1 { margin: 0; font-size: 20pt; }
 header.doc-head p { margin: 4px 0 0; color: #555; font-size: 10pt; }
 h1, h2, h3 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }
-h1 { font-size: 17pt; margin: 22px 0 8px; } h2 { font-size: 14pt; margin: 18px 0 6px; } h3 { font-size: 12pt; margin: 14px 0 6px; }
-p { margin: 0 0 8px; orphans: 3; widows: 3; }
+h1 { font-size: 20pt; margin: 22px 0 8px; } h2 { font-size: 16pt; margin: 18px 0 6px; } h3 { font-size: 13pt; margin: 14px 0 6px; }
+[data-page-break="true"] { break-before: page; page-break-before: always; }
+p { margin: 0 0 0.75em; orphans: 3; widows: 3; }
 img { max-width: 100%; height: auto; break-inside: avoid; }
-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; break-inside: auto; }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 8px 0 12px; break-inside: auto; }
 td, th { border: 1px solid #999; padding: 4px 6px; vertical-align: top; }
-th { background: #f0f0f0; }
+th { background: #f0f0f0; text-align: left; }
+td > p, th > p { margin: 0; min-height: 1.5em; }
 tr { break-inside: avoid; }
 blockquote { margin: 8px 0 8px 12px; padding-left: 12px; border-left: 3px solid #bbb; color: #333; }
 pre, code { font-family: Consolas, "Courier New", monospace; font-size: 10pt; }
 pre { white-space: pre-wrap; background: #f6f6f6; padding: 8px; }
 ul[data-type="taskList"] { list-style: none; padding-left: 4px; }
-li[data-checked="true"] > div::before { content: "☑ "; }
-li[data-checked="false"] > div::before { content: "☐ "; }
+li[data-checked="true"] > p:first-child::before { content: "☑ "; }
+li[data-checked="false"] > p:first-child::before { content: "☐ "; }
 mark { background: #fff3a3; }
 .pe-flag { background: none; }
 `;
 
-/** The full page to print: a title block, then the document. */
-export function buildPrintHtml({ title, subtitle = '', html }) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title || 'Document')}</title><style>${PRINT_CSS}</style></head><body><header class="doc-head"><h1>${escapeHtml(title || 'Document')}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</header><main>${html || ''}</main></body></html>`;
+/** The full page to print: a title block, then the document, on the paper of its page setup. */
+export function buildPrintHtml({ title, subtitle = '', html, pageSetup = null }) {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title || 'Document')}</title><style>${pageCss(pageSetup)}${PRINT_CSS}</style></head><body><header class="doc-head"><h1>${escapeHtml(title || 'Document')}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</header><main>${html || ''}</main></body></html>`;
 }
 
 /** Open the print dialog for the page. Resolves when the dialog was opened. */

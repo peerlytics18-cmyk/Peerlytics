@@ -24,6 +24,7 @@ import {
   toggleMark,
   toggleTaskItem,
 } from './commands.js';
+import { backspaceSettings, changeIndent, setFontFamily, setLineHeight, setSpace, splitKeepingSettings, togglePageBreak } from './commands.js';
 import { filterSlashItems, runSlashItem, slashQuery } from './slash.js';
 import { buildPlugins, undoCommand } from './plugins.js';
 import { imageBytes, imageFitError, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES } from './images.js';
@@ -91,7 +92,7 @@ test('Google Docs paste: <b style="font-weight:normal"> is not bold, px sizes sn
   const doc = parse('<b style="font-weight:normal"><p><span style="font-size:16px;color:#ff0000">Red</span></p></b>');
   const text = doc.firstChild.firstChild;
   assert.equal(text.marks.some((m) => m.type.name === 'bold'), false);
-  assert.deepEqual({ ...text.marks.find((m) => m.type.name === 'textStyle').attrs }, { color: '#ff0000', fontSize: '12pt' });
+  assert.deepEqual({ ...text.marks.find((m) => m.type.name === 'textStyle').attrs }, { color: '#ff0000', fontSize: '12pt', fontFamily: null });
 });
 
 test('unsafe links, colours and pictures are dropped while reading HTML', () => {
@@ -178,7 +179,7 @@ test('colour and size combine in one span; removing one keeps the other', () => 
   state = run(state, setFontSize('14pt'));
   assert.equal(html(state.doc), '<p><span style="color: #c5221f; font-size: 14pt">word</span></p>');
   state = run(state, setTextColor(null));
-  assert.deepEqual({ ...markAttrs(state, schema.marks.textStyle) }, { color: null, fontSize: '14pt' });
+  assert.deepEqual({ ...markAttrs(state, schema.marks.textStyle) }, { color: null, fontSize: '14pt', fontFamily: null });
   state = run(state, setFontSize(null));
   assert.equal(html(state.doc), '<p>word</p>');
 });
@@ -293,4 +294,48 @@ test('a Yjs fragment written with the old node names opens in the new schema', (
   assert.deepEqual(names, ['heading', 'bulletList']);
   const back = yXmlFragmentToProseMirrorRootNode(fragment, schema);
   assert.equal(html(back), '<h2>Method</h2><ul><li><p><strong>step</strong></p></li></ul>');
+});
+
+// ---- Fonts, spacing, indents and page breaks (PEER-47) ----
+
+test('fonts join colour and size; a font that is not offered is dropped', () => {
+  let state = stateOf('<p>hello</p>', { from: 1, to: 6 });
+  state = run(run(state, setFontSize('12pt')), setFontFamily('Times New Roman'));
+  const out = html(state.doc);
+  assert.match(out, /font-size: 12pt; font-family: (&quot;|")Times New Roman(&quot;|"), serif/);
+  assert.equal(parse(out).firstChild.firstChild.marks[0].attrs.fontFamily, 'Times New Roman');
+  assert.equal(parse('<p><span style="font-family: Papyrus">x</span></p>').firstChild.firstChild.marks.length, 0);
+  assert.equal(html(run(run(state, setFontFamily(null)), setFontSize(null)).doc), '<p>hello</p>');
+});
+
+test('paragraph settings are saved, read back and kept when it becomes a heading', () => {
+  let state = stateOf('<p>hello</p>');
+  for (const cmd of [setLineHeight('1.5'), setSpace('spaceBefore', 12), setSpace('spaceAfter', 0), changeIndent(1), changeIndent(1), togglePageBreak, setHeading(2)]) state = run(state, cmd);
+  const out = html(state.doc);
+  assert.equal(out, '<h2 style="line-height: 1.5; margin-top: 12pt; margin-bottom: 0pt; margin-left: 72pt" data-page-break="true">hello</h2>');
+  assert.deepEqual(parse(out).firstChild.attrs, state.doc.firstChild.attrs);
+});
+
+test('values that are not offered never reach the page', () => {
+  const node = schema.nodes.paragraph.create({ textAlign: 'left; background: url(https://evil.example)', lineHeight: '9', indent: 99, spaceAfter: '1pt; color: red' });
+  assert.equal(html(schema.nodes.doc.create(null, node)), '<p></p>');
+});
+
+test('Enter keeps the spacing but not the page break; Backspace takes the break off, then the indent', () => {
+  let state = stateOf('<p style="line-height: 2; margin-left: 36pt" data-page-break="true">ab</p>', { from: 3 });
+  const next = run(state, splitKeepingSettings).doc;
+  assert.deepEqual([next.child(0).attrs.pageBreak, next.child(1).attrs.pageBreak], [true, null]);
+  assert.deepEqual([next.child(1).attrs.lineHeight, next.child(1).attrs.indent], ['2', 1]);
+  state = stateOf(state.doc, { from: 1 });
+  state = run(state, backspaceSettings);
+  assert.deepEqual([state.doc.firstChild.attrs.pageBreak, state.doc.firstChild.attrs.indent], [null, 1]);
+  state = run(state, backspaceSettings);
+  assert.equal(state.doc.firstChild.attrs.indent, null);
+  assert.equal(backspaceSettings(state), false);
+});
+
+test('a page break is not offered in lists and tables, and indenting a list item nests it', () => {
+  const state = stateOf('<ul><li><p>one</p></li><li><p>two</p></li></ul>', { from: 10 });
+  assert.equal(togglePageBreak(state), false);
+  assert.equal(html(run(state, changeIndent(1)).doc), '<ul><li><p>one</p><ul><li><p>two</p></li></ul></li></ul>');
 });

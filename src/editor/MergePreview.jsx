@@ -5,14 +5,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import { buildPrintHtml, printPage } from '../utils/printDocument';
+import { HeaderFooter, pageVars } from './PageFrame';
+import { normalizePageSetup } from '../utils/pageSetup';
 import { previewSummary } from './previewSummary';
 
 /**
  * html: the merged document, or null while sections load. sections: useSections' list (may be
  * empty). tabs: the export's per-section word counts. words: the total for a single body.
  */
-export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, onError }) {
+export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, onError }) {
   const pageRef = useRef(null);
+  const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const [printing, setPrinting] = useState(false);
   const clean = useMemo(() => (html == null ? null : sanitizeHtml(html)), [html]);
   const summary = useMemo(
@@ -29,7 +32,7 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
     if (clean == null) return;
     setPrinting(true);
     try {
-      await printPage(buildPrintHtml({ title, subtitle, html: clean }));
+      await printPage(buildPrintHtml({ title, subtitle, html: clean, pageSetup: setup }));
     } catch {
       onError?.('The print window could not open. Try again.');
     } finally {
@@ -97,12 +100,14 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
             </p>
           ) : (
             // The editor's own page classes, so the preview looks exactly like the document.
-            <article className="workspace-editor-gdoc-page pe-preview-page">
+            <article className="workspace-editor-gdoc-page pe-preview-page" style={pageVars(setup)}>
+              <HeaderFooter setup={setup} where="header" />
               <div className="ProseMirror pe-doc">
                 <h1 className="pe-preview-title">{title}</h1>
                 {/* sanitised above (utils/sanitizeHtml.js) */}
                 <div ref={pageRef} dangerouslySetInnerHTML={{ __html: clean }} />
               </div>
+              <HeaderFooter setup={setup} where="footer" />
             </article>
           )}
         </div>

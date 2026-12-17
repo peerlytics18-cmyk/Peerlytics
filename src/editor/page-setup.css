@@ -1,0 +1,17 @@
+/* Page setup dialog (PEER-47), inside components/Dialog.jsx. */
+.pd-medium { max-width: 680px; }
+.ps { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 22px; align-items: start; color: var(--fg); }
+.ps-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ps-text { grid-template-columns: minmax(0, 1fr) 100px; }
+.ps-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ps-sides { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ps-field { display: block; margin-bottom: 12px; }
+.ps-field > label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; }
+.ps-first { margin: 2px 0 12px; }
+.pd-body .ps-note { margin: 0; font-size: 12px; color: var(--muted); }
+.ps-sketch { width: 100%; max-height: 260px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font-family: Arial, sans-serif; }
+@media (max-width: 620px) {
+  .ps { grid-template-columns: minmax(0, 1fr); }
+  .ps-sketch { max-height: 200px; }
+  .ps-sides { grid-template-columns: 1fr 1fr; }
+}

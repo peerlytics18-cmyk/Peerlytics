@@ -7,9 +7,9 @@
 // documents/{fileId} and in versions parses back unchanged.
 import { Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { BLOCK_DEFAULTS, blockHtmlAttrs, readBlockAttrs, safeFontFamily, textStyleCss } from './blockStyle.js';
 
-const ALIGNMENTS = ['left', 'center', 'right', 'justify'];
-export const FONT_SIZES = ['9pt', '10pt', '11pt', '12pt', '14pt', '18pt', '24pt', '30pt'];
+export const FONT_SIZES = ['8pt', '9pt', '10pt', '11pt', '12pt', '14pt', '16pt', '18pt', '20pt', '24pt', '30pt', '36pt'];
 export const HEADING_LEVELS = [1, 2, 3];
 
 // Colours come from the toolbar's palette, but HTML can be pasted or stored by anyone, so
@@ -49,14 +49,7 @@ export function safeImageSrc(value) {
   return SAFE_IMAGE.test(v) ? v : null;
 }
 
-function alignOf(dom) {
-  const a = (dom.style?.textAlign || dom.getAttribute?.('align') || '').toLowerCase();
-  return ALIGNMENTS.includes(a) && a !== 'left' ? a : null;
-}
-
-function alignAttrs(node) {
-  return node.attrs.textAlign ? { style: `text-align: ${node.attrs.textAlign}` } : {};
-}
+const blockAttrs = Object.fromEntries(Object.entries(BLOCK_DEFAULTS).map(([name, value]) => [name, { default: value }]));
 
 const tables = tableNodes({ tableGroup: 'block', cellContent: 'block+', cellAttributes: {} });
 
@@ -66,21 +59,21 @@ const nodes = {
   paragraph: {
     group: 'block',
     content: 'inline*',
-    attrs: { textAlign: { default: null } },
-    parseDOM: [{ tag: 'p', getAttrs: (dom) => ({ textAlign: alignOf(dom) }) }],
-    toDOM: (node) => ['p', alignAttrs(node), 0],
+    attrs: blockAttrs,
+    parseDOM: [{ tag: 'p', getAttrs: readBlockAttrs }],
+    toDOM: (node) => ['p', Object.fromEntries(blockHtmlAttrs(node.attrs)), 0],
   },
 
   heading: {
     group: 'block',
     content: 'inline*',
     defining: true,
-    attrs: { level: { default: 1 }, textAlign: { default: null } },
+    attrs: { level: { default: 1 }, ...blockAttrs },
     parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({
       tag: `h${n}`,
-      getAttrs: (dom) => ({ level: Math.min(n, 3), textAlign: alignOf(dom) }),
+      getAttrs: (dom) => ({ level: Math.min(n, 3), ...readBlockAttrs(dom) }),
     })),
-    toDOM: (node) => [`h${node.attrs.level}`, alignAttrs(node), 0],
+    toDOM: (node) => [`h${node.attrs.level}`, Object.fromEntries(blockHtmlAttrs(node.attrs)), 0],
   },
 
   blockquote: {
@@ -239,23 +232,22 @@ const marks = {
     toDOM: () => ['code', 0],
   },
 
-  // Text colour and size, one span like TipTap's TextStyle.
+  // Text colour, size and font, one span like TipTap's TextStyle.
   textStyle: {
-    attrs: { color: { default: null }, fontSize: { default: null } },
+    attrs: { color: { default: null }, fontSize: { default: null }, fontFamily: { default: null } },
     parseDOM: [
       {
         tag: 'span[style]',
         getAttrs: (dom) => {
           const color = safeColor(dom.style.color);
           const fontSize = safeFontSize(dom.style.fontSize);
-          return color || fontSize ? { color, fontSize } : false;
+          const fontFamily = safeFontFamily(dom.style.fontFamily);
+          return color || fontSize || fontFamily ? { color, fontSize, fontFamily } : false;
         },
       },
     ],
     toDOM: (mark) => {
-      const style = [mark.attrs.color && `color: ${mark.attrs.color}`, mark.attrs.fontSize && `font-size: ${mark.attrs.fontSize}`]
-        .filter(Boolean)
-        .join('; ');
+      const style = textStyleCss(mark.attrs);
       return ['span', style ? { style } : {}, 0];
     },
   },
