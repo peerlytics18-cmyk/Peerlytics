@@ -1,9 +1,9 @@
 // The lecturer's "Who wrote what" view (PEER-40): plain logic, no React, so it is tested alone.
 // `authorship` is what the server froze at hand-in (src/collab/authorship.js): authors, and
 // per text block of the submitted HTML its runs [author, length, ...], when and who started it.
-import { COPIED_IN, DISPUTED, NOT_RECORDED } from '../collab/authorship.js';
+import { COPIED_IN, DISPUTED, NOT_RECORDED, RESTORED } from '../collab/authorship.js';
 
-export { COPIED_IN, DISPUTED, NOT_RECORDED };
+export { COPIED_IN, DISPUTED, NOT_RECORDED, RESTORED };
 // The HTML's text blocks, in the order the server counted them.
 export const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, pre';
 
@@ -23,6 +23,7 @@ export function authorColour(a, dark = false) {
 const NOBODY_LABEL = {
   [NOT_RECORDED]: 'Not recorded',
   [COPIED_IN]: 'Copied in from before live editing',
+  [RESTORED]: 'Put back from an earlier version',
   [DISPUTED]: 'Disputed (two accounts used one editor session)',
 };
 
@@ -65,7 +66,7 @@ export function summarize(authorship) {
     sessions: author.sessions || 0,
     bulk: author.bulk || 0,
   }));
-  const nobody = [NOT_RECORDED, COPIED_IN, DISPUTED]
+  const nobody = [NOT_RECORDED, COPIED_IN, RESTORED, DISPUTED]
     .filter((a) => chars.get(a))
     .map((a) => ({ a, name: authorName(authorship, a), chars: chars.get(a), share: share(chars.get(a)) }));
   return { total, people: people.sort((x, y) => y.chars - x.chars || x.a - y.a), nobody };

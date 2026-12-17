@@ -132,6 +132,16 @@ export function createApi(client) {
     deleteSection: (groupId, fileId, sectionId) =>
       client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/sections/${seg(sectionId)}`, { method: 'DELETE' }),
 
+    // Comments between students (PEER-50): backend/src/comments/routes.js.
+    /** { quote, sectionId, text, mentions } starts a thread, { parentId, text, mentions } answers one. Returns { id }. */
+    addComment: (groupId, fileId, body) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/comments`, { method: 'POST', body }),
+    /** { text } (its author) or { resolved } (any member). */
+    updateComment: (groupId, fileId, commentId, body) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/comments/${seg(commentId)}`, { method: 'PATCH', body }),
+    deleteComment: (groupId, fileId, commentId) =>
+      client.request(`/api/groups/${seg(groupId)}/files/${seg(fileId)}/comments/${seg(commentId)}`, { method: 'DELETE' }),
+
     /** Lecturer: give one group a new deadline (step 4.6). deadline is an ISO string. */
     grantExtension: (groupId, { deadline, reason }) =>
       client.request(`/api/groups/${encodeURIComponent(groupId)}/extension`, { method: 'POST', body: { deadline, reason } }),

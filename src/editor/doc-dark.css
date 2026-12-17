@@ -61,6 +61,7 @@
 .pe-dark .pe-swatch-none,
 .pe-dark .pe-notice { color: #cfd9d4; }
 .pe-dark .pe-btn:hover:not(:disabled) { background: var(--pe-hover); }
+.pe-dark .pe-text-btn[aria-pressed='true'] { background: var(--pe-active); border-color: var(--pe-active-border); color: var(--pl-primary-dark); }
 .pe-dark .pe-btn.is-active { background: var(--pe-active); border-color: var(--pe-active-border); }
 .pe-dark .pe-link-form,
 .pe-dark .pe-notice { background: #161c19; }

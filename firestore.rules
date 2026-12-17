@@ -75,7 +75,7 @@
       function serverOnlyGroupFields() {
         return ['lockedAt', 'lockedBy', 'lockedDeadline', 'autoSubmit', 'extendedDeadline', 'extension',
           'assignmentId', 'assignmentTitle', 'courseId', 'courseCode', 'className', 'ownerId', 'maxPeople',
-          'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric',
+          'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric', 'wordGoal',
           // Handing in and unlocking for lecturers: backend/src/submissions.
           'submittedToLecturers', 'submission', 'recheck',
           // A document's paid AI check: backend/src/billing/singleChecks.js.
@@ -285,6 +285,42 @@
           match /sections/{sectionId} {
             allow read: if canReadWorkspaceContent(groupId);
             allow write: if false;
+          }
+
+          // Comments between the students (PEER-50), written only by backend/src/comments.
+          // They are the group's own notes: lecturers never read them.
+          match /comments/{commentId} {
+            allow read: if isStudentMemberOfGroup(groupId);
+            allow write: if false;
+          }
+
+          // Earlier versions of a section (PEER-50): kept by the writers' browsers, under their own
+          // name and the server's time, and never changed after that. The id comes from the
+          // content, so the same text is kept once. Pictures are kept apart, once each.
+          match /snapshots/{snapshotId} {
+            allow read: if canReadWorkspaceContent(groupId);
+            allow create: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) && !fileSubmitted(groupId, fileId) &&
+              request.resource.data.keys().hasOnly(['sectionId', 'kind', 'name', 'html', 'text', 'words', 'by', 'byName', 'at']) &&
+              (request.resource.data.sectionId == null || (request.resource.data.sectionId is string && request.resource.data.sectionId.size() <= 128)) &&
+              request.resource.data.kind in ['auto', 'named', 'before'] &&
+              request.resource.data.name is string && request.resource.data.name.size() <= 80 &&
+              request.resource.data.html is string && request.resource.data.html.size() <= 600000 &&
+              request.resource.data.text is string && request.resource.data.text.size() <= 300000 &&
+              request.resource.data.words is int &&
+              request.resource.data.by == request.auth.uid &&
+              request.resource.data.byName is string && request.resource.data.byName.size() <= 100 &&
+              request.resource.data.at == request.time;
+            allow update, delete: if false;
+          }
+          match /snapshotImages/{imageId} {
+            allow read: if canReadWorkspaceContent(groupId);
+            allow create: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) && !fileSubmitted(groupId, fileId) &&
+              imageId.size() == 64 &&
+              request.resource.data.keys().hasOnly(['src', 'by']) &&
+              request.resource.data.by == request.auth.uid &&
+              request.resource.data.src is string && request.resource.data.src.size() <= 1000000 &&
+              request.resource.data.src.matches('data:image/.*');
+            allow update, delete: if false;
           }
         }
 

@@ -94,6 +94,10 @@ export function openLiveDocument({ websocketProvider, name, uid, offline = false
     announceSeed() {
       provider.sendStateless(SEEDING_MESSAGE);
     },
+    /** Say that text at these clocks of this session was put back from an earlier version (PEER-50). */
+    announceRestored(ranges) {
+      provider.sendStateless(JSON.stringify({ type: 'restored', client: ydoc.clientID, ranges }));
+    },
     /** Close it. `forget`: also delete the device copy (its changes were refused). */
     destroy({ forget = false } = {}) {
       destroyed = true;

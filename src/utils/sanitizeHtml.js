@@ -18,7 +18,7 @@ const ALLOWED_TAGS = [
 ];
 
 // data-* attributes (inert, used by the highlight marks) stay allowed by DOMPurify's default.
-const ALLOWED_ATTR = ['href', 'title', 'style', 'class', 'colspan', 'rowspan', 'src', 'alt'];
+const ALLOWED_ATTR = ['href', 'title', 'style', 'class', 'colspan', 'rowspan', 'start', 'src', 'alt'];
 
 // CSS that can fetch or run something: url(), legacy IE expression(), @import, behavior.
 const UNSAFE_CSS = /url\s*\(|expression\s*\(|@import|behavior\s*:|javascript:/i;
@@ -57,6 +57,8 @@ export function makeSanitizer(win) {
       ALLOWED_TAGS,
       ALLOWED_ATTR,
       ADD_ATTR: ['target', 'rel'],
+      // Plain numbers: without this DOMPurify checks them as addresses and drops them.
+      ADD_URI_SAFE_ATTR: ['colspan', 'rowspan', 'start'],
       ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i,
     });
 }

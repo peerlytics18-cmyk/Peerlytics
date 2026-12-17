@@ -142,7 +142,7 @@ function captionPlugin() {
 
 export const feedbackKey = new PluginKey('inlineFeedback');
 
-function feedbackDecorations(doc, items) {
+function anchoredDecorations(doc, items, attrsOf) {
   if (!items?.length) return DecorationSet.empty;
   const index = textIndex(doc);
   const decorations = [];
@@ -150,31 +150,47 @@ function feedbackDecorations(doc, items) {
     const found = resolveAnchor(index.text, item.quote);
     const range = found && index.toPositions(found.start, found.end);
     if (!range) continue;
-    decorations.push(
-      Decoration.inline(range.from, range.to, {
-        class: 'inline-feedback',
-        title: `${item.lecturerName || 'Lecturer'}: ${item.comment}`,
-        'data-feedback-id': item.id,
-      })
-    );
+    decorations.push(Decoration.inline(range.from, range.to, attrsOf(item)));
   }
   return DecorationSet.create(doc, decorations);
 }
 
-export function feedbackPlugin() {
+function anchoredPlugin(key, attrsOf) {
   return new Plugin({
-    key: feedbackKey,
+    key,
     state: {
       init: () => ({ items: [], decorations: DecorationSet.empty }),
       apply(tr, value, _old, newState) {
-        const items = tr.getMeta(feedbackKey);
-        if (items) return { items, decorations: feedbackDecorations(newState.doc, items) };
-        if (tr.docChanged) return { items: value.items, decorations: feedbackDecorations(newState.doc, value.items) };
+        const items = tr.getMeta(key);
+        if (items) return { items, decorations: anchoredDecorations(newState.doc, items, attrsOf) };
+        if (tr.docChanged) return { items: value.items, decorations: anchoredDecorations(newState.doc, value.items, attrsOf) };
         return value;
       },
     },
-    props: { decorations: (state) => feedbackKey.getState(state).decorations },
+    props: { decorations: (state) => key.getState(state).decorations },
   });
+}
+
+export const feedbackPlugin = () =>
+  anchoredPlugin(feedbackKey, (item) => ({
+    class: 'inline-feedback',
+    title: `${item.lecturerName || 'Lecturer'}: ${item.comment}`,
+    'data-feedback-id': item.id,
+  }));
+
+// ---- Students' comments (PEER-50): the words an open thread is about ----
+
+export const commentsKey = new PluginKey('comments');
+
+const commentsPlugin = () =>
+  anchoredPlugin(commentsKey, (item) => ({
+    class: `pe-comment-mark${item.active ? ' is-active' : ''}`,
+    title: `${item.byName || 'Member'}: ${item.text}`,
+    'data-comment-id': item.id,
+  }));
+
+export function setCommentsTr(state, items) {
+  return state.tr.setMeta(commentsKey, items || []).setMeta('addToHistory', false);
 }
 
 /** Transaction that shows these comments: view.dispatch(setFeedbackTr(state, items)). */
@@ -260,6 +276,7 @@ export function buildPlugins(schema, { live = null, placeholder = '', slashKeys 
     tableEditing(),
     placeholderPlugin(placeholder),
     feedbackPlugin(),
+    commentsPlugin(),
     captionPlugin(),
     refsPlugin(onOpenRef),
     findPlugin(),

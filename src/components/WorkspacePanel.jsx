@@ -44,6 +44,8 @@ import {
   getUserProfile,
   inviteMemberByEmail,
   inviteLecturerByEmail,
+  saveSnapshot,
+  getSnapshotImages,
 } from '../firebase/firestoreService';
 import { classifyPasteDelta, buildPasteRanges } from '../utils/pasteDetection';
 import { detectContentDifficulty } from '../utils/difficultyDetection';
@@ -62,6 +64,9 @@ import { DEFAULT_RUBRIC } from '../courses/rubric';
 import SectionTabBar from '../editor/SectionTabBar';
 import { toggleApa } from '../utils/pageSetup';
 import { normalizeRefs } from '../utils/citations';
+import { FIRST_SECTION_ID } from '../utils/sections';
+import { useComments } from '../comments/useComments';
+import { makeSnapshot } from '../versions/snapshots';
 import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
 import Logo from './Logo';
@@ -224,6 +229,8 @@ export default function WorkspacePanel({
   workspaceLabel = '',
   // PEER-43: the assignment's Tasks weight, for the Tasks part of the student's suggested grade.
   tasksWeight = DEFAULT_RUBRIC.tasks,
+  // PEER-50: { min, max } words the lecturer asked for, or null.
+  wordGoal = null,
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -1147,6 +1154,50 @@ export default function WorkspacePanel({
     date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
   };
 
+  // Comments between the students and earlier versions of a section (PEER-50).
+  const [side, setSide] = useState(null); // 'comments' | 'versions' | null
+  const [activeComment, setActiveComment] = useState(null);
+  useEffect(() => {
+    setSide(null);
+    setActiveComment(null);
+  }, [openFile?.id]);
+  const studentDoc = Boolean(isDoc && isStudent && groupId);
+  const { items: commentItems, actions: commentActions } = useComments({ enabled: studentDoc, groupId, fileId: openFile?.id });
+  const openComments = commentItems.filter((c) => !c.parentId && !c.resolved).length;
+  const shownSection = sectionsOn ? sectionList.activeId : null;
+  const comments = studentDoc
+    ? {
+        items: commentItems,
+        actions: commentActions,
+        members: sectionMembers,
+        uid: currentUser?.uid,
+        canWrite: canSetPage,
+        sectionId: shownSection,
+        sections: sectionsOn ? sectionList.sections : [],
+        activeId: activeComment,
+        onActive: (id, sectionId) => {
+          setActiveComment(id);
+          setSide('comments');
+          if (sectionsOn && sectionId && sectionId !== shownSection) sectionList.select(sectionId);
+        },
+      }
+    : null;
+  const versionSection = shownSection || FIRST_SECTION_ID;
+  const versionStore = studentDoc
+    ? {
+        groupId,
+        fileId: openFile.id,
+        sectionId: versionSection,
+        sectionTitle: sectionsOn ? activeSection?.title : '',
+        save: async (kind, { html, text }, name) => {
+          const snapshot = await makeSnapshot({ sectionId: versionSection, kind, name, html, text, uid: currentUser.uid, userName });
+          if (snapshot) await saveSnapshot(groupId, openFile.id, snapshot);
+          else if (kind === 'named') throw new Error('There is no text to save yet.');
+        },
+        images: (ids) => getSnapshotImages(groupId, openFile.id, ids),
+      }
+    : null;
+
   const previewAvailable = isDoc && (sectionsOn || docxExportEnabled);
   // Back to writing when another file opens, or when the preview is not offered.
   useEffect(() => {
@@ -1714,6 +1765,11 @@ export default function WorkspacePanel({
                   {aiAvailable ? 'AI check' : 'AI check: unavailable'}
                 </button>
               )}
+              {studentDoc && docView !== 'preview' && ['comments', 'versions'].map((what) => (
+                <button key={what} type="button" className="pe-text-btn" aria-pressed={side === what} onClick={() => setSide((s) => (s === what ? null : what))}>
+                  {what === 'versions' ? 'Versions' : openComments ? `Comments (${openComments})` : 'Comments'}
+                </button>
+              ))}
               {submissionReport && (
                 <button type="button" onClick={() => setShowReportModal(true)}
                   style={{ padding: '4px 10px', fontSize: 12, border: '1px solid #1D9E75', borderRadius: 3, background: darkMode ? '#1f3a2f' : '#e8f5f0', color: darkMode ? '#8fe0bf' : '#0F6E56', cursor: 'pointer' }}>
@@ -1835,6 +1891,7 @@ export default function WorkspacePanel({
                   canExport={docxExportEnabled}
                   pageSetup={pageSetup}
                   refs={refs}
+                  wordGoal={wordGoal}
                   onWord={downloadWord}
                   wordBusy={downloadingDocx}
                   onBack={() => setDocView('write')}
@@ -1856,6 +1913,10 @@ export default function WorkspacePanel({
                   coverDefaults={coverDefaults}
                   refs={refs}
                   onSaveRef={canSetPage ? (kind, id, value) => saveRef(groupId, openFile.id, kind, id, value) : null}
+                  side={side}
+                  onSide={setSide}
+                  comments={comments}
+                  versions={versionStore}
                   collab={collab}
                   exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
                   hideFooter
@@ -1885,6 +1946,7 @@ export default function WorkspacePanel({
                         others={othersHere}
                         lastEdited={lastEdited}
                         words={wordCount(editorContent)}
+                        goal={wordGoal}
                         onRetry={retrySync}
                       />
                     </>

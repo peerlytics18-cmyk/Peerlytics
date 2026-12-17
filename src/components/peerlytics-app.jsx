@@ -67,6 +67,7 @@ import { useGroupTasks } from '../hooks/useGroupTasks';
 import PasteEventList from '../review/PasteEventList';
 import { taskCounts } from '../utils/tasks';
 import { DEFAULT_RUBRIC } from '../courses/rubric';
+import { cleanWordGoal } from '../utils/wordGoal';
 
 // ─── Sidebar nav icons (small inline SVGs, currentColor) ───
 const Svg = (props) => (
@@ -2002,6 +2003,7 @@ const PeerlyticsDashboard = () => {
                 lecturerIds={groupMeta?.lecturerIds || []}
                 canSubmit={Boolean(groupMeta?.collegeId)}
                 tasksWeight={groupMeta?.rubric?.tasks ?? DEFAULT_RUBRIC.tasks}
+                wordGoal={cleanWordGoal(groupMeta?.wordGoal)}
                 paidChecks={groupMeta?.paidChecks || null}
                 individual={groupMeta?.individual === true}
                 canInvite={!groupMeta?.assignmentId}

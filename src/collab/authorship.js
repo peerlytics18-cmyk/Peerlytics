@@ -10,10 +10,11 @@
 // submitted HTML without changing it. Firestore can't store arrays of arrays, so the runs of a
 // block are one flat list: [author, length, author, length, ...].
 //
-// Authors: 0, 1, 2 ... index into `authors`; and three that are nobody:
+// Authors: 0, 1, 2 ... index into `authors`; and four that are nobody:
 export const NOT_RECORDED = -1; // written before PEER-40, or by the server copying old text
 export const COPIED_IN = -2; //   the one-time copy of text from before live editing
 export const DISPUTED = -3; //    a client id two accounts used: credited to nobody
+export const RESTORED = -4; //     put back from an earlier version (PEER-50)
 export const AUTHORSHIP_VERSION = 1;
 
 // No imports, like yjsHtml.js: it only reads the Yjs types' fields, so the backend and the
@@ -26,13 +27,25 @@ const DRAWN = new Set([
 ]);
 const isText = (type) => typeof type?.toDelta === 'function';
 
-/** The author key of `length` characters from (client, clock): a uid, or one of the specials. */
-function keyOf(clients, client, clock) {
-  const entry = clients[String(client)];
-  if (!entry?.uid) return NOT_RECORDED;
-  if (entry.disputed) return DISPUTED;
-  if (entry.seededBelow && clock < entry.seededBelow) return COPIED_IN;
-  return entry.uid;
+/** The author of one item's text, cut where it changes: [[key, length]]. */
+function cut(entry, clock, length) {
+  if (!entry?.uid) return [[NOT_RECORDED, length]];
+  if (entry.disputed) return [[DISPUTED, length]];
+  const restored = entry.restored || []; // [from, to, from, to, ...] clocks
+  const keyAt = (at) => {
+    if (entry.seededBelow && at < entry.seededBelow) return COPIED_IN;
+    for (let i = 0; i + 1 < restored.length; i += 2) if (at >= restored[i] && at < restored[i + 1]) return RESTORED;
+    return entry.uid;
+  };
+  const end = clock + length;
+  const edges = [entry.seededBelow || 0, ...restored].filter((c) => c > clock && c < end).sort((a, b) => a - b);
+  const out = [];
+  let from = clock;
+  for (const to of [...edges, end]) {
+    if (to > from) out.push([keyAt(from), to - from]);
+    from = to;
+  }
+  return out;
 }
 
 /** Runs [[key, length, client]] of one Y.XmlText, in order, deleted text left out. */
@@ -40,15 +53,7 @@ function textRuns(text, clients, out) {
   for (let item = text._start; item; item = item.right) {
     if (item.deleted || typeof item.content?.str !== 'string') continue;
     const { client, clock } = item.id;
-    const length = item.content.str.length;
-    const seeded = clients[String(client)]?.seededBelow;
-    // An item can straddle the end of the copied text: split it there.
-    if (seeded && clock < seeded && clock + length > seeded && !clients[String(client)]?.disputed) {
-      out.push([COPIED_IN, seeded - clock, client]);
-      out.push([keyOf(clients, client, seeded), clock + length - seeded, client]);
-    } else {
-      out.push([keyOf(clients, client, clock), length, client]);
-    }
+    for (const [key, length] of cut(clients[String(client)], clock, item.content.str.length)) out.push([key, length, client]);
   }
 }
 
