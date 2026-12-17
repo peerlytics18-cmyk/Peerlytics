@@ -2,11 +2,12 @@
 import React, { useState } from 'react';
 import Dialog from '../components/Dialog';
 import {
-  MARGIN_PRESETS, MAX_HEADER_TEXT, MAX_MARGIN, MIN_MARGIN, NUMBER_FORMATS, PAPER, PLACES, headerFooterSlots, normalizePageSetup, pageSize, presetOf,
+  COVER_FIELDS, MARGIN_PRESETS, MAX_COVER_TEXT, MAX_HEADER_TEXT, MAX_MARGIN, MIN_MARGIN, NUMBER_FORMATS, PAPER, PLACES, headerFooterSlots, normalizePageSetup, pageSize, presetOf,
 } from '../utils/pageSetup';
 import './page-setup.css';
 
 const PLACE_LABEL = { left: 'Left', center: 'Centre', right: 'Right' };
+const COVER_LABEL = { title: 'Title', module: 'Module', members: 'Written by', date: 'Date' };
 const SIDES = [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']];
 
 /** A small drawing of the page with these settings. */
@@ -37,7 +38,8 @@ function Sketch({ setup }) {
   );
 }
 
-export default function PageSetupDialog({ setup: saved, darkMode, onSave, onClose }) {
+/** coverDefaults: { title, module, members, date }, filled in when the cover page is first added. */
+export default function PageSetupDialog({ setup: saved, coverDefaults = null, darkMode, onSave, onClose }) {
   const [setup, setSetup] = useState(() => normalizePageSetup(saved));
   // What is typed in the margin boxes, which may be half a number for a moment.
   const [typed, setTyped] = useState(() => ({ ...normalizePageSetup(saved).margins }));
@@ -141,8 +143,37 @@ export default function PageSetupDialog({ setup: saved, darkMode, onSave, onClos
             <input type="checkbox" checked={setup.skipFirst} onChange={(e) => change({ skipFirst: e.target.checked })} />
             Leave them off the first page
           </label>
+          <fieldset className="ps-extra">
+            <legend>Extra pages</legend>
+            <label className="st-check">
+              <input
+                type="checkbox"
+                checked={setup.cover.on}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  const empty = COVER_FIELDS.every((f) => !setup.cover[f]);
+                  change({ cover: { ...setup.cover, ...(on && empty ? coverDefaults : {}), on } });
+                }}
+              />
+              Cover page
+            </label>
+            {setup.cover.on && (
+              <div className="ps-cover">
+                {COVER_FIELDS.map((f) => (
+                  <div key={f} className="ps-field">
+                    <label htmlFor={`ps-cover-${f}`}>{COVER_LABEL[f]}</label>
+                    <input id={`ps-cover-${f}`} className="st-in" value={setup.cover[f] || ''} maxLength={MAX_COVER_TEXT} onChange={(e) => change({ cover: { ...setup.cover, [f]: e.target.value } })} />
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="st-check">
+              <input type="checkbox" checked={setup.toc} onChange={(e) => change({ toc: e.target.checked })} />
+              Table of contents, made from your headings
+            </label>
+          </fieldset>
           <p className="ps-note">
-            This is for the whole document and everyone in the group. The header and footer are on every page of the Word file, and of the PDF when you print from Chrome or Edge. They are not counted or checked as your writing.
+            This is for the whole document and everyone in the group. The cover and contents show in Merge & Preview, the Word file and the PDF; page numbers in the contents are only in Word. The header and footer are on every page of the Word file, and of the PDF when you print from Chrome or Edge. They are not counted or checked as your writing.
           </p>
           {error && <p className="pd-err" role="alert">{error}</p>}
         </div>

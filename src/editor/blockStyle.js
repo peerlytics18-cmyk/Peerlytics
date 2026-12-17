@@ -53,6 +53,34 @@ export function blockHtmlAttrs(attrs = {}) {
   return [...(style ? [['style', style]] : []), ...(attrs.pageBreak === true ? [['data-page-break', 'true']] : [])];
 }
 
+export const IMAGE_WIDTHS = [25, 50, 75, 100]; // per cent of the text's width
+export const MAX_CAPTION = 200;
+const IMAGE_PLACES = ['left', 'right']; // centre is the default
+
+/** The HTML attributes of a picture. The caption is an attribute; "Figure 1" is added by finish.js. */
+export function imageHtmlAttrs({ src, alt, title, width, align, caption } = {}) {
+  return [
+    ['src', src],
+    ['alt', alt || ''],
+    ['title', title || null],
+    ['data-width', IMAGE_WIDTHS.includes(width) ? String(width) : null],
+    ['data-align', IMAGE_PLACES.includes(align) ? align : null],
+    ['data-caption', caption ? String(caption).slice(0, MAX_CAPTION) : null],
+  ].filter(([, v]) => v !== null && v !== undefined);
+}
+
+export function readImageAttrs(dom) {
+  const width = Number(dom.getAttribute('data-width'));
+  const align = dom.getAttribute('data-align');
+  return {
+    alt: dom.getAttribute('alt') || '',
+    title: dom.getAttribute('title') || '',
+    width: IMAGE_WIDTHS.includes(width) ? width : null,
+    align: IMAGE_PLACES.includes(align) ? align : null,
+    caption: (dom.getAttribute('data-caption') || '').slice(0, MAX_CAPTION) || null,
+  };
+}
+
 const points = (value) => {
   const m = /^(\d+(?:\.\d+)?)(pt|px)?$/.exec(String(value ?? '').trim());
   return m ? Number(m[1]) * (m[2] === 'px' ? 0.75 : 1) : null;

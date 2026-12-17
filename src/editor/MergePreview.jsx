@@ -5,6 +5,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import { buildPrintHtml, printPage } from '../utils/printDocument';
+import { finishHtml } from './finish';
 import { HeaderFooter, pageVars } from './PageFrame';
 import { normalizePageSetup } from '../utils/pageSetup';
 import { previewSummary } from './previewSummary';
@@ -18,6 +19,14 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const [printing, setPrinting] = useState(false);
   const clean = useMemo(() => (html == null ? null : sanitizeHtml(html)), [html]);
+  const parts = useMemo(() => (clean == null ? null : finishHtml(clean, { setup, title })), [clean, setup, title]);
+  // Contents links go to their heading without changing the app's address.
+  const onLinkClick = (e) => {
+    const id = e.target.closest?.('.doc-toc a')?.getAttribute('href')?.slice(1);
+    if (!id) return;
+    e.preventDefault();
+    pageRef.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const summary = useMemo(
     () => previewSummary(sections.length > 1 ? sections : [], tabs, { uid, words: sections.length > 1 ? null : words }),
     [sections, tabs, uid, words]
@@ -100,12 +109,14 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
             </p>
           ) : (
             // The editor's own page classes, so the preview looks exactly like the document.
-            <article className="workspace-editor-gdoc-page pe-preview-page" style={pageVars(setup)}>
+            <article className={`workspace-editor-gdoc-page pe-preview-page${setup.style === 'apa' ? ' pe-apa' : ''}`} style={pageVars(setup)}>
               <HeaderFooter setup={setup} where="header" />
               <div className="ProseMirror pe-doc">
-                <h1 className="pe-preview-title">{title}</h1>
+                {/* cover and contents: text only (editor/finish.js) */}
+                {parts.front && <div onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: parts.front }} />}
+                {!setup.cover.on && <h1 className="pe-preview-title">{title}</h1>}
                 {/* sanitised above (utils/sanitizeHtml.js) */}
-                <div ref={pageRef} dangerouslySetInnerHTML={{ __html: clean }} />
+                <div ref={pageRef} dangerouslySetInnerHTML={{ __html: parts.html }} />
               </div>
               <HeaderFooter setup={setup} where="footer" />
             </article>

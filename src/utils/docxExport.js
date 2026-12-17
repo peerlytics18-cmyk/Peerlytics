@@ -6,6 +6,7 @@
 // `docx` is loaded only when someone downloads, so it is not in the main bundle.
 
 import { safeFontFamily } from '../editor/blockStyle.js';
+import { coverLines, listHeadings, numberFigures } from '../editor/finish.js';
 import { PLACES, hasSlots, headerFooterSlots, normalizePageSetup, pageSize } from './pageSetup.js';
 
 const HEADINGS = { H1: 'HEADING_1', H2: 'HEADING_2', H3: 'HEADING_3', H4: 'HEADING_4', H5: 'HEADING_5', H6: 'HEADING_6' };
@@ -79,7 +80,8 @@ function textStyle(el) {
 function imageRun(img, docx, images) {
   const found = images?.get(img.getAttribute('src') || '');
   if (!found) return null;
-  const scale = Math.min(1, MAX_IMAGE_WIDTH / Math.max(1, found.width));
+  const share = { 25: 0.25, 50: 0.5, 75: 0.75 }[img.getAttribute('data-width')];
+  const scale = share ? (MAX_IMAGE_WIDTH * share) / Math.max(1, found.width) : Math.min(1, MAX_IMAGE_WIDTH / Math.max(1, found.width));
   const alt = (img.getAttribute('alt') || '').slice(0, 200);
   return new docx.ImageRun({
     type: found.type,
@@ -141,7 +143,9 @@ function blocksOf(root, docx, ctx, list = null) {
     if (!loose.length) return;
     const holder = root.ownerDocument.createElement('p');
     loose.splice(0).forEach((n) => holder.appendChild(n.cloneNode(true)));
-    if (holder.textContent.trim() || holder.querySelector('img')) out.push(new docx.Paragraph({ children: runsOf(holder, docx, {}, ctx.images) }));
+    const img = holder.querySelector('img');
+    const place = { left: 'LEFT', right: 'RIGHT' }[img?.getAttribute('data-align')] || 'CENTER';
+    if (holder.textContent.trim() || img) out.push(new docx.Paragraph({ ...(img ? { alignment: docx.AlignmentType[place], keepNext: img.hasAttribute('data-caption') } : {}), children: runsOf(holder, docx, {}, ctx.images) }));
   };
 
   for (const node of root.childNodes) {
@@ -152,6 +156,8 @@ function blocksOf(root, docx, ctx, list = null) {
     }
     flushLoose();
     const look = paragraphStyle(node, docx);
+    // APA: the first line of every paragraph of the text itself is indented.
+    if (ctx.apa && tag === 'P' && root === ctx.root && !node.classList.contains('doc-caption')) look.indent = { ...look.indent, firstLine: 720 };
 
     if (HEADINGS[tag]) {
       out.push(new docx.Paragraph({ heading: docx.HeadingLevel[HEADINGS[tag]], ...look, children: runsOf(node, docx, {}, ctx.images) }));
@@ -214,6 +220,42 @@ function blocksOf(root, docx, ctx, list = null) {
   return out;
 }
 
+const NORMAL_STYLES = {
+  document: { run: { font: 'Arial', size: 22 }, paragraph: { spacing: { line: 360, after: 165 } } },
+  ...Object.fromEntries([40, 32, 26].map((size, i) => [`heading${i + 1}`, { run: { font: 'Arial', size, bold: true, color: '202124' }, paragraph: { spacing: { before: 240, after: 120 } } }])),
+};
+/** APA 7: Times New Roman 12, double spaced; headings bold, the first centred, the third italic. */
+const apaStyles = (docx) => {
+  const font = { font: 'Times New Roman', size: 24 };
+  const paragraph = { spacing: { line: 480, before: 0, after: 0 } };
+  const heading = (more, place) => ({ run: { ...font, bold: true, color: '000000', ...more }, paragraph: { ...paragraph, ...place } });
+  return {
+    document: { run: font, paragraph },
+    heading1: heading({}, { alignment: docx.AlignmentType.CENTER }),
+    heading2: heading({}, {}),
+    heading3: heading({ italics: true }, {}),
+  };
+};
+
+/** The cover page and the contents list, each followed by a new page. */
+function frontOf(docx, body, setup, title) {
+  const out = [];
+  const newPage = () => new docx.Paragraph({ children: [new docx.PageBreak()] });
+  if (setup.cover.on) {
+    coverLines(setup.cover, title).forEach(({ kind, text }, i) => {
+      const style = kind === 'title' ? { bold: true, size: setup.style === 'apa' ? 24 : 52 } : {};
+      out.push(new docx.Paragraph({ alignment: docx.AlignmentType.CENTER, spacing: { before: i ? 120 : 4200, after: kind === 'title' ? 480 : 120 }, children: [new docx.TextRun({ text, ...style })] }));
+    });
+    out.push(newPage());
+  }
+  if (setup.toc && listHeadings(body).length) {
+    out.push(new docx.Paragraph({ children: [new docx.TextRun({ text: 'Contents', bold: true, size: setup.style === 'apa' ? 24 : 32 })] }));
+    // A real Word contents list: Word fills in the page numbers when the file opens.
+    out.push(new docx.TableOfContents('Contents', { hyperlink: true, headingStyleRange: '1-3' }), newPage());
+  }
+  return out;
+}
+
 const cm = (n) => Math.round((n / 2.54) * 1440);
 
 /** Paper, margins, header and footer of the Word document (utils/pageSetup.js). */
@@ -254,7 +296,9 @@ function pageOf(docx, setup) {
  */
 export function buildDocx(docx, body, { title = '', images = new Map(), pageSetup = null } = {}) {
   const setup = normalizePageSetup(pageSetup);
-  const children = blocksOf(body, docx, { instance: 0, images });
+  const apa = setup.style === 'apa';
+  numberFigures(body);
+  const children = [...frontOf(docx, body, setup, title), ...blocksOf(body, docx, { instance: 0, images, apa, root: body })];
   const decimal = Array.from({ length: 9 }, (_, level) => ({
     level,
     format: docx.LevelFormat.DECIMAL,
@@ -265,11 +309,11 @@ export function buildDocx(docx, body, { title = '', images = new Map(), pageSetu
   return new docx.Document({
     title: title || undefined,
     creator: 'Peerlytics',
+    ...(setup.toc ? { features: { updateFields: true } } : {}),
     numbering: { config: [{ reference: NUMBERED, levels: decimal }] },
     styles: {
       default: {
-        document: { run: { font: 'Arial', size: 22 }, paragraph: { spacing: { line: 360, after: 165 } } },
-        ...Object.fromEntries([40, 32, 26].map((size, i) => [`heading${i + 1}`, { run: { font: 'Arial', size, bold: true, color: '202124' }, paragraph: { spacing: { before: 240, after: 120 } } }])),
+        ...(apa ? apaStyles(docx) : NORMAL_STYLES),
       },
     },
     sections: [{ ...pageOf(docx, setup), children: children.length ? children : [new docx.Paragraph('')] }],
