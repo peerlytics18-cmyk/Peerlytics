@@ -13,6 +13,7 @@ import { columnResizing, tableEditing, goToNextCell } from 'prosemirror-tables';
 import { ySyncPlugin, yCursorPlugin, yUndoPlugin, undoCommand as yUndo, redoCommand as yRedo } from 'y-prosemirror';
 import { resolveAnchor, textIndex } from '../feedback/anchors.js';
 import { backspaceSettings, changeIndent, setHeading, splitKeepingSettings, togglePageBreak, toggleList, toggleMark, toggleBlockquote, setCodeBlock } from './commands.js';
+import { findPlugin } from './find.js';
 import { slashQuery } from './slash.js';
 
 // ---- Undo / redo: Yjs keeps each person's own history under live editing ----
@@ -100,6 +101,36 @@ function placeholderPlugin(text) {
         const { doc } = state;
         if (doc.childCount !== 1 || !doc.firstChild.isTextblock || doc.firstChild.content.size) return null;
         return DecorationSet.create(doc, [Decoration.node(0, doc.firstChild.nodeSize, { class: 'is-editor-empty', 'data-placeholder': text })]);
+      },
+    },
+  });
+}
+
+// ---- Captions: shown under the picture; numbers are given when the document is put together ----
+
+function captionPlugin() {
+  return new Plugin({
+    props: {
+      decorations({ doc }) {
+        const list = [];
+        doc.descendants((node, pos) => {
+          if (node.type.name === 'image' && node.attrs.caption) {
+            list.push(
+              Decoration.widget(
+                pos + node.nodeSize,
+                () => {
+                  const el = document.createElement('div');
+                  el.className = 'pe-caption';
+                  el.textContent = `Figure #. ${node.attrs.caption}`;
+                  return el;
+                },
+                { side: -1, key: `caption-${node.attrs.caption}` }
+              )
+            );
+          }
+          return !node.isTextblock;
+        });
+        return DecorationSet.create(doc, list);
       },
     },
   });
@@ -227,5 +258,7 @@ export function buildPlugins(schema, { live = null, placeholder = '', slashKeys 
     tableEditing(),
     placeholderPlugin(placeholder),
     feedbackPlugin(),
+    captionPlugin(),
+    findPlugin(),
   ];
 }

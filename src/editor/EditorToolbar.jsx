@@ -14,9 +14,11 @@ import {
   markActive,
   markAttrs,
   parentList,
+  selectedImage,
   setFontFamily,
   setFontSize,
   setHeading,
+  setImage,
   setLineHeight,
   setMarker,
   setSpace,
@@ -27,7 +29,7 @@ import {
   toggleMark,
   togglePageBreak,
 } from './commands.js';
-import { FONT_FAMILIES, LINE_HEIGHTS, SPACES } from './blockStyle.js';
+import { FONT_FAMILIES, IMAGE_WIDTHS, MAX_CAPTION, LINE_HEIGHTS, SPACES } from './blockStyle.js';
 import { FONT_SIZES } from './schema.js';
 import { redoCommand, undoCommand } from './plugins.js';
 import { Icon } from './icons.jsx';
@@ -223,6 +225,19 @@ export function LinkForm({ initial, onApply, onRemove, onClose }) {
   );
 }
 
+/** The caption of the selected picture. The number is added when the document is put together. */
+export function CaptionForm({ initial, onApply, onClose }) {
+  const [text, setText] = useState(initial || '');
+  return (
+    <form className="pe-link-form" onSubmit={(e) => { e.preventDefault(); onApply(text); }}>
+      <label htmlFor="pe-caption-input">Figure #.</label>
+      <input id="pe-caption-input" autoFocus value={text} maxLength={MAX_CAPTION} placeholder="What the picture shows" aria-label="Caption" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} />
+      <button type="submit" className="pe-text-btn primary">Save caption</button>
+      <button type="button" className="pe-text-btn" onClick={onClose}>Cancel</button>
+    </form>
+  );
+}
+
 const STYLE_OPTIONS = [
   { value: '0', label: 'Normal text' },
   { value: '1', label: 'Heading 1' },
@@ -235,7 +250,7 @@ const STYLE_OPTIONS = [
  * onPickImage(): opens the picture chooser. onLink(): opens the link form.
  * onPageSetup(): opens paper, margins, header and footer; left out where it can't be saved.
  */
-export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup }) {
+export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onFind, onOutline, outlineOpen }) {
   if (!editor?.view || !editor.state) return null;
   const { view, state, live } = editor;
   const { marks, nodes } = state.schema;
@@ -252,6 +267,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
   const align = alignmentAt(state);
   const table = inTable(state);
   const isCode = blockActive(state, nodes.codeBlock);
+  const image = selectedImage(state);
 
   return (
     <div className="pe-toolbar" role="toolbar" aria-label="Formatting">
@@ -371,10 +387,25 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
       <Btn label="Divider line" icon="divider" disabled={!can(insertHorizontalRule)} onRun={run(insertHorizontalRule)} />
       <Btn label="Start on a new page" why={can(togglePageBreak) ? undefined : 'Start on a new page: not inside a list, table or quote'} icon="pageBreak" shortcut="Ctrl+Shift+Enter" active={!!block.attrs.pageBreak} disabled={!can(togglePageBreak)} onRun={run(togglePageBreak)} />
+      <Btn label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
+      <Btn label="Outline" icon="outline" active={!!outlineOpen} onRun={onOutline} />
       {onPageSetup && (
         <button type="button" className="pe-btn pe-btn-wide" disabled={disabled} title="Paper, margins, header, footer and page numbers" onMouseDown={(e) => e.preventDefault()} onClick={onPageSetup}>
           <Icon name="pageSetup" /> Page setup
         </button>
+      )}
+      {image && !disabled && (
+        <span className="pe-table-tools" role="group" aria-label="Picture">
+          <Divider />
+          <label className="pe-sr" htmlFor="pe-image-width">Picture width</label>
+          <select id="pe-image-width" className="pe-select" value={image.attrs.width ?? 100} onChange={(e) => { setImage({ width: Number(e.target.value) })(view.state, view.dispatch); view.focus(); }}>
+            {IMAGE_WIDTHS.map((w) => <option key={w} value={w}>{w === 100 ? 'Full size' : `${w}% wide`}</option>)}
+          </select>
+          {['left', 'center', 'right'].map((a) => (
+            <Btn key={a} label={`Picture ${a === 'center' ? 'in the centre' : `on the ${a}`}`} icon={`align-${a}`} active={(image.attrs.align || 'center') === a} onRun={run(setImage({ align: a }))} />
+          ))}
+          <button type="button" className="pe-btn pe-btn-wide" onMouseDown={(e) => e.preventDefault()} onClick={onCaption}>{image.attrs.caption ? 'Edit caption' : 'Add caption'}</button>
+        </span>
       )}
       {table && (
         <span className="pe-table-tools" role="group" aria-label="Table">

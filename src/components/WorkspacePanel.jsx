@@ -1,6 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
-  APA_STYLE,
   createVersionEntry,
   getDefaultFileContent,
   isStudentWorkspaceFile,
@@ -60,6 +59,7 @@ import { useGroupTasks } from '../hooks/useGroupTasks';
 import { taskCounts } from '../utils/tasks';
 import { DEFAULT_RUBRIC } from '../courses/rubric';
 import SectionTabBar from '../editor/SectionTabBar';
+import { toggleApa } from '../utils/pageSetup';
 import MergePreview from '../editor/MergePreview';
 import DocStatusStrip from '../editor/DocStatusStrip';
 import Logo from './Logo';
@@ -229,7 +229,6 @@ export default function WorkspacePanel({
   const [selectedFolderId, setSelectedFolderId] = useState(null);
   const [openFile, setOpenFile] = useState(initialFile);
   const [editorContent, setEditorContent] = useState('');
-  const [apaEnabled, setApaEnabled] = useState(false);
   const [pasteAlert, setPasteAlert] = useState(false);
   const [versionHistory, setVersionHistory] = useState({});
   const [showVersionHistory, setShowVersionHistory] = useState(false);
@@ -769,7 +768,6 @@ export default function WorkspacePanel({
     setPasteAlert(false);
     setShowVersionHistory(false);
     setSelectedVersionId(null);
-    setApaEnabled(false);
     changeRef.current = { at: Date.now(), len: 0 };
     const initial = loadFileBody(file);
     pushActivity?.(userName, readOnly ? `viewed ${file.name}` : `opened ${file.name}`);
@@ -1124,6 +1122,23 @@ export default function WorkspacePanel({
   const changePageSetup = async (setup) => {
     await savePageSetup(groupId, openFile.id, setup);
     setOpenFile((f) => (f ? { ...f, pageSetup: setup } : f));
+  };
+
+  const canSetPage = Boolean(groupId && !editingLocked && !openFile?.submitted);
+  const apaOn = pageSetup?.style === 'apa';
+  const switchApa = async () => {
+    try {
+      await changePageSetup(toggleApa(pageSetup));
+      pushToast?.(apaOn ? 'APA style is off' : 'APA style is on for the whole document');
+    } catch {
+      pushToast?.('APA style could not be changed. Try again.');
+    }
+  };
+  const coverDefaults = {
+    title: openFile?.name || '',
+    module: workspaceLabel,
+    members: sectionMembers.map((m) => m.name).filter(Boolean).join(', '),
+    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
   };
 
   const previewAvailable = isDoc && (sectionsOn || docxExportEnabled);
@@ -1628,18 +1643,21 @@ export default function WorkspacePanel({
               {isDoc && (
                 <button
                   type="button"
-                  onClick={() => setApaEnabled((v) => !v)}
+                  onClick={switchApa}
+                  disabled={!canSetPage}
+                  aria-pressed={apaOn}
+                  title="APA 7: Times New Roman 12, double spacing, indented paragraphs, 2.54 cm margins and page numbers at the top right"
                   style={{
                     padding: '4px 10px',
                     fontSize: 12,
                     border: `1px solid ${darkMode ? '#3c4a43' : '#ccc'}`,
                     borderRadius: 3,
-                    background: apaEnabled ? '#2b579a' : darkMode ? 'transparent' : '#fff',
-                    color: apaEnabled ? '#fff' : darkMode ? '#cfd9d4' : '#333',
-                    cursor: 'pointer',
+                    background: apaOn ? '#2b579a' : darkMode ? 'transparent' : '#fff',
+                    color: apaOn ? '#fff' : darkMode ? '#cfd9d4' : '#333',
+                    cursor: canSetPage ? 'pointer' : 'default',
                   }}
                 >
-                  APA {apaEnabled ? 'ON' : 'OFF'}
+                  APA {apaOn ? 'ON' : 'OFF'}
                 </button>
               )}
               {readOnly && !isDoc && (
@@ -1827,7 +1845,8 @@ export default function WorkspacePanel({
                   }
                   darkMode={darkMode}
                   pageSetup={pageSetup}
-                  onPageSetup={groupId && !editingLocked && !openFile.submitted ? changePageSetup : null}
+                  onPageSetup={canSetPage ? changePageSetup : null}
+                  coverDefaults={coverDefaults}
                   collab={collab}
                   exportAll={sectionsOn && collab ? sectionDocs.exportAll : null}
                   hideFooter

@@ -1,10 +1,3 @@
-export const APA_STYLE = {
-  fontFamily: '"Times New Roman", Times, serif',
-  fontSize: '12pt',
-  lineHeight: 2,
-  textAlign: 'left',
-};
-
 export const getDefaultFileContent = () => '';
 
 /**

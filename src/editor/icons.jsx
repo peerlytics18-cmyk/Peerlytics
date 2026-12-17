@@ -19,6 +19,8 @@ const PATHS = {
   outdent: 'M4 5h16M11 10h9M11 14h9M4 19h16M7 9.5 4 12l3 2.5',
   pageBreak: 'M6 3v5h12V3M6 21v-5h12v5M3 12h2M8 12h2M13 12h2M18 12h2',
   pageSetup: 'M6 3h12v18H6zM9 7h6M9 17h6',
+  find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
+  outline: 'M4 6h3M10 6h10M6 12h3M12 12h8M6 18h3M12 18h8',
   bullets: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   numbers: 'M10 6h10M10 12h10M10 18h10M4 4h1v4M4 8h2M4 14.5a1 1 0 0 1 2 0c0 .8-2 1.5-2 2.5h2',
   checklist: 'M11 6h9M11 12h9M11 18h9M3.5 6.5l1.5 1.5 3-3M3.5 12.5l1.5 1.5 3-3M4 17h3v3H4z',

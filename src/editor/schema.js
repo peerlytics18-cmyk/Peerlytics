@@ -7,7 +7,7 @@
 // documents/{fileId} and in versions parses back unchanged.
 import { Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
-import { BLOCK_DEFAULTS, blockHtmlAttrs, readBlockAttrs, safeFontFamily, textStyleCss } from './blockStyle.js';
+import { BLOCK_DEFAULTS, blockHtmlAttrs, imageHtmlAttrs, readBlockAttrs, readImageAttrs, safeFontFamily, textStyleCss } from './blockStyle.js';
 
 export const FONT_SIZES = ['8pt', '9pt', '10pt', '11pt', '12pt', '14pt', '16pt', '18pt', '20pt', '24pt', '30pt', '36pt'];
 export const HEADING_LEVELS = [1, 2, 3];
@@ -104,17 +104,17 @@ const nodes = {
   image: {
     group: 'block',
     draggable: true,
-    attrs: { src: {}, alt: { default: '' }, title: { default: '' } },
+    attrs: { src: {}, alt: { default: '' }, title: { default: '' }, width: { default: null }, align: { default: null }, caption: { default: null } },
     parseDOM: [
       {
         tag: 'img[src]',
         getAttrs: (dom) => {
           const src = safeImageSrc(dom.getAttribute('src'));
-          return src ? { src, alt: dom.getAttribute('alt') || '', title: dom.getAttribute('title') || '' } : false;
+          return src ? { src, ...readImageAttrs(dom) } : false;
         },
       },
     ],
-    toDOM: (node) => ['img', { src: node.attrs.src, alt: node.attrs.alt || '', title: node.attrs.title || null }],
+    toDOM: (node) => ['img', Object.fromEntries(imageHtmlAttrs(node.attrs))],
   },
 
   bulletList: {
