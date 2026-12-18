@@ -1,0 +1,45 @@
+# PEER-53: a nightly copy of Firestore and the sign-in accounts, encrypted with the public key in
+# backend/src/backup (only the owner's private key opens it), kept as an artifact for 7 days.
+# The repository is public, so nothing unencrypted is ever written to the log or an artifact.
+# Restoring is in docs/backups.md.
+name: Backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *' # 02:30 in Bhutan
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Back up Firestore
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - name: Export and encrypt
+        working-directory: backend
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then echo "::error::FIREBASE_SERVICE_ACCOUNT is not set."; exit 1; fi
+          node src/backup/cli.js export "$RUNNER_TEMP/peerlytics-$(date -u +%Y-%m-%d).plbk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peerlytics-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/*.plbk
+          retention-days: 7
+          if-no-files-found: error

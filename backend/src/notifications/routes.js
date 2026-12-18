@@ -1,3 +1,6 @@
+// POST /api/groups/:groupId/find-person { email, role }: PEER-53, the account to add to a workspace.
+// Profiles are no longer readable by every signed-in user (firestore.rules), so a member asks the
+// server, which answers only with the uid and name, and only to someone in that workspace.
 // POST /api/groups/:groupId/invite-notice { uid }: tell someone they were added to a workspace
 // (PEER-38). Members still add people in the browser (firestore.rules), but only the server writes
 // notifications, so it checks both people are in the workspace before it writes one.
@@ -11,6 +14,10 @@ import { inbox, notice } from './notice.js';
 
 export const INVITE_LIMIT = { max: 20, windowMs: 60_000 };
 const groupIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const findPersonBody = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  role: z.enum(['student', 'lecturer']),
+}).strict();
 export const inviteNoticeBody = z.object({ uid: z.string().min(1).max(128).refine((v) => !v.includes('/')) }).strict();
 
 const inGroup = (g, uid) => (g.memberIds || []).includes(uid) || (g.lecturerIds || []).includes(uid);
@@ -19,6 +26,28 @@ export function createNotificationRouter({ getClients = getAdmin, now = Date.now
   const router = express.Router();
   const requireAuth = createRequireAuth(() => getClients()?.auth ?? null);
   const limit = limitPerUser({ ...INVITE_LIMIT, now });
+
+  router.post('/groups/:groupId/find-person', requireAuth, requireRole('student', 'lecturer'), limit, async (req, res, next) => {
+    const groupId = groupIdParam.safeParse(req.params.groupId);
+    const body = findPersonBody.safeParse(req.body);
+    if (!groupId.success) return sendError(res, 404, 'NOT_FOUND');
+    if (!body.success) return sendError(res, 400, 'INVALID_BODY', zodDetails(body.error));
+    const db = getClients()?.db;
+    if (!db) return sendError(res, 503, 'DATABASE_UNAVAILABLE');
+    try {
+      const group = await db.collection('groups').doc(groupId.data).get();
+      if (!group.exists || !inGroup(group.data(), req.user.uid)) return sendError(res, 404, 'NOT_FOUND');
+      const found = await db.collection('users').where('email', '==', body.data.email).limit(1).get();
+      const person = found.docs[0];
+      if (!person) return sendError(res, 404, 'NO_ACCOUNT');
+      const role = person.get('role') || 'student';
+      if (body.data.role === 'lecturer' && role !== 'lecturer') return sendError(res, 409, 'NOT_A_LECTURER');
+      if (body.data.role === 'student' && role !== 'student') return sendError(res, 409, 'NOT_STUDENT_ACCOUNT');
+      return res.json({ uid: person.id, name: person.get('name') || body.data.email });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
   router.post('/groups/:groupId/invite-notice', requireAuth, requireRole('student', 'lecturer'), limit, async (req, res, next) => {
     const groupId = groupIdParam.safeParse(req.params.groupId);

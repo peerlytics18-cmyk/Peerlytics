@@ -99,6 +99,15 @@ jobs:
             echo "::error::VITE_API_URL must be the API address with https:// and without /api or a slash at the end."
             exit 1
           fi
+          # PEER-53: the website's Content Security Policy names the API and the sign-in domain.
+          # If either changes, update LIVE in src/utils/csp.js (and firebase.json) first.
+          csp=$(jq -r '.hosting.headers[].headers[] | select(.key == "Content-Security-Policy") | .value' firebase.json)
+          for need in "$API_URL" "wss://${API_URL#https://}" "https://$VITE_FIREBASE_AUTH_DOMAIN"; do
+            if [[ "$csp" != *"$need"* ]]; then
+              echo "::error::The Content Security Policy in firebase.json does not allow $need. Update LIVE in src/utils/csp.js and firebase.json."
+              exit 1
+            fi
+          done
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

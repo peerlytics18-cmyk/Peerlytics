@@ -62,6 +62,36 @@ test('nobody outside the workspace sends one, and only to someone in it', async 
   assert.equal([...fs.store.keys()].some((k) => k.includes('/notifications/')), false);
 });
 
+const find = async (token, groupId, body) => {
+  const res = await fetch(`${base}/api/groups/${groupId}/find-person`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+};
+
+// PEER-53: profiles are private, so the server finds the account to add.
+test('a member finds an account by email: only its uid and name, and the role must fit', async () => {
+  fs.store.set('users/new', { name: 'Karma', email: 'karma@x.bt', role: 'student' });
+  fs.store.set('users/teach', { name: 'Dr Dorji', email: 'dorji@x.bt', role: 'lecturer' });
+  const ok = await find('stu', 'g1', { email: ' KARMA@x.bt ', role: 'student' });
+  assert.deepEqual([ok.status, ok.body], [200, { uid: 'new', name: 'Karma' }]);
+  assert.deepEqual((await find('stu', 'g1', { email: 'dorji@x.bt', role: 'lecturer' })).body, { uid: 'teach', name: 'Dr Dorji' });
+  assert.equal((await find('stu', 'g1', { email: 'dorji@x.bt', role: 'student' })).body.code, 'NOT_STUDENT_ACCOUNT');
+  assert.equal((await find('stu', 'g1', { email: 'karma@x.bt', role: 'lecturer' })).body.code, 'NOT_A_LECTURER');
+  assert.equal((await find('stu', 'g1', { email: 'nobody@x.bt', role: 'student' })).body.code, 'NO_ACCOUNT');
+});
+
+test('nobody outside the workspace looks people up', async () => {
+  fs.store.set('users/new', { name: 'Karma', email: 'karma@x.bt', role: 'student' });
+  assert.equal((await find(null, 'g1', { email: 'karma@x.bt', role: 'student' })).status, 401);
+  assert.equal((await find('boss', 'g1', { email: 'karma@x.bt', role: 'student' })).status, 403);
+  assert.equal((await find('out', 'g1', { email: 'karma@x.bt', role: 'student' })).body.code, 'NOT_FOUND');
+  assert.equal((await find('stu', 'g1', { email: 'not-an-email', role: 'student' })).body.code, 'INVALID_BODY');
+  assert.equal((await find('stu', 'g1', { email: 'karma@x.bt', role: 'superAdmin' })).body.code, 'INVALID_BODY');
+});
+
 test('sending again replaces the one notification; there is a limit per person', async () => {
   for (let i = 0; i < INVITE_LIMIT.max; i += 1) assert.equal((await send('stu', 'g1', { uid: 'stu2' })).status, 200);
   assert.equal((await send('stu', 'g1', { uid: 'stu2' })).status, 429);
