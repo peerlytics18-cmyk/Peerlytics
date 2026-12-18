@@ -1679,10 +1679,11 @@ const PeerlyticsDashboard = () => {
                 padding: '16px',
                 marginBottom: '24px',
               }}>
-                <div style={{ fontSize: '13px', color: darkMode ? '#ffc107' : '#d4a80a' }}>
-                  <strong>Fair, neutral grading:</strong> writing quality (grammar · clarity · structure · content)
-                  adjusted by conservative behavioural penalties. AI detection is a signal only — no cheating
-                  accusations. Locked submissions are frozen snapshots; your override is final.
+                {/* PEER-55: dark amber on light (the yellow text was hard to read). */}
+                <div style={{ fontSize: '13px', lineHeight: 1.5, color: darkMode ? '#ffd666' : '#6b4e00' }}>
+                  <strong>How grades are suggested:</strong> the writing quality (grammar, clarity, structure,
+                  content), with small deductions for how the work was done. AI detection is a signal, not
+                  proof. Handed-in work is frozen, and the grade you set is final.
                 </div>
               </div>
 
@@ -1751,7 +1752,7 @@ const PeerlyticsDashboard = () => {
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '16px', fontSize: '13px' }}>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Writing base</span>
-                              <span style={{ fontWeight: '600', color: '#1D9E75', fontSize: '14px' }}>{canSuggestGrade ? `${grade.writingScore}/10` : 'Not checked'}</span>
+                              <span style={{ fontWeight: '600', color: canSuggestGrade ? '#1D9E75' : (darkMode ? '#d0d6d3' : '#3d4a44'), fontSize: '14px' }}>{canSuggestGrade ? `${grade.writingScore}/10` : 'Not checked'}</span>
                             </div>
                             {/* PEER-43: their own tasks done by the deadline, and how much they count. */}
                             <div title="Tasks given to this student and done by the deadline. Only they could tick them.">
@@ -1764,9 +1765,11 @@ const PeerlyticsDashboard = () => {
                             </div>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Penalties</span>
-                              <span style={{ fontWeight: '600', color: '#e74c3c', fontSize: '14px' }}>
-                                −{grade.penalties.time + grade.penalties.edits + grade.penalties.paste + grade.penalties.ai}
-                              </span>
+                              {(() => {
+                                // PEER-55: no deductions is not a warning, so it isn't red.
+                                const total = grade.penalties.time + grade.penalties.edits + grade.penalties.paste + grade.penalties.ai;
+                                return <span style={{ fontWeight: '600', color: total > 0 ? '#c0392b' : (darkMode ? '#d0d6d3' : '#3d4a44'), fontSize: '14px' }}>{total > 0 ? `−${total}` : 'None'}</span>;
+                              })()}
                             </div>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Flags</span>
@@ -1840,9 +1843,10 @@ const PeerlyticsDashboard = () => {
                               </div>
                             ) : (
                               <div style={{
-                                fontSize: '28px',
+                                fontSize: displayGrade == null ? '18px' : '28px',
                                 fontWeight: '700',
-                                color: displayGrade > 8 ? '#1D9E75' : displayGrade > 6 ? '#ffc107' : '#e74c3c',
+                                // PEER-55: "No grade yet" is not a bad grade, so it isn't red.
+                                color: displayGrade == null ? (darkMode ? '#b8c2bd' : '#4b5a53') : displayGrade > 8 ? '#1D9E75' : displayGrade > 6 ? (darkMode ? '#ffc107' : '#9a6b00') : '#e74c3c',
                                 background: hasOverride
                                   ? darkMode ? 'rgba(79, 172, 254, 0.2)' : 'rgba(79, 172, 254, 0.12)'
                                   : darkMode ? 'rgba(29, 158, 117, 0.2)' : 'rgba(29, 158, 117, 0.1)',
@@ -1877,7 +1881,7 @@ const PeerlyticsDashboard = () => {
                               onClick={() => setExpandedGradeId(isExpanded ? null : member.id)}
                               style={{ background: 'transparent', color: darkMode ? '#4facfe' : '#1a6fb5', border: `1px solid ${darkMode ? '#4facfe' : '#1a6fb5'}`, padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
                             >
-                              {isExpanded ? 'Hide explanation' : 'Why this grade?'}
+                              {isExpanded ? 'Hide details' : displayGrade == null ? 'See the details' : 'Why this grade?'}
                             </button>
                             {isEditing ? (
                               <>

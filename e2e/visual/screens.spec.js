@@ -41,6 +41,16 @@ test('student screens on a phone', async ({ page }) => {
   await page.getByText('Project report').first().dblclick();
   await page.waitForTimeout(1500);
   await shot(page, 'phone-student-editor');
+  // PEER-55: the main tools fit; the rest open below with "More tools".
+  const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
+  await expect(toolbar.getByRole('button', { name: 'Bold' })).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Insert table' })).toBeHidden();
+  const box = await toolbar.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(391);
+  await toolbar.getByRole('button', { name: 'More tools' }).click();
+  await expect(toolbar.getByRole('button', { name: 'Insert table' })).toBeVisible();
+  await shot(page, 'phone-student-editor-more');
+  await toolbar.getByRole('button', { name: 'Fewer tools' }).click();
   await page.getByRole('button', { name: '← Close' }).click();
   // The sidebar is behind the menu button on a phone, and closes once a screen is picked.
   await page.getByRole('button', { name: 'Open the menu' }).click();
