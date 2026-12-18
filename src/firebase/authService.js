@@ -16,7 +16,10 @@ import {
   updatePassword,
 } from 'firebase/auth';
 import { getFirebaseAuth } from './config';
-import { createUserProfile, getUserProfile } from './firestoreService';
+// PEER-56: loaded when first needed, so the sign-in page doesn't download Firestore.
+const profiles = () => import('./firestoreService');
+const getUserProfile = async (uid) => (await profiles()).getUserProfile(uid);
+const createUserProfile = async (data) => (await profiles()).createUserProfile(data);
 import { acceptInvite, setupAccount } from '../services/api';
 import { buildSessionUser } from '../utils/authRole';
 import { withTryLimit } from '../utils/tryLimit';

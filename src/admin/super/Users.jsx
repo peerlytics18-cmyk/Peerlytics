@@ -5,7 +5,8 @@ import React, { useState } from 'react';
 import Icon from '../icons';
 import { downloadCsv } from '../csv';
 import { billingApi } from '../../api';
-import { subscribeAllUsers, subscribeColleges } from '../../firebase/firestoreService';
+import { getAllUsers, subscribeColleges } from '../../firebase/firestoreService';
+import { useUserDirectory } from './useUserDirectory';
 import { ROLES_WITH_COLLEGE, USER_CSV_COLUMNS, accountNameError, deleteAccountErrors, reasonError, successorOptions, roleChangeErrors, userCsvRows, userRows } from '../adminLogic';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, SuccessorField, useAction, useLive } from '../ui';
 
@@ -15,7 +16,6 @@ const ASSIGNABLE = ['student', 'lecturer', 'collegeAdmin'];
 const leavesTeaching = (c) => c.row.role === 'lecturer' && Boolean(c.row.collegeId) && (c.role !== 'lecturer' || c.collegeId !== c.row.collegeId);
 
 export default function Users({ user }) {
-  const users = useLive((cb) => subscribeAllUsers(cb), []);
   const colleges = useLive((cb) => subscribeColleges(cb), []);
   const { busy, run } = useAction();
   const [search, setSearch] = useState('');
@@ -27,10 +27,18 @@ export default function Users({ user }) {
   const [errors, setErrors] = useState({});
   const [filters, setFilters] = useState({ role: 'all', collegeId: 'all', status: 'all' });
   const setFilter = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
+  // PEER-56: accounts in pages of 100 (useUserDirectory), not every account live.
+  const dir = useUserDirectory({ search, collegeId: filters.collegeId });
 
-  if (users.loading) return <Loading />;
-  const rows = userRows(users.data || [], colleges.data || [], search, filters);
-  const total = (users.data || []).length;
+  if (dir.loading) return <Loading />;
+  const rows = userRows(dir.list, colleges.data || [], search, filters);
+  const total = dir.total ?? dir.loaded;
+  const lecturerRows = userRows(dir.lecturers, colleges.data || []);
+  // CSV: every account that matches, read once when asked (not only the loaded ones).
+  const exportCsv = async () => {
+    const r = await run(async () => downloadCsv('peerlytics-users', userCsvRows(userRows(await getAllUsers(), colleges.data || [], search, filters)), USER_CSV_COLUMNS));
+    return r;
+  };
   const filtered = Boolean(search.trim()) || Object.values(filters).some((v) => v !== 'all');
 
   const saveRole = async () => {
@@ -46,7 +54,7 @@ export default function Users({ user }) {
         }),
       `${changing.row.name} is now a ${ROLE_LABEL[changing.role].toLowerCase()}. They must sign in again.`
     );
-    if (r.ok) setChanging(null);
+    if (r.ok) { dir.refresh(changing.row.uid); setChanging(null); }
   };
 
   const saveSuspension = async () => {
@@ -58,7 +66,7 @@ export default function Users({ user }) {
       () => billingApi.setUserSuspended(suspending.row.uid, { suspended, reason: suspending.reason.trim() }),
       suspended ? `${suspending.row.name} is suspended.` : `${suspending.row.name} is active again.`
     );
-    if (r.ok) setSuspending(null);
+    if (r.ok) { dir.refresh(suspending.row.uid); setSuspending(null); }
   };
 
   const saveEdit = async () => {
@@ -68,7 +76,7 @@ export default function Users({ user }) {
     setErrors(e);
     if (Object.keys(e).length) return;
     const r = await run(() => billingApi.editUser(editing.row.uid, { name }), `${name} is saved.`);
-    if (r.ok) setEditing(null);
+    if (r.ok) { dir.refresh(editing.row.uid); setEditing(null); }
   };
 
   const saveReset = async () => {
@@ -79,7 +87,7 @@ export default function Users({ user }) {
       () => billingApi.resetTwoStep(resetting.row.uid, { reason: resetting.reason.trim() }),
       `${resetting.row.name} can sign in with the password alone.`
     );
-    if (r.ok) setResetting(null);
+    if (r.ok) { dir.refresh(resetting.row.uid); setResetting(null); }
   };
 
   const saveDelete = async () => {
@@ -90,16 +98,16 @@ export default function Users({ user }) {
       () => billingApi.deleteUser(deleting.row.uid, { reason: deleting.reason.trim(), successorId: deleting.successorId || undefined }),
       `${deleting.row.name}’s account is deleted.`
     );
-    if (r.ok) setDeleting(null);
+    if (r.ok) { dir.refresh(deleting.row.uid); setDeleting(null); }
   };
 
   return (
     <Page
       title="Users"
-      actions={<Button variant="secondary" onClick={() => downloadCsv('peerlytics-users', userCsvRows(rows), USER_CSV_COLUMNS)} disabled={rows.length === 0}><Icon name="download" size={18} /> Export CSV</Button>}
+      actions={<Button variant="secondary" onClick={exportCsv} disabled={busy || total === 0}><Icon name="download" size={18} /> Export CSV</Button>}
       intro="Every Peerlytics account. Role changes, suspensions, renames and deletions are written to the audit log.">
       <div className="stack" style={{ gap: 18 }}>
-        <ErrorNote error={users.error} />
+        <ErrorNote error={dir.error} />
         <Card>
           <div className="filters" role="group" aria-label="Filter users">
             <div className="f-search">
@@ -134,7 +142,9 @@ export default function Users({ user }) {
               <Button size="sm" variant="secondary" onClick={() => { setSearch(''); setFilters({ role: 'all', collegeId: 'all', status: 'all' }); }}>Clear</Button>
             )}
           </div>
-          <p className="hint" aria-live="polite" style={{ margin: '0 0 8px' }}>{filtered ? `${rows.length} of ${total} accounts` : `${total} accounts`}</p>
+          <p className="hint" aria-live="polite" style={{ margin: '0 0 8px' }}>
+            {rows.length} shown of {total} accounts{dir.canLoadMore ? '. Search looks through all of them.' : ''}
+          </p>
           {rows.length === 0 ? (
             <Empty title={filtered ? 'No matching users' : 'No users yet'} />
           ) : (
@@ -196,6 +206,11 @@ export default function Users({ user }) {
               </table>
             </div>
           )}
+          {dir.canLoadMore && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+              <Button variant="secondary" onClick={dir.loadMore} disabled={dir.loadingMore}>{dir.loadingMore ? 'Loading…' : 'Load 100 more'}</Button>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -222,7 +237,7 @@ export default function Users({ user }) {
           {leavesTeaching(changing) && (
             // PEER-41: the server refuses (HAND_OVER_REQUIRED) when they own classes or modules.
             <SuccessorField
-              options={successorOptions(userRows(users.data || [], colleges.data || []), { uid: changing.row.uid, collegeId: changing.row.collegeId })}
+              options={successorOptions(lecturerRows, { uid: changing.row.uid, collegeId: changing.row.collegeId })}
               value={changing.successorId}
               required={false}
               onChange={(successorId) => setChanging((c) => ({ ...c, successorId }))}
@@ -278,7 +293,7 @@ export default function Users({ user }) {
           {deleting.row.role === 'lecturer' && (
             // PEER-41: the server refuses (HAND_OVER_REQUIRED) when they own classes or modules.
             <SuccessorField
-              options={successorOptions(userRows(users.data || [], colleges.data || []), { uid: deleting.row.uid, collegeId: deleting.row.collegeId })}
+              options={successorOptions(lecturerRows, { uid: deleting.row.uid, collegeId: deleting.row.collegeId })}
               value={deleting.successorId}
               required={false}
               onChange={(successorId) => setDeleting((d) => ({ ...d, successorId }))}

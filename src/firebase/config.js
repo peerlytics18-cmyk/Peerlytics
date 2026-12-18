@@ -1,6 +1,5 @@
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -18,7 +17,6 @@ const EMULATOR_HOST = '127.0.0.1';
 
 let app = null;
 let auth = null;
-let db = null;
 
 export function isFirebaseConfigured() {
   return Boolean(import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_PROJECT_ID);
@@ -43,12 +41,5 @@ export function getFirebaseAuth() {
   return auth;
 }
 
-export function getFirestoreDb() {
-  if (!isFirebaseConfigured()) return null;
-  if (!db) {
-    db = getFirestore(firebaseApp());
-    if (useEmulators) connectFirestoreEmulator(db, EMULATOR_HOST, 8180);
-  }
-  return db;
-}
+// PEER-56: Firestore is set up in firestoreDb.js, so this file (on the sign-in page) doesn't load it.
 
