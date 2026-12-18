@@ -10,4 +10,6 @@ export default defineConfig({
       '/api': { target: 'http://localhost:5000', changeOrigin: true },
     },
   },
+  // PEER-53: the CSP browser check (playwright.csp.config.js) serves the build with the policy.
+  preview: process.env.CSP_PREVIEW ? { headers: { 'Content-Security-Policy': process.env.CSP_PREVIEW } } : {},
 });
