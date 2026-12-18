@@ -55,9 +55,9 @@ export async function getUserProfile(uid) {
   return { id: snap.id, ...snap.data() };
 }
 
-// Fetch multiple user profiles by uid (deduped). Used by the lecturer Reports view to resolve
-// each student's class/section. Reads are allowed for any signed-in user (users rule), and
-// missing/denied docs are skipped. Returns a { uid: profile } map.
+// Fetch multiple user profiles by uid (deduped). Since PEER-53 only the owner and super admins
+// read a profile (firestore.rules), so for a lecturer these are skipped and the Reports view uses
+// the class and name saved on each submission. Missing/denied docs are skipped. Returns a { uid: profile } map.
 export async function getUsersByIds(uids = []) {
   const unique = [...new Set(uids.filter(Boolean))];
   const out = {};
@@ -260,37 +260,34 @@ async function notifyInvite(groupId, uid) {
   }
 }
 
-export async function inviteMemberByEmail(groupId, email) {
-  const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
-  const usersSnap = await getDocs(usersQ);
-  if (usersSnap.empty) {
-    throw new Error('No account found for that email. Ask them to sign up first.');
+// PEER-53: other people's profiles are not readable in the browser, so the server finds the
+// account by email (and checks its role); the member then adds them as before.
+async function findPersonByEmail(groupId, email, role) {
+  const { findPerson } = await import('../api');
+  try {
+    return await findPerson(groupId, String(email || '').trim().toLowerCase(), role);
+  } catch (err) {
+    if (err?.code === 'NO_ACCOUNT' && role === 'lecturer') {
+      throw new Error('No account found for that email. Their college admin must invite them as a lecturer first.');
+    }
+    throw new Error(err?.message || 'Could not look up that email.');
   }
-  const userDoc = usersSnap.docs[0];
-  const data = userDoc.data();
-  await addGroupMember(groupId, { uid: userDoc.id, name: data.name, role: 'Student' });
+}
+
+export async function inviteMemberByEmail(groupId, email) {
+  const person = await findPersonByEmail(groupId, email, 'student');
+  await addGroupMember(groupId, { uid: person.uid, name: person.name, role: 'Student' });
   // PEER-38: the server writes the notification, after checking both people are in the workspace.
   // The person is added either way, so a failed notice is only logged.
-  await notifyInvite(groupId, userDoc.id);
-  return { uid: userDoc.id, name: data.name, role: 'Student' };
+  await notifyInvite(groupId, person.uid);
+  return { uid: person.uid, name: person.name, role: 'Student' };
 }
 
 export async function inviteLecturerByEmail(groupId, email) {
-  const usersQ = query(collection(db(), 'users'), where('email', '==', email.trim().toLowerCase()));
-  const usersSnap = await getDocs(usersQ);
-  if (usersSnap.empty) {
-    throw new Error('No account found for that email. Their college admin must invite them as a lecturer first.');
-  }
-  const userDocRef = usersSnap.docs[0];
-  const data = userDocRef.data();
-  if (data.role !== 'lecturer') {
-    throw new Error('That user is not registered as a Lecturer.');
-  }
-  await addGroupMember(groupId, { uid: userDocRef.id, name: data.name, role: 'Lecturer' });
-  // PEER-38: the server writes the notification, after checking both people are in the workspace.
-  // The person is added either way, so a failed notice is only logged.
-  await notifyInvite(groupId, userDocRef.id);
-  return { uid: userDocRef.id, name: data.name, role: 'Lecturer' };
+  const person = await findPersonByEmail(groupId, email, 'lecturer');
+  await addGroupMember(groupId, { uid: person.uid, name: person.name, role: 'Lecturer' });
+  await notifyInvite(groupId, person.uid);
+  return { uid: person.uid, name: person.name, role: 'Lecturer' };
 }
 
 export async function bumpMemberActivity(groupId, uid) {

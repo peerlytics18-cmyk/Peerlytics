@@ -15,10 +15,12 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 
 const projectId = 'demo-peerlytics';
@@ -220,6 +222,24 @@ test('denies setting the role of another user', async () => {
   const db = testEnvironment.authenticatedContext('student-1').firestore();
   await assertFails(updateDoc(doc(db, 'users/student-4'), { role: 'lecturer' }));
   await assertFails(updateDoc(doc(db, 'users/student-4'), { role: 'lecturer', groupId: 'group-1' }));
+});
+
+// PEER-53: names and emails are private: a profile is read by its owner and super admins only.
+test('only the person and super admins read a profile; nobody lists them all', async () => {
+  await seedUser('priv-stu', { uid: 'priv-stu', name: 'Private', email: 'p@x.bt', role: 'student' });
+  const as = (uid, token) => (token ? testEnvironment.authenticatedContext(uid, token) : testEnvironment.authenticatedContext(uid)).firestore();
+  await assertSucceeds(getDoc(doc(as('priv-stu'), 'users/priv-stu')));
+  await assertSucceeds(getDoc(doc(as('boss', { role: 'superAdmin' }), 'users/priv-stu')));
+  await assertFails(getDoc(doc(as('student-1'), 'users/priv-stu')));
+  await assertFails(getDoc(doc(as('lecturer-1'), 'users/priv-stu')));
+  await assertFails(getDoc(doc(as('ca', { role: 'collegeAdmin', collegeId: 'c1' }), 'users/priv-stu')));
+  await assertFails(getDocs(query(collection(as('student-1'), 'users'), where('email', '==', 'p@x.bt'))));
+  await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), 'users/priv-stu')));
+});
+
+test('nobody sets another person\'s groupId any more', async () => {
+  await seedUser('student-6', { uid: 'student-6', name: 'S', role: 'student', groupId: null });
+  await assertFails(updateDoc(doc(testEnvironment.authenticatedContext('student-1').firestore(), 'users/student-6'), { groupId: 'group-1' }));
 });
 
 test('gives the superAdmin mirror the same read-only oversight as the legacy admin role', async () => {

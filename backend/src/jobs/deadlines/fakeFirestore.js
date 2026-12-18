@@ -82,6 +82,7 @@ export function fakeFirestore(seed = {}) {
       return collectionRef(col, [...filters, [field, op, value]], order);
     },
     orderBy: (field) => collectionRef(col, filters, field),
+    limit: () => collectionRef(col, filters, order), // small fixtures: no need to cut
     async get() {
       const docs = [...store.keys()]
         .filter((p) => isDirectChild(p, col))

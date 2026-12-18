@@ -183,24 +183,18 @@
 
       // ——— Users (profiles) ———
       match /users/{userId} {
-        allow read: if signedIn();
+        // PEER-53: names and emails are private. Only the person and super admins read a profile;
+        // the backend (Admin SDK) finds people by email for workspace invites.
+        allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
         // `role`, `collegeId` and `suspended` mirror what the backend (Admin SDK) set, so a
         // client can neither create a profile with them nor change or remove them later.
         allow create: if signedIn() && request.auth.uid == userId &&
           !request.resource.data.keys().hasAny(['role', 'collegeId', 'suspended']);
         // PEER-45: a name changes through PATCH /api/account/name, at most once in 30 days.
-        // Own updates may change any field except those. Any signed-in user may set only the groupId field,
-        // and only to a group they are themselves a member/lecturer of — this is the
-        // invite flow (addGroupMember sets the invited user's groupId pointer; the inviter
-        // is always an existing member of that group).
-        allow update: if signedIn() && (
-          (request.auth.uid == userId &&
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'collegeId', 'suspended', 'name', 'nameChangedAt'])) ||
-          (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupId']) &&
-            isMemberOfGroup(request.resource.data.groupId)
-          )
-        );
+        // Own updates may change any field except those. (PEER-53: the old rule that let any member
+        // set someone else's groupId is gone; nothing in the app wrote it.)
+        allow update: if signedIn() && request.auth.uid == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'collegeId', 'suspended', 'name', 'nameChangedAt']);
         allow delete: if false;
 
         // PEER-38: only the server writes notifications (backend/src/notifications/notice.js), so

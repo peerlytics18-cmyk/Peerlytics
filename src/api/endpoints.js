@@ -85,6 +85,9 @@ export function createApi(client) {
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),
 
+    /** PEER-53: { uid, name } of the account with this email, for someone in the workspace. */
+    findPerson: (groupId, email, role) => client.request(`/api/groups/${seg(groupId)}/find-person`, { method: 'POST', body: { email, role } }),
+
     /** PEER-38: tell someone they were added to a workspace (the server checks both are in it). */
     sendInviteNotice: (groupId, uid) => client.request(`/api/groups/${seg(groupId)}/invite-notice`, { method: 'POST', body: { uid } }),
 

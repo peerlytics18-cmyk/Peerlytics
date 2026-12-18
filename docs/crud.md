@@ -16,7 +16,7 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Record | Student | Lecturer | College admin | Super admin |
 |---|---|---|---|---|
 | Own account (`users/{uid}`, Firebase Auth) | C (sign-up, `POST /auth/setup`), R, U own name (through the API, once every 30 days), theme and language, **D own** (`POST /account/delete`) | C, R, U own, **D own** (after handing over, see below) | R, U own. Deleted by a super admin | R, U own. Not deletable |
-| Other people's accounts | R names | R names | U and D lecturers of their college (`/college/lecturers/:id`) | U and D anyone except a super admin (`/billing/users/:id`), set role (`/admin/users/:uid/role`) |
+| Other people's accounts | Find by email to add to a workspace (`POST /groups/:id/find-person`, name only; PEER-53) | Same | U and D lecturers of their college (`/college/lecturers/:id`) | U and D anyone except a super admin (`/billing/users/:id`), set role (`/admin/users/:uid/role`) |
 | A pilot test and everything in it (PEER-52) | — | — | C, D its students | C, R, **D with all its accounts and work** (`/billing/pilots`) |
 | Lecturer invites | — | — | C, R, resend, D (`/college/invites`) | R |
 | Institution request | C own (`POST /college-requests`), R own | — | — | R, approve or reject |

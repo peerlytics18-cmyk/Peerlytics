@@ -64,6 +64,8 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Pilot testing (PEER-52).** A pilot is an ordinary institution with `colleges/{id}.pilot` and a free plan (`source: 'pilot'`, not counted as a customer in Reports). `backend/src/billing/pilots.js` starts it, lets its admin invite students (`lecturerInvites` now has a `role`), and removes it with everything under it, including the accounts made since it started. A new collection that holds an institution's or a workspace's data must be added to `wipeGroup`, `wipeClass` or `removePilot` there.
 
+**Security (PEER-53).** `users/{uid}` is read only by its owner and super admins; members find someone to add with `POST /api/groups/:id/find-person` (uid and name only). The website sends a Content Security Policy built by `src/utils/csp.js` (copied into `firebase.json`; `npm run test:csp` runs the built site under it on the emulators); a new outside address must be added there. `.github/workflows/backup.yml` makes a nightly encrypted backup (`backend/src/backup`, `docs/backups.md`); a new collection is backed up without changes. The Firestore database has delete protection on.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.

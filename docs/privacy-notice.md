@@ -62,6 +62,12 @@ Penalties apply only to the student who caused them, never to the whole group.
   online. Lecturers never see your group's comments.
 - Lecturers see a workspace only after it is submitted to them.
 - College administrators manage seats and licences; they do not read your documents.
+- Your profile (name and email) can be opened only by you and the Peerlytics super
+  administrators. To add you to a workspace, someone types your email and our server finds your
+  account; they learn only your name.
+- Backups: every night an encrypted copy of the data is kept for 7 days, so it can be put back
+  after a mistake. Only the Peerlytics owner holds the key that opens it. Backups don't include
+  passwords.
 
 ## Your choices
 

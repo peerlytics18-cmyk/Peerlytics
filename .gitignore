@@ -37,3 +37,8 @@ secrets/
 
 # Claude Code settings of one person
 .claude/settings.local.json
+
+# PEER-53: backups and their private key never go into the repo
+*.plbk
+*private-key*.pem
+dist-csp/
