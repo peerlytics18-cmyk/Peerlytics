@@ -10,7 +10,7 @@
     "prepare": "git config core.hooksPath .githooks",
     "dev:server": "node backend/server.js",
     "lint": "eslint src e2e playwright.config.js",
-    "test": "node --test test/firebase-hosting.test.js test/search.test.js src/**/*.test.js .github/scripts/*.test.cjs",
+    "test": "node --test test/firebase-hosting.test.js test/first-load.test.js test/search.test.js src/**/*.test.js .github/scripts/*.test.cjs",
     "test:e2e:staging": "playwright test --project=staging",
     "test:rules": "firebase emulators:exec --only firestore --project demo-peerlytics \"node --test test/firestore.rules.test.js\"",
     "test:auth": "firebase emulators:exec --only auth,firestore --project demo-peerlytics \"node --test backend/src/auth/auth.emulator.itest.js\"",

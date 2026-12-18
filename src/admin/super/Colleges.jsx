@@ -3,19 +3,25 @@
 // refuses while it has a running plan, a payment waiting, lecturers, classes or workspaces).
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
-import { subscribeAllUsers, subscribeColleges, subscribePendingRequests, subscribeSubscriptions } from '../../firebase/firestoreService';
+import { getAllLecturers, getUsersByIds, subscribeColleges, subscribePendingRequests, subscribeSubscriptions } from '../../firebase/firestoreService';
 import { INSTITUTION_TYPES, emailMatchesDomain, isCovered, normalizeDomain, subscriptionState, toMillis } from '../../utils/billing.js';
 import { STATUS_PILL, collegeFormErrors, reasonError } from '../adminLogic';
 import Icon from '../icons';
-import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useLive } from '../ui';
+import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useApi, useLive } from '../ui';
 
 const typeLabel = (type) => ({ college: 'College', university: 'University', school: 'School' })[type] || 'College';
 
 export default function Colleges() {
   const colleges = useLive((cb) => subscribeColleges(cb), []);
-  const users = useLive((cb) => subscribeAllUsers(cb), []);
   const subs = useLive((cb) => subscribeSubscriptions(cb), []);
   const requests = useLive((cb) => subscribePendingRequests(cb), []);
+  // PEER-56: only the lecturers (for the counts) and the admins (for their names), read once,
+  // instead of every account live.
+  const adminKey = (colleges.data || []).flatMap((c) => c.adminUids || []).sort().join(',');
+  const people = useApi(async () => {
+    const [lecturers, admins] = await Promise.all([getAllLecturers(), getUsersByIds(adminKey ? adminKey.split(',') : [])]);
+    return { lecturers, admins };
+  }, [adminKey]);
   const { busy, run } = useAction();
   const [reviewing, setReviewing] = useState(null); // { request, approve, reason }
   const [adding, setAdding] = useState(null);
@@ -26,7 +32,7 @@ export default function Colleges() {
 
   if (colleges.loading) return <Loading />;
 
-  const names = new Map((users.data || []).map((u) => [u.id, u.name || u.email]));
+  const names = new Map(Object.entries(people.data?.admins || {}).map(([id, u]) => [id, u.name || u.email]));
   const subOf = new Map((subs.data || []).map((s) => [s.id, s]));
   const rows = [...(colleges.data || [])].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -54,7 +60,7 @@ export default function Colleges() {
     if (r.ok) setAppointing(null);
   };
 
-  const lecturersOf = (collegeId) => (users.data || []).filter((u) => u.collegeId === collegeId && u.role === 'lecturer').length;
+  const lecturersOf = (collegeId) => (people.data?.lecturers || []).filter((u) => u.collegeId === collegeId).length;
 
   const saveEdit = async () => {
     const e = collegeFormErrors(editing);

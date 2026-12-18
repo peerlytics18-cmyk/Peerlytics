@@ -99,7 +99,8 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await expect(student.getByText('Group 10').first()).toBeVisible();
   await shot(student, 'workspace');
   await student.reload();
-  await expect(student.getByText(/made 0 of 2 free workspaces/)).toBeVisible();
+  // PEER-56: after a reload the dashboard is fetched on its own, so allow it longer.
+  await expect(student.getByText(/made 0 of 2 free workspaces/)).toBeVisible({ timeout: 20_000 });
   await expect(student.getByText('Group 10').first()).toBeVisible();
 
   // The lecturer sees the place taken and moves the student, but has no way into the workspace.

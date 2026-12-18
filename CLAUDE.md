@@ -68,6 +68,8 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Pilot tools (PEER-54).** With `csv_invite_enabled` a pilot's admin adds up to 100 students from a CSV file (`src/admin/studentCsv.js`, `POST /api/college/student-invites/batch`). Everyone has "Send feedback" in the header (`src/feedback/`, `POST /api/feedback`, `backend/src/feedback`); super admins read it on the Feedback screen, and it is deleted with the account or pilot (`deleteFeedback`). The super admin's home has "Send a test email" (`POST /api/billing/test-email`).
 
+**First load and large lists (PEER-56).** Only the sign-in page is in the first download: `App.jsx` lazy-loads the other pages, Firestore is set up in `src/firebase/firestoreDb.js` and `authService.js` imports `firestoreService` on demand (`test/first-load.test.js` guards this). `vite.config.js` puts React and Firebase Auth in their own files so they stay cached between releases. The super admin's Users screen reads accounts 100 at a time (`useUserDirectory.js`; search and institution filters ask the server, CSV export reads all once); Institutions and Grading oversight read only the lecturers and the people they name.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.
