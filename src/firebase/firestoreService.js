@@ -15,6 +15,8 @@ import {
   onSnapshot,
   getAggregateFromServer,
   count,
+  documentId,
+  startAfter,
   sum,
   serverTimestamp,
   increment,
@@ -22,7 +24,7 @@ import {
   Timestamp,
   writeBatch,
 } from 'firebase/firestore';
-import { getFirestoreDb } from './config';
+import { getFirestoreDb } from './firestoreDb';
 import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
 import { normalizeRefs } from '../utils/citations.js';
 import { normalizePageSetup } from '../utils/pageSetup.js';
@@ -1076,6 +1078,47 @@ export const subscribeAuditLog = (callback, max = 500, { start = null, end = nul
 /** PEER-54: the latest feedback, newest first (super admin; firestore.rules). */
 export const subscribeFeedback = (callback, max = 300) =>
   listen(query(collection(db(), 'feedback'), orderBy('createdAt', 'desc'), limit(max)), callback, 'subscribeFeedback');
+
+// ——— PEER-56: the Users screen reads accounts in pages instead of all of them live ———
+// Only queries that need no composite index: by id, by one field's value or one field's range.
+const usersCol = () => collection(db(), 'users');
+const asUsers = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+/** The next `size` accounts after the uid `after` (in uid order). */
+export async function getUsersPage({ after = null, size = 100 } = {}) {
+  const snap = await getDocs(query(usersCol(), orderBy(documentId()), ...(after ? [startAfter(after)] : []), limit(size)));
+  return { users: asUsers(snap), last: snap.docs.at(-1)?.id ?? null, done: snap.size < size };
+}
+
+/** Every account of one institution. */
+export const getUsersOfCollege = async (collegeId) => asUsers(await getDocs(query(usersCol(), where('collegeId', '==', collegeId))));
+
+/** Every lecturer (for choosing who takes over a lecturer's classes). */
+export const getAllLecturers = async () => asUsers(await getDocs(query(usersCol(), where('role', '==', 'lecturer'))));
+
+/** One account again, after a change; null when it is gone. */
+export async function getUserById(uid) {
+  const snap = await getDoc(doc(db(), 'users', uid));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+/** How many accounts there are (counted by Firestore, one read). */
+export const countUsers = async () => (await getAggregateFromServer(usersCol(), { count: count() })).data().count;
+
+/**
+ * Accounts whose email or name starts with `text` (at most 50 each). Emails are saved in lower
+ * case; names as typed, so the name is tried as typed and with a capital first letter.
+ */
+export async function searchUsers(text) {
+  const q = String(text || '').trim();
+  if (q.length < 2) return [];
+  const prefix = (field, value) => getDocs(query(usersCol(), where(field, '>=', value), where(field, '<=', `${value}\uf8ff`), limit(50)));
+  const names = [...new Set([q, q[0].toUpperCase() + q.slice(1)])];
+  const snaps = await Promise.all([prefix('email', q.toLowerCase()), ...names.map((n) => prefix('name', n))]);
+  const byId = new Map();
+  snaps.forEach((s) => asUsers(s).forEach((u) => byId.set(u.id, u)));
+  return [...byId.values()];
+}
 
 export const subscribeAllUsers = (callback) => listen(collection(db(), 'users'), callback, 'subscribeAllUsers');
 

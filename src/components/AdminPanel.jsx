@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getAllGroups, getAllUsers, getAllGradeDecisions } from '../firebase/firestoreService';
+import { getAllGroups, getUsersByIds, getAllGradeDecisions } from '../firebase/firestoreService';
 
 // Admin dashboard (role:'admin'): read-only oversight of how lecturers grade. For each lecturer
 // it shows how many grades they set, how often they override the AI suggestion, the average
@@ -19,9 +19,11 @@ export default function AdminPanel({ darkMode }) {
     (async () => {
       try {
         setLoading(true);
-        const [gs, us] = await Promise.all([getAllGroups(), getAllUsers()]);
+        const gs = await getAllGroups();
         const decs = await getAllGradeDecisions(gs.map((g) => g.id));
-        if (!cancelled) { setGroups(gs); setUsers(us); setDecisions(decs); }
+        // PEER-56: only the people these grades name, not every account.
+        const byId = await getUsersByIds(decs.flatMap((d) => [d.lecturerId, d.memberId]));
+        if (!cancelled) { setGroups(gs); setUsers(Object.entries(byId).map(([id, u]) => ({ ...u, id }))); setDecisions(decs); }
       } catch (err) {
         if (!cancelled) setError(err.message || 'Could not load admin data. Check that your role is "admin".');
       } finally {
