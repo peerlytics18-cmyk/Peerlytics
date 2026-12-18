@@ -197,8 +197,14 @@
 .pe-doc { white-space: pre-wrap; word-wrap: break-word; font-variant-ligatures: none; font-feature-settings: 'liga' 0; }
 .pe-doc[contenteditable='false'] { cursor: default; }
 
+/* PEER-55: on a phone the main tools show and "More tools" opens the rest on more rows,
+   instead of one long row that ran off the screen. */
+.pe-more { display: contents; }
+.pe-more-toggle { display: none; }
 @media (max-width: 640px) {
-  .pe-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .pe-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .pe-toolbar:not(.is-more-open) .pe-more { display: none; }
+  .pe-more-toggle { display: inline-flex; margin-left: auto; }
   .workspace-editor-gdoc-page .ProseMirror.pe-doc { padding: 32px 20px; min-height: 60vh; }
   /* A phone shows the text at full width, so the paper's lines and edges don't apply. */
   .pe-hf, .pe-pageline, .pe-breakline { display: none; }
