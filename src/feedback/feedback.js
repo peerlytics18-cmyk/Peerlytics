@@ -1,0 +1,19 @@
+// PEER-54: feedback kinds and checks shared by the button and the super admin's screen.
+export const FEEDBACK_KINDS = [['problem', 'Something is wrong'], ['idea', 'An idea'], ['other', 'Something else']];
+export const KIND_LABEL = { problem: 'Problem', idea: 'Idea', other: 'Other' };
+
+/** The same limits as the server (backend/src/feedback/routes.js). */
+export function feedbackError(message) {
+  const n = String(message || '').trim().length;
+  if (n < 5) return 'Write a few words first.';
+  if (n > 2000) return 'Keep it under 2000 characters.';
+  return '';
+}
+
+/** filters: { status: all|new|done, kind: all|problem|idea|other, pilot: all|pilot } */
+export function filterFeedback(list = [], { status = 'new', kind = 'all', pilot = 'all' } = {}) {
+  return list
+    .filter((f) => status === 'all' || (f.status || 'new') === status)
+    .filter((f) => kind === 'all' || f.kind === kind)
+    .filter((f) => pilot === 'all' || f.pilot === true);
+}

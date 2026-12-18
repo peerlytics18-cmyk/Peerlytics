@@ -30,6 +30,8 @@ export const BILLING_API_METHODS = [
   'startPilot',
   'removePilot',
   'clearPayments',
+  'setFeedbackStatus',
+  'sendTestEmail',
 ];
 export const COLLEGE_API_METHODS = [
   'getCollegeOverview',
@@ -37,6 +39,7 @@ export const COLLEGE_API_METHODS = [
   'inviteLecturer',
   'getCollegeStudents',
   'inviteStudent',
+  'inviteStudents',
   'removeStudent',
   'resendInvite',
   'withdrawInvite',
@@ -84,6 +87,9 @@ export function createApi(client) {
 
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),
+
+    /** PEER-54: anyone signed in. kind: problem | idea | other; page: the address path. */
+    sendFeedback: ({ kind, message, page }) => client.request('/api/feedback', { method: 'POST', body: { kind, message, page } }),
 
     /** PEER-53: { uid, name } of the account with this email, for someone in the workspace. */
     findPerson: (groupId, email, role) => client.request(`/api/groups/${seg(groupId)}/find-person`, { method: 'POST', body: { email, role } }),
@@ -213,6 +219,9 @@ export function createApi(client) {
     removePilot: (collegeId, { reason, everyone = false }) =>
       client.request(`/api/billing/pilots/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason, everyone } }),
     clearPayments: ({ count, confirm, reason }) => client.request('/api/billing/payments/clear', { method: 'POST', body: { count, confirm, reason } }),
+    // PEER-54
+    setFeedbackStatus: (id, status) => client.request(`/api/billing/feedback/${seg(id)}`, { method: 'PATCH', body: { status } }),
+    sendTestEmail: () => client.request('/api/billing/test-email', { method: 'POST', body: {} }),
 
     // ── collegeAdmin: their own college (the server takes the college from the token) ──
     getCollegeOverview: () => client.request('/api/college/overview'),
@@ -220,6 +229,8 @@ export function createApi(client) {
     /** PEER-52: a pilot's students. Invitations are sent again and withdrawn like a lecturer's. */
     getCollegeStudents: () => client.request('/api/college/students'),
     inviteStudent: ({ email, classId }) => client.request('/api/college/student-invites', { method: 'POST', body: { email, classId } }),
+    /** PEER-54: [{ email, classId }] from a CSV file, at most 100. */
+    inviteStudents: (students) => client.request('/api/college/student-invites/batch', { method: 'POST', body: { students } }),
     removeStudent: (uid) => client.request(`/api/college/students/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     inviteLecturer: (email) => client.request('/api/college/invites', { method: 'POST', body: { email } }),
     /** PEER-36: email an open invitation again; the classes and modules; this college's activity. */

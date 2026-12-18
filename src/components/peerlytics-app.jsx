@@ -19,6 +19,7 @@ const ReportsPanel = lazy(() => import('./ReportsPanel'));
 const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
+import FeedbackButton from '../feedback/FeedbackButton';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
@@ -909,6 +910,8 @@ const PeerlyticsDashboard = () => {
 
           {/* Notifications (PEER-38) */}
           {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} onSettings={() => setSettingsTab('notifications')} />}
+          {/* PEER-54: feedback to the Peerlytics team */}
+          {currentUser?.uid && <FeedbackButton darkMode={darkMode} />}
 
           <UserAvatar
             user={currentUser}

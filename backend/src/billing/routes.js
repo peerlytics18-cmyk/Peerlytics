@@ -33,6 +33,7 @@ import {
   removePilotBody,
   settingsBody,
   studentInviteBody,
+  studentBatchBody,
   suspendBody,
   usageQuery,
 } from './schemas.js';
@@ -311,6 +312,26 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     const body = parse(studentInviteBody, req.body, res);
     if (!body) return undefined;
     return res.status(201).json(await req.store.inviteStudent(req.user.collegeId, body, req.actor));
+  }));
+
+  // PEER-54: many at once, from a CSV file. Each one is added or refused on its own.
+  router.post('/college/student-invites/batch', collegeAdmin, wrap(async (req, res) => {
+    const body = parse(studentBatchBody, req.body, res);
+    if (!body) return undefined;
+    return res.json(await req.store.inviteStudents(req.user.collegeId, body.students, req.actor));
+  }));
+
+  // PEER-54: check the email settings by sending one to the super admin who asks.
+  router.post('/billing/test-email', superAdmin, wrap(async (req, res) => {
+    if (!mailer) return res.json({ sent: false, reason: 'NOT_CONFIGURED' });
+    if (!req.user.email) return res.json({ sent: false, reason: 'NO_ADDRESS' });
+    try {
+      await mailer.send(req.user.email, 'Peerlytics test email', 'This is a test email from Peerlytics. Email sending works: invitations and deadline reminders can be emailed.');
+      return res.json({ sent: true, to: req.user.email });
+    } catch (err) {
+      // The SMTP server's own answer, without the password (nodemailer never puts it in a message).
+      return res.json({ sent: false, reason: 'SEND_FAILED', detail: String(err?.message || err).slice(0, 300) });
+    }
   }));
 
   router.delete('/college/students/:id', collegeAdmin, wrap(async (req, res) => {

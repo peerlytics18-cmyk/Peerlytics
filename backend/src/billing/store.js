@@ -34,6 +34,7 @@ import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
 import { pilotMethods } from './pilots.js';
+import { deleteFeedback } from '../feedback/routes.js';
 import { findSuccessor, handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
 
 export class StoreError extends Error {
@@ -197,6 +198,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     await db.recursiveDelete(inbox(db, uid));
     // PEER-43: and the devices they turned push on for.
     await db.recursiveDelete(db.collection('users').doc(uid).collection('fcmTokens'));
+    await deleteFeedback(db, 'uid', uid); // PEER-54
     // Last: if anything above failed, the account is still there and the delete can be tried again.
     await auth.deleteUser(uid);
     return { uid, deleted: true };

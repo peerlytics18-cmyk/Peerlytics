@@ -224,6 +224,17 @@ test('denies setting the role of another user', async () => {
   await assertFails(updateDoc(doc(db, 'users/student-4'), { role: 'lecturer', groupId: 'group-1' }));
 });
 
+// PEER-54: feedback is written by the server and read only by super admins.
+test('only super admins read feedback, and nobody writes it from the browser', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'feedback/f1'), { uid: 'student-1', message: 'Hi' }));
+  const as = (uid, token) => testEnvironment.authenticatedContext(uid, token).firestore();
+  await assertSucceeds(getDoc(doc(as('boss', { role: 'superAdmin' }), 'feedback/f1')));
+  await assertFails(getDoc(doc(as('student-1'), 'feedback/f1')));
+  await assertFails(getDoc(doc(as('ca', { role: 'collegeAdmin', collegeId: 'c1' }), 'feedback/f1')));
+  await assertFails(setDoc(doc(as('student-1'), 'feedback/f2'), { uid: 'student-1', message: 'Hi' }));
+  await assertFails(updateDoc(doc(as('boss', { role: 'superAdmin' }), 'feedback/f1'), { status: 'done' }));
+});
+
 // PEER-53: names and emails are private: a profile is read by its owner and super admins only.
 test('only the person and super admins read a profile; nobody lists them all', async () => {
   await seedUser('priv-stu', { uid: 'priv-stu', name: 'Private', email: 'p@x.bt', role: 'student' });

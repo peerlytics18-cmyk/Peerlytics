@@ -27,6 +27,7 @@ const emulatorEnv = {
   VITE_FLAG_DOCX_EXPORT_ENABLED: 'true',
   VITE_FLAG_AI_CHECKS_AVAILABLE: AI,
   VITE_FLAG_MFA_ENABLED: 'true',
+  VITE_FLAG_CSV_INVITE_ENABLED: 'true', // PEER-54
   // Settings can be offered; nothing is ever sent, the key is not a real one.
   VITE_FLAG_PUSH_ENABLED: 'true',
   VITE_FIREBASE_VAPID_KEY: 'visual-check-only',
