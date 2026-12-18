@@ -887,12 +887,15 @@ describe('deleting your own account (PEER-42)', () => {
     await db.doc('groups/course').set({ name: 'Group 1', assignmentId: 'a1', memberIds: ['stu-1'], lecturerIds: ['lec-1'] });
     await db.doc('users/stu-1/notifications/n1').set({ message: 'hi' });
     await db.doc('users/stu-1/fcmTokens/tok').set({ token: 'tok' });
+    await db.doc('feedback/mine').set({ uid: 'stu-1', message: 'x' });
+    await db.doc('feedback/theirs').set({ uid: 'stu-2', message: 'y' });
 
     assert.deepEqual(await store.deleteOwnAccount(me('stu-1', 'student')), { uid: 'stu-1', deleted: true });
     await assert.rejects(auth.getUser('stu-1'), { code: 'auth/user-not-found' });
     const [profile, place, member, klass, note] = await Promise.all(['users/stu-1', 'studentClasses/stu-1', 'classes/c1/members/stu-1', 'classes/c1', 'users/stu-1/notifications/n1'].map((p) => db.doc(p).get()));
     assert.deepEqual([profile.exists, place.exists, member.exists, klass.get('studentCount'), note.exists], [false, false, false, 1, false]);
     assert.equal((await db.doc('users/stu-1/fcmTokens/tok').get()).exists, false, 'PEER-43: push tokens go too');
+    assert.deepEqual([(await db.doc('feedback/mine').get()).exists, (await db.doc('feedback/theirs').get()).exists], [false, true], 'PEER-54: their feedback goes too');
     assert.deepEqual((await db.doc('groups/own').get()).get('memberIds'), ['stu-2']);
     assert.deepEqual((await db.doc('groups/course').get()).get('memberIds'), ['stu-1'], 'handed-in group work keeps its members');
     const [entry] = (await db.collection('auditLog').get()).docs.map((d) => d.data());
@@ -1007,6 +1010,27 @@ describe('pilot testing (PEER-52)', () => {
     await assert.rejects(store.removeStudent(id, 'p-stud', actor), { code: 'STUDENT_NOT_FOUND' });
   });
 
+  test('PEER-54: a CSV list adds each student or says why not, in order', async () => {
+    const id = await running();
+    const out = await store.inviteStudents(id, [
+      { email: 'csv1@pilot.bt', classId: 'pc' },
+      { email: 'CSV1@pilot.bt' },
+      { email: 'p-lect@pilot.bt' },
+      { email: 'csv2@pilot.bt', classId: 'other' },
+      { email: 'csv3@pilot.bt' },
+    ], actor);
+    assert.deepEqual(out.results.map((r) => [r.email, r.ok, r.code]), [
+      ['csv1@pilot.bt', true, undefined],
+      ['csv1@pilot.bt', false, 'DUPLICATE'],
+      ['p-lect@pilot.bt', false, 'NOT_A_STUDENT'],
+      ['csv2@pilot.bt', false, 'CLASS_NOT_FOUND'],
+      ['csv3@pilot.bt', true, undefined],
+    ]);
+    assert.equal(out.added, 2);
+    assert.deepEqual((await store.students(id)).invites.map((i) => i.email).sort(), ['csv1@pilot.bt', 'csv3@pilot.bt']);
+    await assert.rejects(store.inviteStudents('cst', [{ email: 'x@cst.edu.bt' }], actor), { code: 'NOT_PILOT' });
+  });
+
   test('removing it deletes its people and everything they made, and nothing else', async () => {
     const id = await running();
     await account('other-stud', 'student');
@@ -1016,7 +1040,12 @@ describe('pilot testing (PEER-52)', () => {
     await db.doc('groups/pg2').set({ collegeId: 'cst', memberIds: ['other-stud'] });
     await db.doc('documents/keep').set({ groupId: 'pg2' });
     await db.doc('payments/keep').set({ collegeId: 'cst', status: 'approved', amount: 10 });
+    // PEER-54: feedback from its people goes with them; other feedback stays.
+    await db.doc('feedback/f-pilot').set({ uid: 'p-stud', collegeId: id, message: 'x' });
+    await db.doc('feedback/f-other').set({ uid: 'other-stud', collegeId: 'cst', message: 'y' });
     const out = await store.removePilot(id, { reason: 'Finished', everyone: true }, actor);
+    assert.equal(await exists('feedback/f-pilot'), false);
+    assert.equal(await exists('feedback/f-other'), true);
     assert.deepEqual([out.accounts, out.keptAccounts, out.classes, out.payments], [4, 1, 1, 1]);
     for (const path of [...INSIDE, 'groups/own', `colleges/${id}`, `subscriptions/${id}`, `usage/${id}/months/2026-11`, `colleges/${id}/students/p-added`, `colleges/${id}/seats/p-lect`, `classNames/c:${id}|1IT`, 'lecturerInvites/head@pilot.bt']) {
       assert.equal(await exists(path), false, path);

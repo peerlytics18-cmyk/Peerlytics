@@ -65,6 +65,9 @@ Penalties apply only to the student who caused them, never to the whole group.
 - Your profile (name and email) can be opened only by you and the Peerlytics super
   administrators. To add you to a workspace, someone types your email and our server finds your
   account; they learn only your name.
+- Feedback you send with "Send feedback" is kept with your name, email, role, institution and
+  the page you were on, so the Peerlytics team can answer. Only super administrators read it, and
+  it is deleted with your account.
 - Backups: every night an encrypted copy of the data is kept for 7 days, so it can be put back
   after a mistake. Only the Peerlytics owner holds the key that opens it. Backups don't include
   passwords.

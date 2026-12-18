@@ -101,6 +101,7 @@ export function fakeFirestore(seed = {}) {
       const writes = [];
       return {
         set: (ref, data, opts) => writes.push(() => ref.set(data, opts)),
+        delete: (ref) => writes.push(() => ref.delete()),
         async commit() {
           for (const w of writes) await w();
         },

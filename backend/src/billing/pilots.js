@@ -12,6 +12,7 @@
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { DAY_MS, toMillis } from '../../../src/utils/billing.js';
 import { applyRole, claimsToRole } from '../auth/roles.js';
+import { deleteFeedback } from '../feedback/routes.js';
 
 export const PILOT_PLAN = { id: 'pilot', name: 'Pilot test' };
 const classNameKey = (collegeId, ownerId, name) => `${collegeId ? `c:${collegeId}` : `u:${ownerId}`}|${name}`;
@@ -265,6 +266,7 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         col('payments').where('collegeId', '==', collegeId).get(),
       ]);
       await db.recursiveDelete(col('usage').doc(collegeId));
+      await deleteFeedback(db, 'collegeId', collegeId); // PEER-54
       const domain = college.emailDomain ? col('collegeDomains').doc(college.emailDomain) : null;
       const held = domain && (await domain.get());
       const counts = { accounts: gone.length, keptAccounts: freed.length, classes: classDocs.length, workspaces: wiped.size, payments: payments.size };
@@ -334,6 +336,26 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         tx.create(auditRef(), auditEntry(actor, 'Student invited', { target: `${email} · ${college.name}`, details: { collegeId, classId } }));
       });
       return { email, emailed: await emailInvite(email, college, actor, 'student') };
+    },
+
+    /** PEER-54: a CSV list; each row is added or refused on its own, in order. */
+    async inviteStudents(collegeId, rows, actor) {
+      await requirePilot(collegeId);
+      const results = [];
+      const seen = new Set();
+      for (const row of rows) {
+        const email = row.email.toLowerCase();
+        if (seen.has(email)) { results.push({ email, ok: false, code: 'DUPLICATE' }); continue; }
+        seen.add(email);
+        try {
+          const out = await this.inviteStudent(collegeId, { email, classId: row.classId ?? null }, actor);
+          results.push({ email, ok: true, emailed: out.emailed });
+        } catch (err) {
+          if (!err?.status || err.status >= 500) throw err;
+          results.push({ email, ok: false, code: err.code });
+        }
+      }
+      return { added: results.filter((r) => r.ok).length, results };
     },
 
     /** The student leaves the pilot and its class; their account and work stay until it is removed. */

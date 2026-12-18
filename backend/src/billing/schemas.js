@@ -106,6 +106,8 @@ export const pilotBody = z
 export const removePilotBody = z.object({ reason, everyone: z.boolean().default(false) }).strict();
 export const clearPaymentsBody = z.object({ confirm: z.literal('DELETE'), count: z.number().int().min(1), reason }).strict();
 export const studentInviteBody = z.object({ email, classId: idParam.nullable().optional() }).strict();
+// PEER-54: a list of students from a CSV file, at most 100 at a time.
+export const studentBatchBody = z.object({ students: z.array(studentInviteBody).min(1).max(100) }).strict();
 
 export const appointBody = z
   .object({ email, reason })

@@ -1,0 +1,33 @@
+// PEER-54: is email set up on the server? Sends one test email to the super admin who asks
+// (POST /api/billing/test-email). Without SMTP_USER/SMTP_PASS invitations and reminders are not emailed.
+import React, { useState } from 'react';
+import { billingApi } from '../../api';
+import { Banner, Button, Card } from '../ui';
+
+export const EMAIL_RESULT = {
+  NOT_CONFIGURED: ['bad', 'Email is not set up', 'The server has no SMTP_USER and SMTP_PASS, so invitations and deadline reminders are not emailed. Add them on Render (Environment) and redeploy; see docs/firebase-setup.md.'],
+  NO_ADDRESS: ['warn', 'Your account has no email address', 'Sign in with an email account to receive the test.'],
+  SEND_FAILED: ['bad', 'The email could not be sent', 'The mail server refused it. Check SMTP_USER, SMTP_PASS (an app password for Gmail) and SMTP_HOST.'],
+};
+
+export default function EmailCheck() {
+  const [state, setState] = useState({ busy: false, result: null, error: '' });
+  const send = async () => {
+    setState({ busy: true, result: null, error: '' });
+    try {
+      setState({ busy: false, result: await billingApi.sendTestEmail(), error: '' });
+    } catch (err) {
+      setState({ busy: false, result: null, error: err?.message || 'The server did not answer.' });
+    }
+  };
+  const r = state.result;
+  const [tone, title, text] = r && !r.sent ? EMAIL_RESULT[r.reason] || EMAIL_RESULT.SEND_FAILED : [];
+  return (
+    <Card title="Email" actions={<Button size="sm" variant="secondary" onClick={send} disabled={state.busy}>{state.busy ? 'Sending…' : 'Send a test email'}</Button>}>
+      {!r && !state.error && <p className="hint" style={{ margin: 0 }}>Check that invitations and deadline reminders can be emailed: a test email is sent to you.</p>}
+      {r?.sent && <Banner tone="ok" title="Email works">A test email was sent to {r.to}. If it is not in the inbox, look in spam.</Banner>}
+      {r && !r.sent && <Banner tone={tone} title={title}>{text}{r.detail ? ` (${r.detail})` : ''}</Banner>}
+      {state.error && <Banner tone="bad" title="Could not check">{state.error}</Banner>}
+    </Card>
+  );
+}
