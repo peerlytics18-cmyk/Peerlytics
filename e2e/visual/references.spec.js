@@ -102,6 +102,8 @@ test('cite a source, add a footnote and an equation', async ({ page, context }) 
   await expect(doc.locator('.pe-eq')).toHaveCount(0);
   await expect(doc.getByText('After.')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 780 });
+  // PEER-55: on a phone the reference tools are under "More tools".
+  await toolbar.getByRole('button', { name: 'More tools' }).click();
   await toolbar.getByRole('button', { name: 'Cite a source' }).click();
   await shot(page, 'phone');
   expect(errors).toEqual([]);

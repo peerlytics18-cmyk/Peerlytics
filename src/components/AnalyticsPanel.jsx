@@ -6,6 +6,7 @@ import {
 import ReportCard from './ReportCard';
 import { getDocumentContent } from '../firebase/firestoreService';
 import { detectFreeRider } from '../utils/scoring';
+import { editShares } from '../utils/editShares';
 import { formatDuration, formatDate, formatDateTime } from '../utils/workspaceHelpers';
 
 const PIE_COLORS = ['#1D9E75', '#4facfe', '#ffc107', '#e74c3c', '#a29bfe', '#00cec9'];
@@ -127,13 +128,11 @@ export default function AnalyticsPanel({
       .sort((a, b) => b.edits - a.edits);
   }, [studentMembers]);
 
-  const pieData = useMemo(() => {
-    const total = contributionData.reduce((s, m) => s + (m.edits || 1), 0) || 1;
-    return contributionData.map((m) => ({
-      name: m.name,
-      value: Math.round(((m.edits || 0) / total) * 100) || 1,
-    }));
-  }, [contributionData]);
+  // PEER-55: real shares of the edits, adding up to 100; nobody with no edits gets a slice.
+  const pieData = useMemo(
+    () => editShares(contributionData).shares.map((s) => ({ name: s.name, value: s.percent, edits: s.edits })),
+    [contributionData]
+  );
 
   // Real dated activity per member, bucketed by calendar day from the FIRST recorded
   // action to the LAST (submission). Sources: the activity log + the submission's
@@ -258,32 +257,27 @@ export default function AnalyticsPanel({
 
       {contributionData.length > 0 && (
         <div className="grid gap-5 grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
-          <ChartBox title="Edits per student" darkMode={darkMode}>
-            <ResponsiveContainer width="100%" height={230}>
-              <BarChart data={contributionData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={4}>
-                <defs>
-                  <linearGradient id="barEdits" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#1D9E75" stopOpacity={0.95} />
-                    <stop offset="100%" stopColor="#1D9E75" stopOpacity={0.55} />
-                  </linearGradient>
-                  <linearGradient id="barTime" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#4facfe" stopOpacity={0.95} />
-                    <stop offset="100%" stopColor="#4facfe" stopOpacity={0.55} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis dataKey="name" tick={{ fill: chartTxt, fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: chartTxt, fontSize: 11 }} axisLine={false} tickLine={false} width={28} />
-                <Tooltip cursor={{ fill: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)' }} content={<ChartTooltip darkMode={darkMode} />} />
-                <Legend wrapperStyle={{ fontSize: 11, color: chartTxt }} />
-                <Bar dataKey="edits" fill="url(#barEdits)" name="Edits" radius={[6, 6, 0, 0]} animationDuration={700} />
-                <Bar dataKey="timeSpent" fill="url(#barTime)" name="Minutes" radius={[6, 6, 0, 0]} animationDuration={700} />
-              </BarChart>
-            </ResponsiveContainer>
-          </ChartBox>
+          {/* PEER-55: one measure per chart. Edits and minutes on one axis hid the edits. */}
+          {[['edits', 'Edits per student', 'Edits', '#1D9E75', ''], ['timeSpent', 'Writing time per student', 'Minutes', '#3b82c4', ' min']].map(([key, title, name, color, suffix]) => (
+            <ChartBox key={key} title={title} darkMode={darkMode}>
+              <ResponsiveContainer width="100%" height={230}>
+                <BarChart data={contributionData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: chartTxt, fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: chartTxt, fontSize: 11 }} axisLine={false} tickLine={false} width={40} allowDecimals={false} />
+                  <Tooltip cursor={{ fill: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)' }} content={<ChartTooltip darkMode={darkMode} suffix={suffix} />} />
+                  <Bar dataKey={key} fill={color} name={name} radius={[4, 4, 0, 0]} maxBarSize={56} animationDuration={500} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartBox>
+          ))}
 
-          <ChartBox title="Contribution share" darkMode={darkMode}>
-            <ResponsiveContainer width="100%" height={230}>
+          <ChartBox title="Share of edits" darkMode={darkMode}>
+            {pieData.length === 0 ? (
+              <p className={`text-[13px] m-0 ${sub}`}>No edits recorded yet.</p>
+            ) : (
+            <>
+            <ResponsiveContainer width="100%" height={210}>
               <PieChart>
                 <Pie
                   data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%"
@@ -292,16 +286,19 @@ export default function AnalyticsPanel({
                   activeShape={ActivePieSlice}
                   onMouseEnter={(_, i) => setActivePie(i)}
                   onMouseLeave={() => setActivePie(-1)}
-                  animationDuration={600}
+                  isAnimationActive={false}
                 >
                   {pieData.map((_, i) => (
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke={darkMode ? '#141414' : '#fff'} strokeWidth={2} style={{ cursor: 'pointer', outline: 'none' }} />
                   ))}
                 </Pie>
-                <Legend wrapperStyle={{ fontSize: 11, color: chartTxt }} />
+                <Legend wrapperStyle={{ fontSize: 11, color: chartTxt }} formatter={(value, entry) => `${value} ${entry.payload.value}%`} />
                 <Tooltip content={<ChartTooltip darkMode={darkMode} suffix="%" />} />
               </PieChart>
             </ResponsiveContainer>
+            <p className={`text-[11.5px] mt-2 mb-0 ${sub}`}>Edits are a count of changes, not a measure of contribution. Read the work too.</p>
+            </>
+            )}
           </ChartBox>
         </div>
       )}
