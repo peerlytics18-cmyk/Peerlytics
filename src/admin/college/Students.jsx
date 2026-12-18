@@ -2,6 +2,8 @@
 // (PEER-52). Only shown for an institution in a pilot test; the backend refuses for any other.
 import React, { useState } from 'react';
 import { collegeApi } from '../../api';
+import { useFlag } from '../../flags/FlagsProvider';
+import StudentCsvImport from './StudentCsvImport';
 import Icon from '../icons';
 import { Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useApi } from '../ui';
 
@@ -11,6 +13,8 @@ export default function Students() {
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(null); // { email, classId, error }
   const [asking, setAsking] = useState(null); // { student } or { email }: confirm before it happens
+  const [importing, setImporting] = useState(false); // PEER-54
+  const csvEnabled = useFlag('csv_invite_enabled');
 
   if (list.loading && !list.data) return <Loading />;
   const { students = [], invites = [], classes = [], pilot = false } = list.data || {};
@@ -49,7 +53,10 @@ export default function Students() {
     <Page
       title="Students"
       intro="Add students by email address. They can also join with the class code their lecturer gives them."
-      actions={<Button onClick={() => setAdding({ email: '', classId: '', error: '' })} disabled={!list.data}><Icon name="plus" size={18} /> Add student</Button>}
+      actions={<>
+        {csvEnabled && <Button variant="secondary" onClick={() => setImporting(true)} disabled={!list.data}><Icon name="list" size={18} /> Add from a list</Button>}
+        <Button onClick={() => setAdding({ email: '', classId: '', error: '' })} disabled={!list.data}><Icon name="plus" size={18} /> Add student</Button>
+      </>}
     >
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={list.error} />
@@ -132,6 +139,8 @@ export default function Students() {
           </Field>
         </Modal>
       )}
+
+      {importing && <StudentCsvImport classes={classes} onClose={() => setImporting(false)} onDone={() => list.reload()} />}
 
       {asking && (
         <Modal

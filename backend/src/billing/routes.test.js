@@ -92,6 +92,7 @@ const COLLEGE_ROUTES = [
   ['GET', '/api/college/classes'],
   ['GET', '/api/college/students'],
   ['POST', '/api/college/student-invites', { email: 'stud@cst.edu.bt', classId: null }],
+  ['POST', '/api/college/student-invites/batch', { students: [{ email: 'a@cst.edu.bt' }, { email: 'b@cst.edu.bt', classId: 'k1' }] }],
   ['DELETE', '/api/college/students/st-1'],
   ['GET', '/api/college/activity'],
   ['DELETE', '/api/college/lecturers/le-1'],
@@ -106,6 +107,24 @@ const COLLEGE_ROUTES = [
 ];
 
 const REGISTRATION = { type: 'school', name: 'Yangchenphug HSS', emailDomain: '', position: 'Vice principal', lecturers: 40, students: 900 };
+
+describe('PEER-54', () => {
+  test('a CSV list: 1 to 100 valid rows, each with an email and maybe a class', async () => {
+    const send = (students) => call('POST', '/api/college/student-invites/batch', { token: 'college', body: { students } });
+    assert.equal((await send([])).body.code, 'INVALID_BODY');
+    assert.equal((await send([{ email: 'not an email' }])).body.code, 'INVALID_BODY');
+    assert.equal((await send([{ email: 'a@x.bt', name: 'extra' }])).body.code, 'INVALID_BODY');
+    assert.equal((await send(Array.from({ length: 101 }, (_, i) => ({ email: `s${i}@x.bt` })))).body.code, 'INVALID_BODY');
+    assert.equal((await send([{ email: 'A@X.bt', classId: 'k1' }])).status, 200);
+    assert.deepEqual(calls.at(-1).args.slice(0, 2), ['cst', [{ email: 'a@x.bt', classId: 'k1' }]]);
+  });
+
+  test('the test email says when email is not set up (no SMTP in tests)', async () => {
+    for (const token of ['college', 'lecturer', 'student']) assert.equal((await call('POST', '/api/billing/test-email', { token, body: {} })).status, 403);
+    const res = await call('POST', '/api/billing/test-email', { token: 'super', body: {} });
+    assert.deepEqual([res.status, res.body], [200, { sent: false, reason: 'NOT_CONFIGURED' }]);
+  });
+});
 
 describe('access', () => {
   test('a student asks about and pays for the AI check of one document, named by its id', async () => {

@@ -513,6 +513,12 @@
         allow write: if false;
       }
 
+      // PEER-54: feedback is sent through POST /api/feedback and read only by super admins.
+      match /feedback/{feedbackId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
       // ——— Classes and modules (backend/src/courses). No client access: everything goes through
       // /api, which checks who is in the class. The last four only hold "this is taken" records,
       // so two people can't take the same name, code or place. ———

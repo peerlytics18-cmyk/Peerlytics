@@ -13,6 +13,7 @@ import {
 } from '../../firebase/firestoreService';
 import { formatNu, toMillis } from '../../utils/billing.js';
 import { superHome, waitingFor } from '../adminLogic';
+import EmailCheck from './EmailCheck';
 import { Banner, Button, Card, Empty, ErrorNote, Kpi, Loading, Page, Pill, formatDate, useApi, useLive } from '../ui';
 
 export default function Overview({ go, user }) {
@@ -97,6 +98,7 @@ export default function Overview({ go, user }) {
             </ul>
           )}
         </Card>
+        <EmailCheck />
       </div>
     </Page>
   );

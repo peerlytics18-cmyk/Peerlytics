@@ -3,6 +3,7 @@
 // sidebar and home screen; access is enforced by firestore.rules and the backend, the sidebar
 // only shows what the role can use.
 import NotificationBell from '../notifications/NotificationBell';
+import FeedbackButton from '../feedback/FeedbackButton';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import UserAvatar from '../components/UserAvatar';
@@ -36,6 +37,7 @@ const SCREENS = {
   'sa-pilots': lazy(() => import('./super/Pilots')),
   'sa-users': lazy(() => import('./super/Users')),
   'sa-reports': lazy(() => import('./super/Reports')),
+  'sa-feedback': lazy(() => import('./super/Feedback')),
   'sa-audit': lazy(() => import('./super/AuditLog')),
   'sa-grading': lazy(() => import('./super/GradingOversight')),
 };
@@ -100,6 +102,7 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
           {user?.uid && (
             <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} onSettings={() => setSettingsTab('notifications')} />
           )}
+          {user?.uid && role !== 'superAdmin' && <FeedbackButton darkMode={darkMode} />}
           <UserAvatar user={{ ...user, role: ROLE_LABEL[role] }} darkMode={darkMode} onProfileClick={() => setSettingsTab('profile')} />
           <SignOutButton label="Log out" darkMode={darkMode} onClick={() => setLoggingOut(true)} />
         </header>

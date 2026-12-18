@@ -53,6 +53,7 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Feedback | R | C, U, D own after hand-in | — | — |
 | Tasks (`groups/{g}/tasks`, PEER-43) | C, R, U as member until the deadline; tick only own tasks (server time); D own open tasks | R after hand-in | — | — |
 | Push tokens (`users/{uid}/fcmTokens`, PEER-43) | C, R, D own | C, R, D own | C, R, D own | C, R, D own |
+| Feedback (`feedback`, PEER-54) | C (`POST /feedback`) | C | C | C, R, U status (`PATCH /billing/feedback/:id`). Deleted with the account or the pilot |
 
 ## Deleting your own account (PEER-42)
 

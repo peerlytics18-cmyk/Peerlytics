@@ -41,6 +41,7 @@ const SECTIONS = [
       ['Lecturers', 'see a workspace only after it is submitted to them.'],
       ['College administrators', 'manage seats and licences; they do not read your documents.'],
       ['Your profile', 'with your name and email can be opened only by you and the Peerlytics super administrators. To add you to a workspace, someone types your email and our server finds your account; they learn only your name.'],
+      ['Feedback', 'you send with "Send feedback" is kept with your name, email, role, institution and the page you were on, so the Peerlytics team can answer. Only super administrators read it, and it is deleted with your account.'],
       ['Backups', 'An encrypted copy of the data is made every night and kept for 7 days, so it can be put back after a mistake. Only the Peerlytics owner holds the key that opens it. Backups don\u2019t include passwords.'],
     ],
   },

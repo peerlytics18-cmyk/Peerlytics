@@ -1073,6 +1073,10 @@ export const subscribeAuditLog = (callback, max = 500, { start = null, end = nul
     'subscribeAuditLog'
   );
 
+/** PEER-54: the latest feedback, newest first (super admin; firestore.rules). */
+export const subscribeFeedback = (callback, max = 300) =>
+  listen(query(collection(db(), 'feedback'), orderBy('createdAt', 'desc'), limit(max)), callback, 'subscribeFeedback');
+
 export const subscribeAllUsers = (callback) => listen(collection(db(), 'users'), callback, 'subscribeAllUsers');
 
 // ——— Tasks (PEER-43) ———

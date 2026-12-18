@@ -24,6 +24,7 @@ export const ADMIN_NAV = {
     { id: 'sa-pilots', label: 'Pilot testing', icon: 'flask' }, // PEER-52
     { id: 'sa-users', label: 'Users', icon: 'users' },
     { id: 'sa-reports', label: 'Reports', icon: 'chart' },
+    { id: 'sa-feedback', label: 'Feedback', icon: 'inbox' }, // PEER-54
     { id: 'sa-audit', label: 'Audit log', icon: 'list' },
     { id: 'sa-grading', label: 'Grading oversight', icon: 'shield' },
   ],
