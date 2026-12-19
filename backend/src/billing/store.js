@@ -33,6 +33,8 @@ import { singleCheckMethods } from './singleChecks.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
+import { invitation } from '../email/templates.js';
+import { siteOf } from '../email/layout.js';
 import { pilotMethods } from './pilots.js';
 import { deleteFeedback } from '../feedback/routes.js';
 import { findSuccessor, handOverWrites, needsSuccessor, teachingCounts, teachingOf } from './handOver.js';
@@ -220,12 +222,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
   async function sendInviteEmail(email, college, actor, role = 'lecturer') {
     if (!mailer) return false;
     try {
-      await mailer.send(
-        email,
-        `You're invited to Peerlytics by ${college.name}`,
-        `${actor.name || 'Your college admin'} invited you to use Peerlytics at ${college.name}.\n\n` +
-          `Use this exact address (${email}): sign up, or sign in if you already have an account, and you will be ${{ collegeAdmin: 'the admin of', student: 'a student at' }[role] || 'a lecturer at'} ${college.name}.`
-      );
+      // PEER-66: the branded invitation, with a button to sign up.
+      const mail = invitation({ email, collegeName: college.name, inviterName: actor.name, role, site: siteOf() });
+      await mailer.send(email, mail.subject, mail.text, mail.html);
       return true;
     } catch (err) {
       console.warn('[billing] invite email failed:', err.message);

@@ -8,6 +8,8 @@ import { getAdmin } from '../auth/firebaseAdmin.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
 import { limitPerUser } from '../auth/limitPerUser.js';
 import { createMailer } from './mailer.js';
+import { testEmail } from '../email/templates.js';
+import { siteOf } from '../email/layout.js';
 import {
   accountEditBody,
   activityQuery,
@@ -326,8 +328,10 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     if (!mailer) return res.json({ sent: false, reason: 'NOT_CONFIGURED' });
     if (!req.user.email) return res.json({ sent: false, reason: 'NO_ADDRESS' });
     try {
-      await mailer.send(req.user.email, 'Peerlytics test email', 'This is a test email from Peerlytics. Email sending works: invitations and deadline reminders can be emailed.');
-      return res.json({ sent: true, to: req.user.email });
+      // PEER-66: the branded test email; the answer also says which sender was used.
+      const mail = testEmail({ to: req.user.email, service: mailer.kind, sender: mailer.sender, site: siteOf(), timeZone: process.env.DEADLINE_TIMEZONE || 'Asia/Thimphu' });
+      await mailer.send(req.user.email, mail.subject, mail.text, mail.html);
+      return res.json({ sent: true, to: req.user.email, ...(mailer.sender ? { from: mailer.sender.email } : {}) });
     } catch (err) {
       // The SMTP server's own answer, without the password (nodemailer never puts it in a message).
       return res.json({ sent: false, reason: 'SEND_FAILED', detail: String(err?.message || err).slice(0, 300) });
