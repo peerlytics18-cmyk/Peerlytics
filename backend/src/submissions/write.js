@@ -7,7 +7,7 @@
 // Document ids are fixed per workspace and item, so a retry after a crash overwrites instead of
 // duplicating.
 import { inbox, notice } from '../notifications/notice.js';
-import { normalizeRefs, usedRefs } from '../../../src/utils/citations.js';
+import { citeStyleOf, normalizeRefs, usedRefs } from '../../../src/utils/citations.js';
 import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.js';
 import { reserveChecks, settleChecks } from '../billing/usage.js';
 import { liveSource } from '../collab/liveSource.js';
@@ -178,7 +178,8 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
   const snapshot = {
     documentContent: { html, text },
     // The sources and footnotes the text uses (PEER-49), as they were; they are not analysed.
-    references: usedRefs(html, refsOf(item.files)),
+    // The reference style the group chose (PEER-57), so the lecturer sees the same list.
+    references: { ...usedRefs(html, refsOf(item.files)), style: citeStyleOf(item.files.find((f) => f?.pageSetup)?.pageSetup?.citeStyle) },
     // Who wrote which part, as it was when handed in (title, owner, editors, status, words).
     sections: tabs || null,
     // Who wrote which text, from the live editing server's records (src/collab/authorship.js).

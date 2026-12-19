@@ -17,3 +17,19 @@ export function filterFeedback(list = [], { status = 'new', kind = 'all', pilot 
     .filter((f) => kind === 'all' || f.kind === kind)
     .filter((f) => pilot === 'all' || f.pilot === true);
 }
+
+// ---- PEER-57: lecturer comments shown on the student's report ----
+
+const millis = (t) => (typeof t?.toMillis === 'function' ? t.toMillis() : typeof t?.seconds === 'number' ? t.seconds * 1000 : 0);
+
+/** Newest first; one still being saved (no time yet) comes first. */
+export const commentsByNewest = (items = []) => [...items].sort((a, b) => (millis(b.createdAt) || Infinity) - (millis(a.createdAt) || Infinity));
+
+/** The commented words, cut to about `max` characters at a word. */
+export function shortQuote(text, max = 160) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[,.;:]$/, '')}…`;
+}

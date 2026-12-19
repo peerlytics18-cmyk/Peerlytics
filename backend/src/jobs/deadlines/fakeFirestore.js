@@ -89,7 +89,7 @@ export function fakeFirestore(seed = {}) {
         .filter((p) => filters.every(([f, op, v]) => OPS[op](ms(store.get(p)[f]), ms(v))))
         .sort((a, b) => (order ? ms(store.get(a)[order]) - ms(store.get(b)[order]) : 0))
         .map(snapshot);
-      return { docs, size: docs.length };
+      return { docs, size: docs.length, empty: docs.length === 0 };
     },
   });
 

@@ -182,6 +182,20 @@ test('a student sees only their own grade; the lecturer sees the group', async (
   assert.deepEqual(all.grades.map((g) => g.grade), [8, 5]);
 });
 
+test('PEER-57: the lecturer gets what the grade export needs; a student does not', async () => {
+  const at = new Date('2026-12-01T10:00:00Z');
+  fs.store.set('groups/g1', {});
+  fs.store.set('groups/g1/grades/stu', { grade: 7, suggestedGrade: 6, isOverride: true, overrideReason: 'Good sources', lecturerName: 'Dr Tashi', updatedAt: at });
+  fs.store.set('groups/g1/grades/stu2', { grade: 5, suggestedGrade: 5, isOverride: false, overrideReason: '', lecturerName: 'Dr Tashi' });
+  store.getCourse = async () => ({ id: ID, groups: [{ id: 'g1', name: 'Group 1', status: 'submitted', members: [{ uid: 'stu', name: 'Pema' }, { uid: 'stu2', name: 'Dorji' }, { uid: 'stu3', name: 'Karma' }], assignmentTitle: 'Report' }] });
+  const all = (await call('GET', `/api/courses/${ID}`, 'lec')).body.grades;
+  assert.deepEqual(all[0], { id: 'g1:stu', studentName: 'Pema', assignmentTitle: 'Report', grade: 7, groupName: 'Group 1', submitted: true, suggestedGrade: 6, overridden: true, overrideReason: 'Good sources', gradedBy: 'Dr Tashi', gradedAt: at.toISOString() });
+  assert.equal(all[1].overrideReason, '');
+  assert.deepEqual([all[2].grade, all[2].suggestedGrade, all[2].gradedBy], [null, null, '']);
+  const own = (await call('GET', `/api/courses/${ID}`, 'stu')).body.grades;
+  assert.deepEqual(Object.keys(own[0]).sort(), ['assignmentTitle', 'grade', 'id', 'studentName']);
+});
+
 test('PEER-37: editing and deleting modules, announcements, assignments and groups', async () => {
   store.updateCourse = record('updateCourse', { id: ID });
   store.deleteCourse = record('deleteCourse');

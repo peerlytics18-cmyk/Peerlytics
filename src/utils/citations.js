@@ -222,3 +222,152 @@ export function updateCiteText(text, before, after) {
 /** [[id, source]] in the order of the reference list. */
 export const sortedSources = (sources) =>
   Object.entries(sources).sort(([, a], [, b]) => referenceText(a).localeCompare(referenceText(b), 'en', { sensitivity: 'base' }));
+
+// ---------------------------------------------------------------- Harvard and IEEE (PEER-57)
+// The style is the document's choice (pageSetup.citeStyle). The reference list and the citations
+// in Merge & Preview, the Word file and the PDF are made from the sources in that style; IEEE
+// numbers the sources in the order they are first cited.
+
+export const CITE_STYLES = { apa: 'APA 7', harvard: 'Harvard', ieee: 'IEEE' };
+export const citeStyleOf = (style) => (Object.hasOwn(CITE_STYLES, style) ? style : 'apa');
+
+const both = (list, last = ' and ') => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')}${last}${list.at(-1)}`);
+const tight = (given) => given.replace(/\. (?=\p{L})/gu, '.'); // Harvard: K.T., not K. T.
+const forward = (p) => {
+  const { family, given } = personParts(p);
+  return given ? `${given} ${family}` : family;
+};
+
+function harvardParts(s) {
+  const parts = [];
+  const add = (text, more) => text && parts.push({ text, ...more });
+  const names = people(s.authors).map((p) => {
+    const { family, given } = personParts(p);
+    return given ? `${family}, ${tight(given)}` : family;
+  });
+  const who = names.length > 3 ? `${names[0]} et al.` : both(names);
+  const year = `(${s.year || 'no date'})`;
+  const ownWork = s.type !== 'article' && s.type !== 'chapter';
+  const title = () => (ownWork ? add(s.title, { italic: true }) : add(`‘${s.title}’`));
+  if (who) {
+    add(`${who} ${year} `);
+    title();
+  } else {
+    title();
+    add(` ${year}`);
+  }
+  if (s.type === 'article') {
+    if (s.journal) {
+      add(', ');
+      add(s.journal, { italic: true });
+    }
+    add(`${s.volume ? `, ${s.volume}` : ''}${s.issue ? `(${s.issue})` : ''}${s.pages ? `, pp. ${ranges(s.pages)}` : ''}.`);
+  } else if (s.type === 'chapter') {
+    const editors = people(s.editors).map(forward);
+    add(`, in ${editors.length ? `${both(editors)} (${editors.length > 1 ? 'eds' : 'ed.'}) ` : ''}`);
+    if (s.book) add(s.book, { italic: true });
+    add('.');
+    if (s.publisher) add(` ${s.publisher}`);
+    add(s.pages ? `, pp. ${ranges(s.pages)}.` : s.publisher ? '.' : '');
+  } else {
+    add('.');
+    if (s.type === 'book' && s.edition) add(` ${dot(s.edition)}`);
+    const from = s.type === 'web' ? s.site : s.publisher;
+    if (from && from !== s.authors) add(` ${dot(from)}`);
+  }
+  const href = addressOf(s.url);
+  if (href) {
+    add(' Available at: ');
+    add(href, { href });
+    add('.');
+  }
+  return parts;
+}
+
+function ieeeParts(s) {
+  const parts = [];
+  const add = (text, more) => text && parts.push({ text, ...more });
+  const names = people(s.authors).map(forward);
+  const who = names.length > 6 ? `${names[0]} et al.` : both(names, names.length > 2 ? ", and " : " and ");
+  if (who) add(`${who}, `);
+  const year = s.year ? /^\d{4}/.exec(s.year)?.[0] || s.year : "";
+  const list = (items) => items.filter(Boolean).join(", ");
+  if (s.type === "book") {
+    add(s.title, { italic: true });
+    add(`${s.edition ? `, ${s.edition.replace(/\.$/, "")}` : ""}.`);
+    const rest = list([s.publisher, year]);
+    if (rest) add(` ${rest}.`);
+  } else if (s.type === "article") {
+    add(`“${s.title},” `);
+    const rest = list([s.volume && `vol. ${s.volume}`, s.issue && `no. ${s.issue}`, s.pages && `pp. ${ranges(s.pages)}`, year]);
+    if (s.journal) add(s.journal, { italic: true });
+    add(`${s.journal && rest ? ", " : ""}${rest}.`);
+  } else if (s.type === "chapter") {
+    add(`“${s.title},” in `);
+    if (s.book) add(s.book, { italic: true });
+    const editors = people(s.editors).map(forward);
+    if (editors.length) add(`, ${both(editors)}, ${editors.length > 1 ? "Eds" : "Ed"}.`);
+    const rest = list([s.publisher, year, s.pages && `pp. ${ranges(s.pages)}`]);
+    add(rest ? ` ${rest}.` : ".");
+  } else {
+    add(`“${s.title},” `);
+    const rest = list([s.type === "web" ? s.site : s.publisher, year]);
+    add(rest ? `${rest}.` : "");
+  }
+  const href = addressOf(s.url);
+  const doi = href && /^https:\/\/doi\.org\/(.+)$/.exec(href);
+  if (doi) add(` doi: ${doi[1]}.`);
+  else if (href) {
+    add(" [Online]. Available: ");
+    add(href, { href });
+  }
+  return parts;
+}
+
+/** One entry of the reference list in a style: [{ text, italic?, href? }]. IEEE leaves out "[n]". */
+export function referencePartsIn(source, style) {
+  const s = citeStyleOf(style);
+  return s === 'harvard' ? harvardParts(source) : s === 'ieee' ? ieeeParts(source) : referenceParts(source);
+}
+export const referenceTextIn = (source, style) => referencePartsIn(source, style).map((p) => p.text).join('');
+
+/** Whether a citation as written reads as part of the sentence, and its page: { narrative, page }. */
+export function citeReading(text) {
+  const t = String(text || '').trim();
+  const page = /,\s*pp?\.\s*([^)\];]+?)\s*[)\]]$/.exec(t)?.[1] || '';
+  return { narrative: Boolean(t) && !/^[([]/.test(t), page };
+}
+
+/**
+ * A citation in a style. `number(id)` gives an IEEE number; without it the place shows as "?".
+ * "(Dorji and Lhamo, 2023, p. 4)" (Harvard), "[1, p. 4]" or "Dorji and Lhamo [1]" (IEEE).
+ */
+export function citeTextIn(style, sources, { narrative = false, page = '', number = null } = {}) {
+  const s = citeStyleOf(style);
+  if (s === 'apa') return citeText(sources.map(([, src]) => src), { narrative, page });
+  const where = plain(page, 30).replace(/^pp?\.\s*/i, '');
+  const at = where && sources.length === 1 ? `, ${/[-–,]/.test(where) ? 'pp.' : 'p.'} ${ranges(where)}` : '';
+  if (s === 'ieee') {
+    const nums = sources.map(([id]) => number?.(id) ?? '?');
+    const one = (n) => `[${n}${nums.length === 1 ? at : ''}]`;
+    if (!narrative) return nums.map(one).join(', ');
+    return both(sources.map(([, src], i) => `${citeParts(src, true).who} ${one(nums[i])}`));
+  }
+  const parts = sources
+    .map(([, src]) => {
+      const names = people(src.authors).map((p) => personParts(p).family);
+      const short = src.title.split(/\s+/).slice(0, 5).join(' ').replace(/[.,:;]+$/, '');
+      const who = names.length > 3 ? `${names[0]} et al.` : names.length ? both(names) : short;
+      const year = src.year ? /^\d{4}[a-z]?/.exec(src.year)?.[0] || src.year : 'no date';
+      return { who, year };
+    })
+    .sort((a, b) => a.who.localeCompare(b.who) || a.year.localeCompare(b.year));
+  if (!narrative) return `(${parts.map((p) => `${p.who}, ${p.year}${at}`).join('; ')})`;
+  return both(parts.map((p) => `${p.who} (${p.year}${at})`));
+}
+
+/** [[id, source]] in the order of the reference list of a style. `order`: ids as first cited (IEEE). */
+export function listedSources(sources, style, order = []) {
+  if (citeStyleOf(style) !== 'ieee') return sortedSources(sources);
+  return order.filter((id) => Object.hasOwn(sources, id)).map((id) => [id, sources[id]]);
+}

@@ -692,6 +692,18 @@ export async function addInlineFeedback(groupId, { fileId, quote, comment, lectu
     lecturerName: lecturerName || '',
     createdAt: serverTimestamp(),
   });
+  // PEER-57: the server tells the group (one notification per document); a comment never fails for it.
+  try {
+    const { sendFeedbackNotice } = await import('../api');
+    await sendFeedbackNotice(groupId, fileId);
+  } catch (err) {
+    logger.warn('[feedback] notification not sent:', err?.code || err?.message);
+  }
+}
+
+/** PEER-57: every lecturer comment in a workspace, newest first, for the student's report. */
+export function subscribeGroupInlineFeedback(groupId, callback) {
+  return listen(query(collection(db(), 'groups', groupId, 'feedback'), orderBy('createdAt', 'desc'), limit(200)), callback, 'subscribeGroupInlineFeedback');
 }
 
 export function subscribeInlineFeedback(groupId, fileId, callback) {

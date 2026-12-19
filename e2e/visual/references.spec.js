@@ -95,6 +95,23 @@ test('cite a source, add a footnote and an equation', async ({ page, context }) 
   await page.reload();
   await expect(doc.locator('.pe-eq math')).toBeVisible({ timeout: 30_000 });
   await expect(doc.locator('.pe-cite').last()).toHaveAttribute('title', /Dorji, K\., & Lhamo, P\./);
+  // PEER-57: IEEE in Page setup numbers the citation and the reference list; then back to APA.
+  const setStyle = async (label) => {
+    await toolbar.getByRole('button', { name: 'Page setup' }).click();
+    const setup = page.getByRole('dialog', { name: 'Page setup' });
+    await setup.getByLabel('Reference style').selectOption({ label });
+    await setup.getByRole('button', { name: 'Save' }).click();
+    await expect(setup).toHaveCount(0);
+  };
+  await setStyle('IEEE');
+  await expect(doc.locator('.pe-cite').last()).toHaveText('[1, p. 4]');
+  await page.getByRole('button', { name: 'Merge & Preview' }).click();
+  await expect(preview.locator('.doc-ref')).toHaveText('[1] K. Dorji and P. Lhamo, “Rain in the east,” Journal of Rain, vol. 12, 2023.');
+  await shot(page, 'preview-ieee');
+  await page.getByRole('button', { name: '← Back to writing' }).click();
+  await expect(doc).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
+  await setStyle('APA 7');
+  await expect(doc.locator('.pe-cite').last()).toHaveText('(Dorji & Lhamo, 2023, p. 4)');
   await doc.getByText('After.').click();
   await page.keyboard.press('Home');
   // A paragraph's break and indents (left by another spec) go first, then the lines join.

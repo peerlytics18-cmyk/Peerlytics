@@ -18,3 +18,15 @@ test('the list shows new ones first by default, and filters by kind and pilot', 
   assert.deepEqual(filterFeedback(list, { status: 'all', kind: 'idea' }).map((f) => f.id), [2, 3]);
   assert.deepEqual(filterFeedback(list, { status: 'all', pilot: 'pilot' }).map((f) => f.id), [1]);
 });
+
+test('PEER-57: lecturer comments come newest first and long quotes are cut at a word', async () => {
+  const { commentsByNewest, shortQuote } = await import('./feedback.js');
+  const at = (s) => ({ toMillis: () => s * 1000 });
+  const sorted = commentsByNewest([{ id: 'a', createdAt: at(1) }, { id: 'b', createdAt: null }, { id: 'c', createdAt: { seconds: 5 } }]);
+  assert.deepEqual(sorted.map((c) => c.id), ['b', 'c', 'a']);
+  assert.equal(shortQuote('  short   text '), 'short text');
+  const long = 'word '.repeat(60);
+  const cut = shortQuote(long, 40);
+  assert.ok(cut.endsWith('…') && cut.length <= 41 && !cut.includes('  '));
+  assert.equal(shortQuote(null), '');
+});
