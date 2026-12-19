@@ -21,7 +21,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
-import nodemailer from 'nodemailer';
+import { createMailer } from '../src/billing/mailer.js';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { groupsDueSoon } from '../src/jobs/deadlines/queries.js';
@@ -55,19 +55,9 @@ function loadServiceAccount() {
   }
 }
 
-function buildTransporter() {
-  const user = process.env.SMTP_USER;
-  // Gmail shows app passwords as "abcd efgh ijkl mnop" (with spaces) but rejects them if the
-  // spaces are sent — so strip all whitespace, letting either paste format work.
-  const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-  if (!user || !pass) return null;
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: Number(process.env.SMTP_PORT || 465),
-    secure: Number(process.env.SMTP_PORT || 465) === 465,
-    auth: { user, pass },
-  });
-}
+// PEER-63: the same mailer as invitations and the weekly email: Brevo's HTTPS API when
+// BREVO_API_KEY is set (for hosts that block email ports), otherwise SMTP.
+const buildTransporter = () => createMailer();
 
 /**
  * Send a single test reminder email to confirm SMTP is configured correctly.
@@ -76,10 +66,9 @@ function buildTransporter() {
 export async function sendTestEmail(to) {
   transporter = buildTransporter();
   if (!transporter) {
-    throw new Error('SMTP not configured — set SMTP_USER and SMTP_PASS in .env first.');
+    throw new Error('Email not configured — set BREVO_API_KEY, or SMTP_USER and SMTP_PASS, in .env first.');
   }
   const recipient = to || process.env.SMTP_USER;
-  await transporter.verify(); // surfaces auth/connection problems clearly before sending
   await sendReminderEmail({
     to: recipient,
     name: 'there',
@@ -97,7 +86,7 @@ export function startDeadlineReminders() {
   if (!serviceAccount || !transporter) {
     const missing = [
       !serviceAccount && 'FIREBASE_SERVICE_ACCOUNT (Admin SDK key)',
-      !transporter && 'SMTP_USER/SMTP_PASS (sender email)',
+      !transporter && 'BREVO_API_KEY or SMTP_USER/SMTP_PASS (sender email)',
     ].filter(Boolean);
     console.log(`ℹ Deadline reminder emails are OFF — missing: ${missing.join(', ')}. (Optional feature; app is unaffected.)`);
     return;
@@ -192,7 +181,6 @@ async function sendReminderEmail({ to, name, workspaceName, deadlineMs }) {
   const when = new Date(deadlineMs);
   const hoursLeft = Math.max(0, Math.round((deadlineMs - Date.now()) / 3600_000));
   const dateStr = when.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-  const from = process.env.SMTP_FROM || `Peerlytics <${process.env.SMTP_USER}>`;
 
   const html = `
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto">
@@ -207,13 +195,12 @@ async function sendReminderEmail({ to, name, workspaceName, deadlineMs }) {
       </p>
     </div>`;
 
-  await transporter.sendMail({
-    from,
+  await transporter.send(
     to,
-    subject: `Reminder: "${workspaceName}" is due in ~${hoursLeft}h`,
-    text: `Hi ${name}, your submission for "${workspaceName}" is due by ${dateStr} (~${hoursLeft}h). You haven't submitted yet — please submit before the deadline.`,
+    `Reminder: "${workspaceName}" is due in ~${hoursLeft}h`,
+    `Hi ${name}, your submission for "${workspaceName}" is due by ${dateStr} (~${hoursLeft}h). You haven't submitted yet — please submit before the deadline.`,
     html,
-  });
+  );
 }
 
 function escape(s) {

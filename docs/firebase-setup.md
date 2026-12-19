@@ -50,7 +50,7 @@ If a key gets out, delete it on the same Service accounts page (Manage service a
 | `VITE_FIREBASE_*` (six) | `.env` | — | — | `.env` on the computer that builds it |
 | `VITE_API_URL`, `VITE_COLLAB_URL` | `.env` (empty) | — | — | `.env` when building; see section 7 |
 | `FIREBASE_SERVICE_ACCOUNT` | `.env` | the host's environment settings, as the JSON itself | the same | never |
-| `CORS_ORIGIN`, `PORT`, `PANGRAM_API_KEY`, `OPENAI_API_KEY`, `HF_API_KEY`, `VWT_API_KEY`, `SMTP_*` | `.env` | the host's environment settings | — | never |
+| `CORS_ORIGIN`, `PORT`, `PANGRAM_API_KEY`, `OPENAI_API_KEY`, `HF_API_KEY`, `VWT_API_KEY`, `SMTP_*`, `BREVO_API_KEY` | `.env` | the host's environment settings | — | never |
 | `COLLAB_ENABLED`, `COLLAB_DEBOUNCE_MS` | `.env` | the host's environment settings (optional) | — | never |
 | `COLLAB_PORT` | `.env`, only for a separate collab server | — | the host's environment settings | never |
 
@@ -145,7 +145,7 @@ If CI fails, nothing is deployed. If the API doesn't start, the website is left 
 1. Sign in at render.com with GitHub and allow it to read this repository.
 2. **New → Blueprint**, choose the repository. Render reads `render.yaml` and makes `peerlytics-api` in Singapore on the free plan.
 3. When it asks for `FIREBASE_SERVICE_ACCOUNT`, paste a service account key's JSON on one line. Use another key than GitHub's (Service accounts → `firebase-adminsdk-…` → Keys → Add key), so either can be replaced alone.
-4. Add any of these you have under **Environment**: `PANGRAM_API_KEY`, `OPENAI_API_KEY`, `HF_API_KEY`, `VWT_API_KEY`, `SMTP_USER`, `SMTP_PASS`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`. A missing one is shown as unavailable.
+4. Add any of these you have under **Environment**: `PANGRAM_API_KEY`, `OPENAI_API_KEY`, `HF_API_KEY`, `VWT_API_KEY`, `SMTP_USER`, `SMTP_PASS`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `BREVO_API_KEY`. A missing one is shown as unavailable. Render's free plan blocks email ports (SMTP times out), so there use Brevo (PEER-63): verify your sender address in Brevo, create an API key, and set `BREVO_API_KEY` and `SMTP_FROM` (`Peerlytics <you@gmail.com>`); then press "Send a test email" on the super admin's home.
 5. **Settings → Build & Deploy**: Auto-Deploy must be **Off** (the workflow deploys after CI). Copy the **Deploy Hook** URL.
 6. GitHub → new repository secret `RENDER_DEPLOY_HOOK` with that URL. It works like a password.
 7. Note the service's address, for example `https://peerlytics-api.onrender.com`.

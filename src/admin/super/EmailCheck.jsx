@@ -5,9 +5,9 @@ import { billingApi } from '../../api';
 import { Banner, Button, Card } from '../ui';
 
 export const EMAIL_RESULT = {
-  NOT_CONFIGURED: ['bad', 'Email is not set up', 'The server has no SMTP_USER and SMTP_PASS, so invitations and deadline reminders are not emailed. Add them on Render (Environment) and redeploy; see docs/firebase-setup.md.'],
+  NOT_CONFIGURED: ['bad', 'Email is not set up', 'The server has no BREVO_API_KEY (or SMTP_USER and SMTP_PASS), so invitations, reminders and the weekly email are not sent. Add them on Render (Environment); see docs/firebase-setup.md.'],
   NO_ADDRESS: ['warn', 'Your account has no email address', 'Sign in with an email account to receive the test.'],
-  SEND_FAILED: ['bad', 'The email could not be sent', 'The mail server refused it. Check SMTP_USER, SMTP_PASS (an app password for Gmail) and SMTP_HOST.'],
+  SEND_FAILED: ['bad', 'The email could not be sent', 'With Brevo: check BREVO_API_KEY and that the sender (SMTP_FROM) is verified in Brevo. With SMTP: check SMTP_USER and SMTP_PASS (an app password for Gmail). A "Connection timeout" means the host blocks email ports: use BREVO_API_KEY.'],
 };
 
 export default function EmailCheck() {
