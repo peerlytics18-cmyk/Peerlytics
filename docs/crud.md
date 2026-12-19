@@ -48,8 +48,8 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Versions, paste events | C as member; never U or D | R after hand-in | — | — |
 | Notifications (inbox) | R, mark read, D own; never C | same | same | same |
 | Hand-in (`submissions`, `reports`, `analysisResults`) | C only through `POST /groups/:id/submission`; R own | R; U status and reviewed time; D a submission | — | R reports |
-| Grades | R own | C, U, D after hand-in | — | R |
-| Overrides | R own | C after hand-in; never U or D | — | R |
+| Grades | R own, once released (PEER-59) | C, U, D after hand-in; release through `POST /groups/:id/release-grades` or `/assignments/:id/release-grades` | — | R |
+| Overrides | R own, once released | C after hand-in; never U or D | — | R |
 | Feedback | R | C, U, D own after hand-in | — | — |
 | Tasks (`groups/{g}/tasks`, PEER-43) | C, R, U as member until the deadline; tick only own tasks (server time); D own open tasks | R after hand-in | — | — |
 | Push tokens (`users/{uid}/fcmTokens`, PEER-43) | C, R, D own | C, R, D own | C, R, D own | C, R, D own |

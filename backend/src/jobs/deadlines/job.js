@@ -10,6 +10,7 @@ import { DEFAULT_TIMEZONE, effectiveDeadlineMs, isDue } from './time.js';
 import { dueGroups } from './queries.js';
 import { checksPerSubmission } from '../../billing/usage.js';
 import { isDone, isRunning } from '../../submissions/store.js';
+import { hideGradesOnHandIn } from '../../grades/store.js';
 import { AUTO_SUBMITTER, reportIdOf, submitItem } from '../../submissions/write.js';
 
 export const INTERVAL_MS = 60_000;
@@ -61,6 +62,7 @@ async function lockGroup({ db, groupId, nowMs, timeZone, submittedFileIds, skipp
       update.submission = { status: 'done', auto: true, at: new Date(nowMs).toISOString(), by: AUTO_SUBMITTER.uid, byName: AUTO_SUBMITTER.name, reportId };
       // Lecturers can read the workspace from now on.
       update.submittedToLecturers = [...new Set([...(group.submittedToLecturers || []), ...lecturerIds])];
+      Object.assign(update, hideGradesOnHandIn(group)); // PEER-59
     }
     tx.update(ref, update);
   });

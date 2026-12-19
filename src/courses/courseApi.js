@@ -10,6 +10,7 @@
 //       deadline: ISO string; rubric: { time, edits, writing, tasks } fractions summing to 1
 //   updateAssignment(id, { joinOpen | newCode | title | brief })  addGroup(assignmentId)
 //   deleteAssignment(id)  (only before any student starts)  deleteGroup(assignmentId, groupId)  (only an empty group, never the last)
+//   releaseAssignmentGrades(id) -> { released, notHandedIn }  assignmentOverview(id) -> Overview (PEER-59, lecturers)
 //   joinGroup(assignmentId, { groupId?, code? })  (no groupId: start your own workspace in individual work)  moveStudent(assignmentId, uid, groupId | null)
 //
 // Shapes:
@@ -21,6 +22,9 @@
 //   Group         { id, name, assignmentId, assignmentTitle, status, members: { uid, name }[] }   id = the workspace id; status open | locked | submitted
 //   Member        { uid, name, role }
 //   Grade         { id, studentName, assignmentTitle, grade }   grade 0-10, or null if not graded
+//                 students also get released: false while the lecturer hasn't released the grade (PEER-59)
+//   Overview      { assignment: { id, title, deadline, individual }, groups: [{ id, name, individual, handedIn,
+//                   handedInToYou, released, students: [{ uid, name, started, edits, minutes, tasksAssigned, tasksDone, graded }] }] }
 
 export const COURSE_API_METHODS = Object.freeze([
   'listClasses',
@@ -46,6 +50,8 @@ export const COURSE_API_METHODS = Object.freeze([
   'addGroup',
   'joinGroup',
   'moveStudent',
+  'releaseAssignmentGrades',
+  'assignmentOverview',
 ]);
 
 /** True only when `api` provides every method the Modules tab calls. */

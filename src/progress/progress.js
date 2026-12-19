@@ -22,7 +22,9 @@ export function progressRow(group, data = {}) {
     tasksAssigned: num(tasks.assigned),
     tasksDone: Math.min(num(tasks.done), num(tasks.assigned)),
     handedIn: Array.isArray(group.submittedToLecturers) && group.submittedToLecturers.length > 0,
-    grade: typeof data.grade === 'number' && Number.isFinite(data.grade) ? data.grade : null,
+    grade: group.gradesReleased !== false && typeof data.grade === 'number' && Number.isFinite(data.grade) ? data.grade : null,
+    // PEER-59: handed in, but the lecturer hasn't released the grades yet.
+    gradeHidden: group.gradesReleased === false,
     deadline: group.deadline || null,
   };
 }

@@ -100,7 +100,9 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await expect(student.getByText('Group 10').first()).toBeVisible();
   await shot(student, 'workspace');
   await student.reload();
+  // PEER-42: a reload reopens the workspace named in the address, so go to the list from there.
   // PEER-56: after a reload the dashboard is fetched on its own, so allow it longer.
+  await student.getByRole('button', { name: 'Workspaces', exact: true }).click({ timeout: 20_000 });
   await expect(student.getByText(/made 0 of 2 free workspaces/)).toBeVisible({ timeout: 20_000 });
   await expect(student.getByText('Group 10').first()).toBeVisible();
 
@@ -138,6 +140,12 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByRole('tab', { name: 'Assignments' }).click();
   await expect(lecturer.getByText('1 of 22 places taken')).toBeVisible();
   await expect(lecturer.getByRole('button', { name: 'Delete assignment' })).toHaveCount(0);
+  // PEER-59: the assignment overview counts who started; nothing is handed in yet.
+  await lecturer.getByRole('button', { name: 'Show progress' }).click();
+  await expect(lecturer.getByTestId('overview-summary')).toHaveText('0 of 1 handed in · 0 of 1 students graded · 0 released');
+  await expect(lecturer.getByRole('region', { name: 'Not started yet' })).toContainText('New Student');
+  await shot(lecturer, 'assignment-overview');
+  await lecturer.getByRole('button', { name: 'Hide progress' }).click();
   await lecturer.getByRole('tab', { name: 'Groups' }).click();
   await expect(lecturer.getByRole('button', { name: 'Open workspace' })).toHaveCount(0);
 

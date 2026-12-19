@@ -93,7 +93,7 @@ export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }
                       <td style={num}>{r.tasksAssigned ? `${r.tasksDone} of ${r.tasksAssigned}` : '–'}</td>
                       <td style={num}>{r.pastes}</td>
                       <td style={td}>{r.handedIn ? 'Yes' : 'Not yet'}</td>
-                      <td style={num}>{r.grade == null ? <span style={{ color: sub }}>No grade yet</span> : `${r.grade}/10`}</td>
+                      <td style={num}>{r.gradeHidden ? <span style={{ color: sub }}>Not released yet</span> : r.grade == null ? <span style={{ color: sub }}>No grade yet</span> : `${r.grade}/10`}</td>
                     </tr>
                   ))}
                 </tbody>

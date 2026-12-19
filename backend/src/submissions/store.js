@@ -9,6 +9,7 @@ import { toMillis } from '../../../src/utils/billing.js';
 import { claimPaidCheck, paidCheckOf, settlePaidCheck } from '../billing/singleChecks.js';
 import { getFlag } from '../flags/index.js';
 import { analyzeSubmission } from './analyze.js';
+import { hideGradesOnHandIn } from '../grades/store.js';
 import { aiReportOf, aiUsed, analyseCounted, fullyChecked, readItem, storedReport, submitItem } from './write.js';
 
 // Longer than any analysis takes: after this a run is treated as crashed and can start again.
@@ -85,6 +86,8 @@ export function createSubmissionStore(db, { now = Date.now, analyze = analyzeSub
             },
             // Lecturers can read the workspace from now on.
             submittedToLecturers: [...new Set([...(g.submittedToLecturers || []), ...(g.lecturerIds || [])])],
+            // PEER-59: grades stay hidden from students until the lecturer releases them.
+            ...hideGradesOnHandIn(g),
           });
         });
         return { report: result.report };
