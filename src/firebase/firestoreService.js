@@ -30,6 +30,7 @@ import { FREE_PEOPLE, lastMonths } from '../utils/billing.js';
 import { normalizeRefs } from '../utils/citations.js';
 import { normalizePageSetup } from '../utils/pageSetup.js';
 import { logger } from '../utils/logger';
+import { cleanPartNotes } from '../grading/grading.js';
 
 function db() {
   const firestore = getFirestoreDb();
@@ -602,7 +603,7 @@ export function subscribeReportsByGroup(groupId, callback) {
 // the fairness/accountability trail (it surfaces in the admin dashboard so over-/under-grading
 // can be reviewed). `lecturerId`/`lecturerName` record who made the decision.
 export async function saveGradeOverride(groupId, memberId, grade, opts = {}) {
-  const { suggestedGrade = null, reason = '', lecturerId = null, lecturerName = '' } = opts;
+  const { suggestedGrade = null, reason = '', lecturerId = null, lecturerName = '', partNotes = {} } = opts;
   const isOverride = suggestedGrade != null && Number(grade) !== Number(suggestedGrade);
   await setDoc(doc(db(), 'groups', groupId, 'grades', String(memberId)), {
     memberId: String(memberId),
@@ -612,6 +613,8 @@ export async function saveGradeOverride(groupId, memberId, grade, opts = {}) {
     overrideReason: isOverride ? String(reason || '') : '',
     lecturerId,
     lecturerName,
+    // PEER-59: a short note per rubric part (src/grading/grading.js), shown to the student with the grade.
+    partNotes: cleanPartNotes(partNotes),
     updatedAt: serverTimestamp(),
   });
   // The append-only override log (firestore.rules: groups/{groupId}/overrides).
@@ -649,7 +652,13 @@ export function subscribeGradeOverrides(groupId, callback) {
       Object.defineProperty(map, '__records', { value: records, enumerable: false });
       callback(map);
     },
-    (err) => logger.error('[subscribeGradeOverrides]', err.code, err.message)
+    (err) => {
+      // PEER-59: a student can't read grades before the lecturer releases them.
+      if (err.code !== 'permission-denied') logger.error('[subscribeGradeOverrides]', err.code, err.message);
+      const empty = {};
+      Object.defineProperty(empty, '__records', { value: {}, enumerable: false });
+      callback(empty);
+    }
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense, Fragment } from 'react';
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import Toast from './Toast';
 import Logo from './Logo';
@@ -73,6 +73,8 @@ import PasteEventList from '../review/PasteEventList';
 import { taskCounts } from '../utils/tasks';
 import { DEFAULT_RUBRIC } from '../courses/rubric';
 import { cleanWordGoal } from '../utils/wordGoal';
+import ReleaseGradesBar from '../grading/ReleaseGradesBar';
+import { RUBRIC_PARTS, PART_NOTE_MAX, HIDE_NAMES_KEY, cleanPartNotes, gradesReleasedFor, gradingName, partNoteList } from '../grading/grading';
 
 // ─── Sidebar nav icons (small inline SVGs, currentColor) ───
 const Svg = (props) => (
@@ -136,6 +138,15 @@ const PeerlyticsDashboard = () => {
   const [overrideInput, setOverrideInput] = useState('');
   // Mandatory justification a lecturer must give when their grade differs from the AI suggestion.
   const [overrideReasonInput, setOverrideReasonInput] = useState('');
+  // PEER-59: a note per rubric part, and grading without names (kept in this browser).
+  const [partNotesInput, setPartNotesInput] = useState({});
+  const [hideNames, setHideNamesState] = useState(() => {
+    try { return localStorage.getItem(HIDE_NAMES_KEY) === 'true'; } catch { return false; }
+  });
+  const setHideNames = (on) => {
+    setHideNamesState(on);
+    try { localStorage.setItem(HIDE_NAMES_KEY, on ? 'true' : 'false'); } catch { /* private window */ }
+  };
   const [timeCapInput, setTimeCapInput] = useState('');
   const [savingTimeCap, setSavingTimeCap] = useState(false);
   const [expandedGradeId, setExpandedGradeId] = useState(null);
@@ -251,15 +262,20 @@ const PeerlyticsDashboard = () => {
       );
     });
     const unsubReports = subscribeReportsByGroup(activeGroupId, setSubmissionReports);
-    const unsubGrades = subscribeGradeOverrides(activeGroupId, setGradeOverrides);
     return () => {
       unsubGroup();
       unsubMembers();
       unsubActivity();
       unsubReports();
-      unsubGrades();
     };
   }, [activeGroupId, currentUser?.uid]);
+
+  // PEER-59: students may read grades only once released, so listen again when that changes.
+  const gradesReleasedHere = groupMeta?.id === activeGroupId ? gradesReleasedFor(groupMeta) : true;
+  useEffect(() => {
+    if (!activeGroupId) return undefined;
+    return subscribeGradeOverrides(activeGroupId, setGradeOverrides);
+  }, [activeGroupId, currentUser?.uid, gradesReleasedHere]);
 
   useEffect(() => {
     const onViewReport = (e) => {
@@ -822,6 +838,7 @@ const PeerlyticsDashboard = () => {
     // Pre-fill any existing reason so editing an override doesn't wipe its justification.
     const existing = gradeOverrides.__records?.[member.id];
     setOverrideReasonInput(existing?.overrideReason || '');
+    setPartNotesInput(cleanPartNotes(existing?.partNotes));
   };
 
   const saveGradeOverrideHandler = async (memberId) => {
@@ -844,11 +861,13 @@ const PeerlyticsDashboard = () => {
       reason: overrideReasonInput.trim(),
       lecturerId: currentUser?.uid || null,
       lecturerName: currentUser?.name || currentUser?.displayName || '',
+      partNotes: partNotesInput,
     });
     pushToast(isOverride ? 'Grade override saved with reason' : 'Grade saved');
     setEditingGradeId(null);
     setOverrideInput('');
     setOverrideReasonInput('');
+    setPartNotesInput({});
   };
 
   const clearGradeOverrideHandler = async (memberId) => {
@@ -1628,9 +1647,17 @@ const PeerlyticsDashboard = () => {
                 // so they see their actual mark and the justification — not just the AI suggestion.
                 const myGradeRecord = gradeOverrides.__records?.[currentUser?.uid];
                 const myFinal = gradeOverrides[currentUser?.uid];
+                const myNotes = partNoteList(myGradeRecord?.partNotes);
+                const reportGroup = myReport.groupId || myReport.workspaceId || activeGroupId;
+                const hidden = reportGroup === groupMeta?.id && !gradesReleasedFor(groupMeta);
                 return (
                   <>
-                    {myFinal !== undefined && (
+                    {hidden && (
+                      <div role="status" style={{ border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 12, padding: '14px 18px', marginBottom: 20, fontSize: 13, color: darkMode ? '#d0d0d0' : '#444' }}>
+                        <strong>Your lecturer hasn’t released grades yet.</strong> You’ll get a notification when they do.
+                      </div>
+                    )}
+                    {!hidden && myFinal !== undefined && (
                       <div style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
                         background: darkMode ? 'rgba(29,158,117,0.12)' : 'rgba(29,158,117,0.08)',
@@ -1644,6 +1671,13 @@ const PeerlyticsDashboard = () => {
                               Lecturer’s note: “{myGradeRecord.overrideReason}”
                             </div>
                           )}
+                          {myNotes.length > 0 && (
+                            <dl style={{ margin: '8px 0 0', fontSize: 12, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', color: darkMode ? '#d0d0d0' : '#444' }}>
+                              {myNotes.map((n) => (
+                                <Fragment key={n.key}><dt style={{ fontWeight: 600 }}>{n.label}</dt><dd style={{ margin: 0 }}>{n.text}</dd></Fragment>
+                              ))}
+                            </dl>
+                          )}
                         </div>
                         <div style={{ fontSize: 32, fontWeight: 800, color: myFinal > 8 ? '#1D9E75' : myFinal > 6 ? '#e0a800' : '#e74c3c' }}>
                           {myFinal}/10
@@ -1652,7 +1686,7 @@ const PeerlyticsDashboard = () => {
                     )}
                     {/* PEER-57: the lecturer's comments on the handed-in text, read with the grade */}
                     <LecturerComments groupId={myReport.groupId || myReport.workspaceId || activeGroupId} darkMode={darkMode} onOpen={(fileId) => openNotice({ view: 'workspace', groupId: myReport.groupId || myReport.workspaceId || activeGroupId, fileId })} />
-                    <ReportCard report={myReport} documentHtml={myReport.documentContent?.html || ''} suggestedGradeOverride={gradeForReport(myReport)} darkMode={darkMode} />
+                    <ReportCard report={myReport} documentHtml={myReport.documentContent?.html || ''} suggestedGradeOverride={gradeForReport(myReport)} gradeHidden={hidden} darkMode={darkMode} />
                   </>
                 );
               })()}
@@ -1699,6 +1733,25 @@ const PeerlyticsDashboard = () => {
                 </div>
               </div>
 
+              {/* PEER-59: grades reach the students together, when the lecturer releases them. */}
+              <ReleaseGradesBar
+                groupId={activeGroupId}
+                released={gradesReleasedFor(groupMeta)}
+                gradedCount={studentMembers.filter((m) => gradeOverrides[m.id] !== undefined).length}
+                studentCount={studentMembers.length}
+                darkMode={darkMode}
+                pushToast={pushToast}
+              />
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, marginBottom: 20, color: darkMode ? '#ededed' : '#222' }}>
+                <input type="checkbox" checked={hideNames} onChange={(e) => setHideNames(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>
+                  Hide names while grading
+                  <span style={{ display: 'block', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
+                    Names show again once you save a student’s grade. The document and the report still say who wrote what.
+                  </span>
+                </span>
+              </label>
+
               {!canSuggestGrade && (
                 <p role="status" style={{ margin: '0 0 20px', fontSize: 14, color: darkMode ? '#ededed' : '#333' }}>
                   The AI check was not available for this submission, so no grade is suggested. Read the work and set each grade yourself.
@@ -1741,7 +1794,7 @@ const PeerlyticsDashboard = () => {
               </div>
 
               <div style={{ display: 'grid', gap: '16px' }}>
-                {studentMembers.map(member => {
+                {studentMembers.map((member, memberIndex) => {
                   const grade = behaviorGradeFor(member);
                   const suggestedGradeVal = getSuggestedGrade(member);
                   const displayGrade = getDisplayGrade(member);
@@ -1760,7 +1813,7 @@ const PeerlyticsDashboard = () => {
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                         <div>
-                          <div style={{ fontWeight: '600', marginBottom: '12px', fontSize: '15px' }}>{member.name}</div>
+                          <div style={{ fontWeight: '600', marginBottom: '12px', fontSize: '15px' }}>{gradingName(member, memberIndex, { hideNames, graded: hasOverride })}</div>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '16px', fontSize: '13px' }}>
                             <div>
                               <span style={{ color: darkMode ? '#9a9a9a' : '#666', display: 'block', marginBottom: '4px' }}>Writing base</span>
@@ -1852,6 +1905,18 @@ const PeerlyticsDashboard = () => {
                                     }}
                                   />
                                 )}
+                                {/* PEER-59: optional notes per rubric part, shown to the student with the grade. */}
+                                <fieldset style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6, width: 240 }}>
+                                  <legend style={{ fontSize: 11, color: darkMode ? '#9a9a9a' : '#666', marginBottom: 4, textAlign: 'right', width: '100%' }}>Notes for the student (optional)</legend>
+                                  {RUBRIC_PARTS.map(({ key, label }) => (
+                                    <label key={key} style={{ display: 'grid', gap: 2, fontSize: 11, color: darkMode ? '#d0d0d0' : '#444' }}>
+                                      {label}
+                                      <textarea rows={1} maxLength={PART_NOTE_MAX} value={partNotesInput[key] || ''}
+                                        onChange={(e) => setPartNotesInput((n) => ({ ...n, [key]: e.target.value }))}
+                                        style={{ padding: 6, borderRadius: 6, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fff', color: darkMode ? '#ededed' : '#0d0d0d', fontSize: 12, resize: 'vertical' }} />
+                                    </label>
+                                  ))}
+                                </fieldset>
                               </div>
                             ) : (
                               <div style={{
@@ -1887,6 +1952,13 @@ const PeerlyticsDashboard = () => {
                               </div>
                             </div>
                           )}
+                          {!isEditing && partNoteList(gradeOverrides.__records?.[member.id]?.partNotes).length > 0 && (
+                            <dl style={{ margin: 0, maxWidth: 260, fontSize: 11, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 8px', color: darkMode ? '#bdbdbd' : '#555' }}>
+                              {partNoteList(gradeOverrides.__records[member.id].partNotes).map((n) => (
+                                <Fragment key={n.key}><dt style={{ fontWeight: 600 }}>{n.label}</dt><dd style={{ margin: 0 }}>{n.text}</dd></Fragment>
+                              ))}
+                            </dl>
+                          )}
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                             <button
                               type="button"
@@ -1898,7 +1970,7 @@ const PeerlyticsDashboard = () => {
                             {isEditing ? (
                               <>
                                 <button type="button" onClick={() => saveGradeOverrideHandler(member.id)} style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: 'white', border: 'none', padding: '8px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>Save</button>
-                                <button type="button" onClick={() => { setEditingGradeId(null); setOverrideInput(''); setOverrideReasonInput(''); }} style={{ background: 'transparent', color: darkMode ? '#9a9a9a' : '#666', border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, padding: '8px 14px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}>Cancel</button>
+                                <button type="button" onClick={() => { setEditingGradeId(null); setOverrideInput(''); setOverrideReasonInput(''); setPartNotesInput({}); }} style={{ background: 'transparent', color: darkMode ? '#9a9a9a' : '#666', border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, padding: '8px 14px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}>Cancel</button>
                               </>
                             ) : (
                               <>
@@ -2027,6 +2099,7 @@ const PeerlyticsDashboard = () => {
                 individual={groupMeta?.individual === true}
                 canInvite={!groupMeta?.assignmentId}
                 submission={groupMeta?.submission || null}
+                gradesHidden={!isLecturer && groupMeta?.id === activeGroupId && !gradesReleasedFor(groupMeta)}
                 initialFile={openFile}
                 inlineEditor={true}
                 onEditorClose={() => { setOpenFile(null); setActiveTab('drive'); }}

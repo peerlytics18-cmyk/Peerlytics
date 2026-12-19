@@ -17,6 +17,7 @@ import { createSectionRouter } from './src/sections/routes.js';
 import { createCommentRouter } from './src/comments/routes.js';
 import { createWorkspaceRouter } from './src/workspaces/routes.js';
 import { createNotificationRouter } from './src/notifications/routes.js';
+import { createGradesRouter } from './src/grades/routes.js';
 import { createFeedbackRouter } from './src/feedback/routes.js';
 import { createMetrics } from './src/metrics/index.js';
 
@@ -43,6 +44,7 @@ export function createApp({ config, metrics = createMetrics(), getClients = getA
   app.use('/api', createAccountRouter({ getClients }));
   app.use('/api', createWorkspaceRouter({ getClients }));
   app.use('/api', createNotificationRouter({ getClients }));
+  app.use('/api', createGradesRouter({ getClients }));
   app.use('/api', createFeedbackRouter({ getClients }));
   app.use('/api', createSubmissionRouter({ getClients }));
   app.use('/api', createSectionRouter({ getClients }));

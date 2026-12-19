@@ -143,6 +143,28 @@ const CLASS_TEXT = Object.freeze({
 const GRADE_TEXT = Object.freeze({
   gradeExport: 'Download grades (CSV)',
   gradeExportHelp: 'Every student, final grade, suggested grade and any change you made, for your college’s system.',
+  // PEER-59: the assignment overview (AssignmentOverview.jsx).
+  ovShow: 'Show progress',
+  ovHide: 'Hide progress',
+  ovSummary: '{handedIn} of {groups} handed in · {graded} of {students} students graded · {released} released',
+  ovRelease: 'Release grades for {count} handed-in groups',
+  ovReleaseConfirm: 'Yes, release them',
+  ovReleaseHelp: 'Students see their grade and your notes, and get a notification. You can’t hide them again.',
+  ovNotStarted: 'Not started yet',
+  ovNotStartedHelp: 'No writing time or edits recorded so far.',
+  ovCaption: 'Progress in {title}',
+  ovStudent: 'Student',
+  ovStarted: 'Started',
+  ovTime: 'Writing time',
+  ovEdits: 'Edits',
+  ovTasks: 'Tasks done',
+  ovHandedIn: 'Handed in',
+  ovGraded: 'Graded',
+  ovReleased: 'Released',
+  ovYes: 'Yes',
+  ovNo: 'No',
+  ovPrivacy: 'Counts only. You can read the work once the group hands it in.',
+  gradesReleasedToast: 'Grades released for {count} groups.',
 });
 
 // The deadline calendar and time chooser (DeadlinePicker.jsx). Not translated yet either.
