@@ -30,6 +30,7 @@ test('buildSessionUser never invents a role for an account without one', () => {
     nameChangedAt: null,
     theme: null,
     language: null,
+    weeklyDigest: true,
     toursSeen: { student: false, lecturer: false, collegeAdmin: false, superAdmin: false },
     emailVerified: false,
     hasPassword: false,

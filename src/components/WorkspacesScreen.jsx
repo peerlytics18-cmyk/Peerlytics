@@ -105,7 +105,7 @@ export default function WorkspacesScreen({
           {(all.length > 1 || section.assignment) && (
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12 }}>
               <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#1a1a1a' }}>{section.title}</h2>
-              {section.subtitle && <span style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#777' }}>{section.subtitle} · {section.items.length} {section.items.length === 1 ? 'group' : 'groups'}</span>}
+              {section.subtitle && <span style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>{section.subtitle} · {section.items.length} {section.items.length === 1 ? 'group' : 'groups'}</span>}
             </div>
           )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
@@ -147,7 +147,7 @@ export default function WorkspacesScreen({
                   {isActive && <span style={{ fontSize: 10, fontWeight: 700, color: '#1D9E75', background: 'rgba(29,158,117,0.12)', padding: '3px 8px', borderRadius: 6 }}>Active</span>}
                 </div>
                 <div style={{ fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#1a1a1a', marginBottom: 4 }}>{ws.name}</div>
-                <div style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#777', lineHeight: 1.5 }}>
+                <div style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#666', lineHeight: 1.5 }}>
                   {ws.memberIds?.length || 0} members · {effectiveDeadline(ws) ? `Due ${formatDate(effectiveDeadline(ws))}${isExtended(ws) ? ' (extended)' : ''}` : 'No deadline'}
                 </div>
               </div>

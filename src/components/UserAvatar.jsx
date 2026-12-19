@@ -15,7 +15,6 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
       type="button"
       onClick={onProfileClick}
       title="Profile settings"
-      aria-label={`Profile settings for ${displayName}`}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -34,7 +33,11 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
         e.currentTarget.style.background = darkMode ? '#1c1c1c' : '#f0f0f0';
       }}
     >
+      {/* PEER-61: the name comes from this hidden text; what is shown is hidden from screen readers
+          (an aria-label that leaves out the shown words fails WCAG 2.5.3). */}
+      <span className="sr-only">Profile settings for {displayName}</span>
       <div
+        aria-hidden="true"
         style={{
           width: 32,
           height: 32,
@@ -50,11 +53,11 @@ export default function UserAvatar({ user, darkMode, onProfileClick }) {
       >
         {initials}
       </div>
-      <div className="pl-hide-phone" style={{ textAlign: 'left', fontSize: 12 }}>
+      <div className="pl-hide-phone" aria-hidden="true" style={{ textAlign: 'left', fontSize: 12 }}>
         <div style={{ fontWeight: 600, color: darkMode ? '#ededed' : '#222' }}>
           {displayName.split(' ')[0]}
         </div>
-        <div style={{ fontSize: 10, color: darkMode ? '#9a9a9a' : '#666' }}>
+        <div style={{ fontSize: 10, color: darkMode ? '#a3a3a3' : '#555' }}>
           {(user?.role || '').replace(/^./, (c) => c.toUpperCase())}
         </div>
       </div>

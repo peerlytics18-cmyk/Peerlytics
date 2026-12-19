@@ -55,7 +55,8 @@ function ActivePieSlice(props) {
 
 // Per-member colour for TYPED content in the version history (member 1 = red,
 // member 2 = blue, member 3 = green, …). Yellow is reserved for copy-paste only.
-const MEMBER_COLORS = ['#e74c3c', '#4facfe', '#1D9E75', '#a29bfe', '#00cec9', '#e67e22'];
+// PEER-61: white initials sit on these, so each keeps 4.5:1 (WCAG AA).
+const MEMBER_COLORS = ['#c0392b', '#1f6fb2', '#13795F', '#6c5ce7', '#00796b', '#b3541e'];
 const PASTE_COLOR = '#daa520'; // yellow = copy-pasted (any member)
 
 const initials = (name) =>
@@ -288,8 +289,8 @@ export default function AnalyticsPanel({
                   onMouseLeave={() => setActivePie(-1)}
                   isAnimationActive={false}
                 >
-                  {pieData.map((_, i) => (
-                    <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke={darkMode ? '#141414' : '#fff'} strokeWidth={2} style={{ cursor: 'pointer', outline: 'none' }} />
+                  {pieData.map((d, i) => (
+                    <Cell key={i} aria-label={`${d.name}: ${d.value}% of the edits`} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke={darkMode ? '#141414' : '#fff'} strokeWidth={2} style={{ cursor: 'pointer', outline: 'none' }} />
                   ))}
                 </Pie>
                 <Legend wrapperStyle={{ fontSize: 11, color: chartTxt }} formatter={(value, entry) => `${value} ${entry.payload.value}%`} />

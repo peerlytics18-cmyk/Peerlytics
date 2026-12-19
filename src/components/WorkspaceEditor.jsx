@@ -626,7 +626,8 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
       <div className="pe-work">
       {outlineOpen && editable && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
-      <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll}>
+      {/* PEER-61: the page scrolls here, so keyboard users can reach and scroll it. */}
+      <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll} tabIndex={0} role="region" aria-label="Document pages">
         <div className="workspace-editor-gdoc-column" style={pageVars(setup)}>
           <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}${setup.style === 'apa' ? ' pe-apa' : ''}`} ref={pageRef}>
             <HeaderFooter setup={setup} where="header" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
