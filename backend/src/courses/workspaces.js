@@ -93,23 +93,43 @@ export async function moveMember(tx, db, { student, from, to, movedBy = null, be
   }
 }
 
-/** One row per member and group: the grade a lecturer saved, or null. Students get only their own. */
+const isoOf = (at) => {
+  const date = typeof at?.toDate === 'function' ? at.toDate() : at instanceof Date ? at : null;
+  return date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+};
+
+/**
+ * One row per member and group: the grade a lecturer saved, or null. Students get only their own.
+ * PEER-57: lecturers also get what the grade export needs (group, hand-in, suggested grade, override).
+ */
 export async function readGrades(db, groups, viewer) {
   const perGroup = await Promise.all(
     groups.map(async (g) => {
       const saved = new Map();
       if (viewer.role === 'lecturer') {
         const snap = await db.collection('groups').doc(g.id).collection('grades').get();
-        snap.docs.forEach((d) => saved.set(d.id, d.data().grade));
+        snap.docs.forEach((d) => saved.set(d.id, d.data()));
       } else if (g.members.some((m) => m.uid === viewer.uid)) {
         const own = await db.collection('groups').doc(g.id).collection('grades').doc(viewer.uid).get();
-        if (own.exists) saved.set(viewer.uid, own.data().grade);
+        if (own.exists) saved.set(viewer.uid, own.data());
       }
       return g.members
         .filter((m) => viewer.role === 'lecturer' || m.uid === viewer.uid)
         .map((m) => {
-          const grade = saved.get(m.uid);
-          return { id: `${g.id}:${m.uid}`, studentName: m.name, assignmentTitle: g.assignmentTitle, grade: typeof grade === 'number' ? grade : null };
+          const record = saved.get(m.uid) || {};
+          const grade = typeof record.grade === 'number' ? record.grade : null;
+          const row = { id: `${g.id}:${m.uid}`, studentName: m.name, assignmentTitle: g.assignmentTitle, grade };
+          if (viewer.role !== 'lecturer') return row;
+          return {
+            ...row,
+            groupName: g.individual ? '' : g.name || '',
+            submitted: g.status === 'submitted',
+            suggestedGrade: grade != null && typeof record.suggestedGrade === 'number' ? record.suggestedGrade : null,
+            overridden: grade != null && record.isOverride === true,
+            overrideReason: grade != null && record.isOverride === true ? String(record.overrideReason || '') : '',
+            gradedBy: grade != null ? String(record.lecturerName || '') : '',
+            gradedAt: grade != null ? isoOf(record.updatedAt) : null,
+          };
         });
     })
   );

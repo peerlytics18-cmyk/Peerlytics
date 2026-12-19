@@ -67,3 +67,39 @@ test('only what the text uses is kept at hand-in, within a size', () => {
   assert.deepEqual(usedRefs(html, refs, 40), { sources: { aaaaaa: refs.sources.aaaaaa }, notes: {} });
   assert.deepEqual(sortedSources({ x: { type: 'web', title: 'b' }, y: { type: 'web', title: 'A' } }).map(([id]) => id), ['y', 'x']);
 });
+
+test('PEER-57: Harvard and IEEE reference entries and citations', async () => {
+  const { citeReading, citeStyleOf, citeTextIn, listedSources, referencePartsIn, referenceTextIn } = await import('./citations.js');
+  const art = { type: 'article', authors: 'Dorji, Karma Tenzin\nLhamo, Pema', year: '2023', title: 'Rain in the east', journal: 'Journal of Rain', volume: '12', issue: '3', pages: '45-52', url: 'doi:10.1000/xyz123' };
+  const bk = { type: 'book', authors: 'Smith, Jean-Paul', year: '2019', title: 'Rivers', edition: '2nd ed.', publisher: 'River Press' };
+  const ch = { type: 'chapter', authors: 'Wangmo', year: '2020', title: 'Floods', editors: 'Roy, Anil\nSen, B.', book: 'Water', pages: '1-9', publisher: 'ABC' };
+  const four = { type: 'report', authors: 'A, B\nC, D\nE, F\nG, H', year: '2021', title: 'Big' };
+  assert.equal(referenceTextIn(art, 'harvard'), 'Dorji, K.T. and Lhamo, P. (2023) ‘Rain in the east’, Journal of Rain, 12(3), pp. 45–52. Available at: https://doi.org/10.1000/xyz123.');
+  assert.equal(referenceTextIn(bk, 'harvard'), 'Smith, J.-P. (2019) Rivers. 2nd ed. River Press.');
+  assert.equal(referenceTextIn(ch, 'harvard'), 'Wangmo (2020) ‘Floods’, in A. Roy and B. Sen (eds) Water. ABC, pp. 1–9.');
+  assert.match(referenceTextIn(four, 'harvard'), /^A, B\. et al\. \(2021\)/);
+  assert.deepEqual(referencePartsIn(bk, 'harvard').filter((p) => p.italic).map((p) => p.text), ['Rivers']);
+  assert.equal(referenceTextIn(art, 'ieee'), 'K. T. Dorji and P. Lhamo, “Rain in the east,” Journal of Rain, vol. 12, no. 3, pp. 45–52, 2023. doi: 10.1000/xyz123.');
+  assert.equal(referenceTextIn(bk, 'ieee'), 'J.-P. Smith, Rivers, 2nd ed. River Press, 2019.');
+  assert.equal(referenceTextIn(ch, 'ieee'), 'Wangmo, “Floods,” in Water, A. Roy and B. Sen, Eds. ABC, 2020, pp. 1–9.');
+  assert.equal(referenceTextIn(art, 'nonsense'), referenceTextIn(art, 'apa'));
+  assert.equal(citeStyleOf('x'), 'apa');
+
+  const src = [['a', art], ['b', bk]];
+  assert.equal(citeTextIn('harvard', [src[0]], { page: '4' }), '(Dorji and Lhamo, 2023, p. 4)');
+  assert.equal(citeTextIn('harvard', [['f', four]]), '(A et al., 2021)');
+  assert.equal(citeTextIn('harvard', [['w', { type: 'web', title: 'Water' }]]), '(Water, no date)');
+  assert.equal(citeTextIn('harvard', src, { narrative: true }), 'Dorji and Lhamo (2023) and Smith (2019)');
+  const number = (id) => (id === 'a' ? 1 : 2);
+  assert.equal(citeTextIn('ieee', [src[0]], { page: '4-6', number }), '[1, pp. 4–6]');
+  assert.equal(citeTextIn('ieee', src, { number }), '[1], [2]');
+  assert.equal(citeTextIn('ieee', src, { narrative: true, number }), 'Dorji and Lhamo [1] and Smith [2]');
+  assert.equal(citeTextIn('ieee', [src[0]]), '[?]');
+  assert.equal(citeTextIn('apa', src), '(Dorji & Lhamo, 2023; Smith, 2019)');
+
+  assert.deepEqual(citeReading('(Dorji & Lhamo, 2023, p. 4)'), { narrative: false, page: '4' });
+  assert.deepEqual(citeReading('Dorji (2023)'), { narrative: true, page: '' });
+  assert.deepEqual(citeReading('[1, pp. 4–6]'), { narrative: false, page: '4–6' });
+  assert.deepEqual(listedSources({ a: art, b: bk }, 'ieee', ['b', 'x', 'a']).map(([id]) => id), ['b', 'a']);
+  assert.deepEqual(listedSources({ b: bk, a: art }, 'harvard').map(([id]) => id), ['a', 'b']);
+});

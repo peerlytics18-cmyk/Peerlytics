@@ -71,3 +71,11 @@ test('PEER-48: cover, contents and figure numbers are put in as text', () => {
   assert.match(out.html, /style="text-align: left">Figure 2\. Soil/);
   assert.equal(finishHtml('<p>x</p>', { setup: normalizePageSetup({ toc: true }), dom: DOMParser }).front, '', 'no headings, no empty list');
 });
+
+test('PEER-57: the reference style is APA unless Harvard or IEEE is chosen', async () => {
+  const { normalizePageSetup } = await import('./pageSetup.js');
+  assert.equal(normalizePageSetup(null).citeStyle, 'apa');
+  assert.equal(normalizePageSetup({ citeStyle: 'ieee' }).citeStyle, 'ieee');
+  assert.equal(normalizePageSetup({ citeStyle: 'harvard' }).citeStyle, 'harvard');
+  assert.equal(normalizePageSetup({ citeStyle: 'mla' }).citeStyle, 'apa');
+});

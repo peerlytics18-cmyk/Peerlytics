@@ -34,6 +34,7 @@ export const DEFAULT_PAGE_SETUP = Object.freeze({
   skipFirst: false,
   style: 'normal', // 'normal' | 'apa' (PEER-48): the look of the whole text, see textStyleOf()
   toc: false, // a contents list before the text
+  citeStyle: 'apa', // 'apa' | 'harvard' | 'ieee' (PEER-57): citations and the reference list
   cover: Object.freeze({ on: false, title: '', module: '', members: '', date: '' }),
 });
 
@@ -74,6 +75,7 @@ export function normalizePageSetup(raw) {
     skipFirst: r.skipFirst === true,
     style: pick(r.style, ['normal', 'apa'], d.style),
     toc: r.toc === true,
+    citeStyle: pick(r.citeStyle, ['apa', 'harvard', 'ieee'], d.citeStyle),
     cover: { on: r.cover?.on === true, ...Object.fromEntries(COVER_FIELDS.map((f) => [f, line(r.cover?.[f], MAX_COVER_TEXT)])) },
   };
 }

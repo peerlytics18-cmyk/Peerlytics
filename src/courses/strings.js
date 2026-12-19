@@ -139,6 +139,12 @@ const CLASS_TEXT = Object.freeze({
   homeCalendar: 'Open calendar',
 });
 
+// PEER-57: the grade export on the Grades tab. Not translated yet either.
+const GRADE_TEXT = Object.freeze({
+  gradeExport: 'Download grades (CSV)',
+  gradeExportHelp: 'Every student, final grade, suggested grade and any change you made, for your college’s system.',
+});
+
 // The deadline calendar and time chooser (DeadlinePicker.jsx). Not translated yet either.
 const PICKER_TEXT = Object.freeze({
   chooseDate: 'Choose a date',
@@ -154,6 +160,7 @@ export const COURSE_STRINGS = Object.freeze({
   en: {
     ...CLASS_TEXT,
     ...PICKER_TEXT,
+    ...GRADE_TEXT,
     calendarLocale: 'en',
     title: 'Modules',
     subtitleStudent: 'The modules of your class.',
@@ -243,6 +250,7 @@ export const COURSE_STRINGS = Object.freeze({
   dz: {
     ...CLASS_TEXT,
     ...PICKER_TEXT,
+    ...GRADE_TEXT,
     calendarLocale: 'dz',
     title: 'སློབ་ཚན།',
     subtitleStudent: 'ཁྱོད་ཀྱིས་ཐོ་བཀོད་འབད་མི་ སློབ་ཚན་ཚུ།',

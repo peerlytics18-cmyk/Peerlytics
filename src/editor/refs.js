@@ -3,7 +3,7 @@
 // equation act as one thing: Backspace and Delete take all of it.
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
-import { insideLink, referenceText, updateCiteText } from '../utils/citations.js';
+import { citeReading, citeStyleOf, citeTextIn, insideLink, referenceTextIn, updateCiteText } from '../utils/citations.js';
 import { TOOL } from './find.js';
 import { loadMath, renderMath } from './math.js';
 
@@ -43,7 +43,7 @@ function equationWidget(latex) {
   };
 }
 
-function build(doc, refs, ready) {
+function build(doc, refs, ready, style = 'apa') {
   const ranges = insideRanges(doc);
   const list = [];
   for (const r of ranges) {
@@ -56,10 +56,10 @@ function build(doc, refs, ready) {
       list.push(Decoration.inline(r.from, r.to, { class: 'pe-fn', title: refs?.notes[r.ids[0]] || 'This footnote has no text' }));
     } else {
       const known = r.ids.map((id) => refs?.sources[id]).filter(Boolean);
-      list.push(Decoration.inline(r.from, r.to, { class: 'pe-cite', title: known.map(referenceText).join('\n') || 'This source is no longer in the list' }));
+      list.push(Decoration.inline(r.from, r.to, { class: 'pe-cite', title: known.map((s) => referenceTextIn(s, style)).join('\n') || 'This source is no longer in the list' }));
     }
   }
-  return { refs, ready, ranges, decorations: DecorationSet.create(doc, list) };
+  return { refs, ready, style, ranges, decorations: DecorationSet.create(doc, list) };
 }
 
 /** `onOpen.current(range)` is called when a footnote or an equation is clicked. */
@@ -71,7 +71,7 @@ export function refsPlugin(onOpen = { current: null }) {
       apply(tr, value, _old, state) {
         const meta = tr.getMeta(refsKey);
         if (!meta && !tr.docChanged) return value;
-        return build(state.doc, meta?.refs !== undefined ? meta.refs : value.refs, meta?.ready ?? value.ready);
+        return build(state.doc, meta?.refs !== undefined ? meta.refs : value.refs, meta?.ready ?? value.ready, meta?.style ?? value.style);
       },
     },
     view: () => {
@@ -144,8 +144,38 @@ export function deleteInside(side) {
   };
 }
 
-/** After a source is corrected, its citations on screen follow. */
-export function refreshCites(id, before, after) {
+/** IEEE numbers: the sources' ids in the order they are first cited in this text. */
+export function citeOrder(state) {
+  const order = [];
+  for (const r of refsKey.getState(state)?.ranges || []) if (r.kind === 'cite') for (const id of r.ids) if (!order.includes(id)) order.push(id);
+  return order;
+}
+
+/**
+ * Write every citation (or only those of `onlyId`) again in a style (PEER-57), keeping whether it
+ * reads as part of the sentence and its page. IEEE numbers follow the order in this text.
+ */
+export function restyleCites(style, sources, onlyId = null) {
+  return (state, dispatch) => {
+    const order = citeOrder(state).filter((id) => sources[id]);
+    const number = (id) => order.indexOf(id) + 1;
+    const tr = state.tr;
+    for (const r of [...refsKey.getState(state).ranges].reverse()) {
+      if (r.kind !== 'cite' || (onlyId && !r.ids.includes(onlyId))) continue;
+      const ids = r.ids.filter((id) => sources[id]);
+      if (!ids.length) continue;
+      const text = citeTextIn(citeStyleOf(style), ids.map((id) => [id, sources[id]]), { ...citeReading(r.text), number });
+      if (text !== r.text) tr.replaceWith(r.from, r.to, state.schema.text(text, [state.schema.marks.link.create({ href: r.href })]));
+    }
+    if (!tr.docChanged) return false;
+    dispatch?.(tr.setMeta(TOOL, true));
+    return true;
+  };
+}
+
+/** After a source is corrected, its citations on screen follow. Harvard and IEEE are written again. */
+export function refreshCites(id, before, after, style = 'apa', sources = null) {
+  if (citeStyleOf(style) !== 'apa' && sources) return restyleCites(style, { ...sources, [id]: after }, id);
   return (state, dispatch) => {
     const tr = state.tr;
     for (const r of [...refsKey.getState(state).ranges].reverse()) {

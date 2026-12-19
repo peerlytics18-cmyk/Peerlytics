@@ -6,7 +6,7 @@ import { EditorState, TextSelection } from 'prosemirror-state';
 import { schema } from './schema.js';
 import { fragmentToHtml, htmlToDoc } from './html.js';
 import { linkRange } from './commands.js';
-import { citeAt, deleteInside, insideRanges, putInside, refreshCites, refsKey, refsPlugin, removeInside } from './refs.js';
+import { citeAt, citeOrder, deleteInside, insideRanges, putInside, refreshCites, refsKey, refsPlugin, removeInside, restyleCites } from './refs.js';
 import { TOOL } from './find.js';
 import { finishHtml } from './finish.js';
 import { loadMath } from './math.js';
@@ -88,4 +88,31 @@ test('the finished document has numbered notes, drawn equations and the cited so
 test('a source or note that was deleted leaves plain text behind, and no empty lists', () => {
   const html = `<p>As ${link('#cite-zzzzzz', '(Old, 2001)')} says${link('#fn-zzzzzz', '*')}</p>`;
   assert.equal(finishHtml(html, { setup: DEFAULT_PAGE_SETUP, refs: null, dom: DOMParser }).html, '<p>As (Old, 2001) says</p>');
+});
+
+// ---- PEER-57: Harvard and IEEE ----
+
+test('PEER-57: Harvard and IEEE in the finished document; IEEE numbers by first citation', () => {
+  const html = `<p>First ${link('#cite-bbbbbb', '(Aum, 2020, p. 7)')} then ${link('#cite-aaaaaa', 'Dorji (2023)')} and ${link('#cite-bbbbbb', '(Aum, 2020)')}</p>`;
+  const ieee = new DOMParser().parseFromString(finishHtml(html, { setup: { ...DEFAULT_PAGE_SETUP, citeStyle: 'ieee' }, refs, dom: DOMParser }).html, 'text/html').body;
+  assert.deepEqual([...ieee.querySelectorAll('.doc-cite')].map((a) => a.textContent), ['[1, p. 7]', 'Dorji [2]', '[1]']);
+  assert.deepEqual([...ieee.querySelectorAll('.doc-ref')].map((p) => p.textContent), ['[1] P. Aum, “Snow,” 2020. [Online]. Available: https://example.org', '[2] K. Dorji, Rain. 2023.']);
+  assert.ok(ieee.querySelector('.doc-ref-num'));
+  const harvard = new DOMParser().parseFromString(finishHtml(html, { setup: { ...DEFAULT_PAGE_SETUP, citeStyle: 'harvard' }, refs, dom: DOMParser }).html, 'text/html').body;
+  assert.deepEqual([...harvard.querySelectorAll('.doc-cite')].map((a) => a.textContent), ['(Aum, 2020, p. 7)', 'Dorji (2023)', '(Aum, 2020)']);
+  assert.deepEqual([...harvard.querySelectorAll('.doc-ref')].map((p) => p.textContent), ['Aum, P. (2020) Snow. Available at: https://example.org.', 'Dorji, K. (2023) Rain.']);
+});
+
+test('PEER-57: switching style rewrites the citations in the text and keeps page and reading', () => {
+  const e = editor(`<p>A ${link('#cite-bbbbbb', '(Aum, 2020, p. 7)')} B ${link('#cite-aaaaaa', 'Dorji (2023)')}</p>`);
+  assert.deepEqual(citeOrder(e.state), ['bbbbbb', 'aaaaaa']);
+  assert.equal(e.run(restyleCites('ieee', refs.sources)).ok, true);
+  assert.deepEqual(insideRanges(e.state.doc).map((r) => r.text), ['[1, p. 7]', 'Dorji [2]']);
+  e.run(restyleCites('apa', refs.sources));
+  assert.deepEqual(insideRanges(e.state.doc).map((r) => r.text), ['(Aum, 2020, p. 7)', 'Dorji (2023)']);
+  assert.equal(e.run(restyleCites('apa', refs.sources)).ok, false, 'nothing to change');
+  // A corrected source in IEEE: written again from the source, the number stays.
+  e.run(restyleCites('ieee', refs.sources));
+  e.run(refreshCites('aaaaaa', book, { ...book, authors: 'Wangmo, Sonam' }, 'ieee', refs.sources));
+  assert.deepEqual(insideRanges(e.state.doc).map((r) => r.text), ['[1, p. 7]', 'Wangmo [2]']);
 });

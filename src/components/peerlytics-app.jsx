@@ -10,6 +10,7 @@ const WorkspacePanel = lazy(() => import('./WorkspacePanel'));
 const WorkspaceDrive = lazy(() => import('./WorkspaceDrive'));
 const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
+const LecturerComments = lazy(() => import('../feedback/LecturerComments'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -1640,6 +1641,8 @@ const PeerlyticsDashboard = () => {
                         </div>
                       </div>
                     )}
+                    {/* PEER-57: the lecturer's comments on the handed-in text, read with the grade */}
+                    <LecturerComments groupId={myReport.groupId || myReport.workspaceId || activeGroupId} darkMode={darkMode} onOpen={(fileId) => openNotice({ view: 'workspace', groupId: myReport.groupId || myReport.workspaceId || activeGroupId, fileId })} />
                     <ReportCard report={myReport} documentHtml={myReport.documentContent?.html || ''} suggestedGradeOverride={gradeForReport(myReport)} darkMode={darkMode} />
                   </>
                 );

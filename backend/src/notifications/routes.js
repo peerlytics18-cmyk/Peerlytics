@@ -19,6 +19,7 @@ export const findPersonBody = z.object({
   role: z.enum(['student', 'lecturer']),
 }).strict();
 export const inviteNoticeBody = z.object({ uid: z.string().min(1).max(128).refine((v) => !v.includes('/')) }).strict();
+export const feedbackNoticeBody = z.object({ fileId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict();
 
 const inGroup = (g, uid) => (g.memberIds || []).includes(uid) || (g.lecturerIds || []).includes(uid);
 
@@ -75,6 +76,44 @@ export function createNotificationRouter({ getClients = getAdmin, now = Date.now
         link: { view: 'workspace', groupId: groupId.data },
       }));
       return res.json({ ok: true });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // PEER-57: a lecturer who commented on handed-in work tells the group. The lecturer writes the
+  // comment in the browser (firestore.rules); the server checks that one of theirs is on that file
+  // before it writes one notification per student, one per file, so more comments don't stack up.
+  router.post('/groups/:groupId/feedback-notice', requireAuth, requireRole('lecturer'), limit, async (req, res, next) => {
+    const groupId = groupIdParam.safeParse(req.params.groupId);
+    const body = feedbackNoticeBody.safeParse(req.body);
+    if (!groupId.success) return sendError(res, 404, 'NOT_FOUND');
+    if (!body.success) return sendError(res, 400, 'INVALID_BODY', zodDetails(body.error));
+    const db = getClients()?.db;
+    if (!db) return sendError(res, 503, 'DATABASE_UNAVAILABLE');
+    try {
+      const groupRef = db.collection('groups').doc(groupId.data);
+      const [group, me, mine] = await Promise.all([
+        groupRef.get(),
+        db.collection('users').doc(req.user.uid).get(),
+        groupRef.collection('feedback').where('lecturerId', '==', req.user.uid).where('fileId', '==', body.data.fileId).limit(1).get(),
+      ]);
+      const g = group.exists ? group.data() : {};
+      const unlocked = (g.lecturerIds || []).includes(req.user.uid) && (g.submittedToLecturers || []).includes(req.user.uid);
+      if (!unlocked) return sendError(res, 404, 'NOT_FOUND');
+      if (mine.empty) return sendError(res, 409, 'NO_FEEDBACK');
+      const actor = { uid: req.user.uid, name: (me.exists && me.get('name')) || req.user.email };
+      const batch = db.batch();
+      for (const uid of g.memberIds || []) {
+        batch.set(inbox(db, uid).doc(`feedback_${groupId.data}_${body.data.fileId}`), notice({
+          type: 'comment',
+          message: `commented on your handed-in work in "${g.name || 'a workspace'}".`,
+          actor,
+          link: { view: 'workspace', groupId: groupId.data, fileId: body.data.fileId },
+        }));
+      }
+      await batch.commit();
+      return res.json({ ok: true, told: (g.memberIds || []).length });
     } catch (err) {
       return next(err);
     }

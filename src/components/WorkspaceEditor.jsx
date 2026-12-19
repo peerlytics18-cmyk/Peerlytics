@@ -11,7 +11,7 @@ import { setCommentsTr, setFeedbackTr } from '../editor/plugins';
 import { compressImage, imageFitError } from '../editor/images';
 import { TOOL } from '../editor/find';
 import EditorToolbar, { CaptionForm, LinkForm } from '../editor/EditorToolbar';
-import { citeAt, putInside, refreshCites, refsKey, removeInside } from '../editor/refs';
+import { citeAt, citeOrder, putInside, refreshCites, refsKey, removeInside, restyleCites } from '../editor/refs';
 import { CiteDialog, EquationDialog, NoteDialog } from '../editor/RefDialogs';
 import { MAX_NOTES, NOTE_MARK, citeHref, newRefId } from '../utils/citations';
 import FindBar from '../editor/FindBar';
@@ -391,8 +391,28 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   // ---- Citations, footnotes and equations (PEER-49) ----
   useEffect(() => {
     const view = viewRef.current;
-    if (view) view.dispatch(view.state.tr.setMeta(refsKey, { refs }).setMeta('addToHistory', false));
-  }, [refs]);
+    if (view) view.dispatch(view.state.tr.setMeta(refsKey, { refs, style: setup.citeStyle }).setMeta('addToHistory', false));
+  }, [refs, setup.citeStyle]);
+
+  // PEER-57: IEEE numbers in the cite box: sources already cited keep theirs, new ones come next.
+  const citeNumbering = () => {
+    const order = viewRef.current ? citeOrder(viewRef.current.state) : [];
+    return (id) => {
+      if (!order.includes(id)) order.push(id);
+      return order.indexOf(id) + 1;
+    };
+  };
+  /** Write this text's citations again in the document's style; IEEE numbers follow the text. */
+  const restyleHere = (style) => {
+    const view = viewRef.current;
+    if (view && canEdit()) restyleCites(style, refs?.sources || {})(view.state, view.dispatch);
+  };
+  const savePageSetup = async (next) => {
+    await onPageSetup(next);
+    if (next.citeStyle === setup.citeStyle) return;
+    restyleHere(next.citeStyle);
+    if (exportAll) setNotice('Citations in this section now use the new style. Merge & Preview, the Word file and the PDF use it in every section.');
+  };
 
   const openRef = (kind, range = null) => {
     if (!canEdit() || !onSaveRef) return false;
@@ -549,18 +569,23 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         </div>
       )}
       {belowToolbar}
-      {setupOpen && onPageSetup && <PageSetupDialog setup={setup} coverDefaults={coverDefaults} darkMode={darkMode} onSave={onPageSetup} onClose={() => setSetupOpen(false)} />}
+      {setupOpen && onPageSetup && <PageSetupDialog setup={setup} coverDefaults={coverDefaults} darkMode={darkMode} onSave={savePageSetup} onClose={() => setSetupOpen(false)} />}
       {refOpen?.kind === 'cite' && (
         <CiteDialog
           sources={refs?.sources || {}}
           range={refOpen.range}
+          style={setup.citeStyle}
+          numbering={setup.citeStyle === 'ieee' ? citeNumbering : null}
           darkMode={darkMode}
-          onInsert={(ids, text) => finishRef((range) => putInside(citeHref(ids), text, range))}
+          onInsert={(ids, text) => {
+            finishRef((range) => putInside(citeHref(ids), text, range));
+            if (setup.citeStyle === 'ieee') restyleHere('ieee'); // a citation put earlier moves the numbers
+          }}
           onSave={(id, source) => {
             const before = refs?.sources[id];
             saveRef('sources', id, source);
             if (!before) return;
-            refreshCites(id, before, source)(view.state, view.dispatch);
+            refreshCites(id, before, source, setup.citeStyle, refs?.sources || {})(view.state, view.dispatch);
             if (exportAll) setNotice('Citations in this section follow the correction. Check the ones in other sections.');
           }}
           onDelete={(id) => saveRef('sources', id, null)}

@@ -4,6 +4,7 @@ import Dialog from '../components/Dialog';
 import {
   COVER_FIELDS, MARGIN_PRESETS, MAX_COVER_TEXT, MAX_HEADER_TEXT, MAX_MARGIN, MIN_MARGIN, NUMBER_FORMATS, PAPER, PLACES, headerFooterSlots, normalizePageSetup, pageSize, presetOf,
 } from '../utils/pageSetup';
+import { CITE_STYLES } from '../utils/citations';
 import './page-setup.css';
 
 const PLACE_LABEL = { left: 'Left', center: 'Centre', right: 'Right' };
@@ -143,6 +144,7 @@ export default function PageSetupDialog({ setup: saved, coverDefaults = null, da
             <input type="checkbox" checked={setup.skipFirst} onChange={(e) => change({ skipFirst: e.target.checked })} />
             Leave them off the first page
           </label>
+          {select('ps-cite-style', 'Reference style', setup.citeStyle, (v) => change({ citeStyle: v }), Object.entries(CITE_STYLES))}
           <fieldset className="ps-extra">
             <legend>Extra pages</legend>
             <label className="st-check">

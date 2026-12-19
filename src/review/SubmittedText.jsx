@@ -17,7 +17,7 @@ export default function SubmittedText({ html, references = null }) {
     if (needsMath) loadMath().then(() => setMathReady(true), () => {}); // without it, the LaTeX text shows
   }, [needsMath]);
   const done = useMemo(
-    () => finishHtml(clean, { setup: normalizePageSetup(null), refs: references }).html,
+    () => finishHtml(clean, { setup: normalizePageSetup({ citeStyle: references?.style }), refs: references }).html,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mathReady: draw the equations once they can be
     [clean, references, mathReady]
   );
