@@ -13,6 +13,11 @@ const ReportCard = lazy(() => import('./ReportCard'));
 const LecturerComments = lazy(() => import('../feedback/LecturerComments'));
 const ProgressPanel = lazy(() => import('../progress/ProgressPanel'));
 const FirstTour = lazy(() => import('../tour/FirstTour'));
+// PEER-64: the first-time demo for new students and lecturers.
+const WelcomeIntro = lazy(() => import('../onboarding/WelcomeIntro'));
+const SpotlightTour = lazy(() => import('../onboarding/SpotlightTour'));
+const GettingStarted = lazy(() => import('../onboarding/GettingStarted'));
+const EditorTips = lazy(() => import('../onboarding/EditorTips'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -24,6 +29,7 @@ const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
 import FeedbackButton from '../feedback/FeedbackButton';
 import { useFirstTour } from '../tour/useFirstTour';
+import { useOnboarding } from '../onboarding/useOnboarding';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
@@ -131,6 +137,13 @@ const PeerlyticsDashboard = () => {
   const { user: currentUser, isLecturer, refreshProfile } = useAuth();
   // PEER-57: the first-time tour (tour_enabled), once per role.
   const tour = useFirstTour(currentUser, isLecturer ? 'lecturer' : 'student');
+  // PEER-64: new accounts (and anyone who asks in Settings) get the animated welcome and the
+  // spotlight tour instead of the cards; older accounts are not shown it by themselves.
+  const onboarding = useOnboarding(currentUser, isLecturer ? 'lecturer' : 'student');
+  const [demoStep, setDemoStep] = useState('intro'); // 'intro' | 'spotlight'
+  const demoOn = onboarding.enabled && onboarding.isNew;
+  const showDemo = tour.show && onboarding.enabled && (tour.forced || onboarding.isNew);
+  const finishDemo = () => { tour.done(); setDemoStep('intro'); };
   // Shared with every other screen, the editor and the profile settings (hooks/useThemePreference.js).
   const { theme, setTheme, darkMode } = useThemePreference();
   const [gradeOverrides, setGradeOverrides] = useState({});
@@ -241,6 +254,11 @@ const PeerlyticsDashboard = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkspaceId]);
   const [openFile, setOpenFile] = useState(null);
+  // PEER-64: opening a document ticks "Open your group's document" on the getting-started list.
+  const openedStep = demoOn && activeTab === 'editor' && Boolean(openFile) && !onboarding.steps.includes('opened');
+  useEffect(() => {
+    if (openedStep) onboarding.markSteps(['opened']);
+  }, [openedStep]); // eslint-disable-line react-hooks/exhaustive-deps
   const [submissions, setSubmissions] = useState([]);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   // Fallback document content fetched from documents/{fileId} when a submission/report
@@ -870,6 +888,7 @@ const PeerlyticsDashboard = () => {
       partNotes: partNotesInput,
     });
     pushToast(isOverride ? 'Grade override saved with reason' : 'Grade saved');
+    onboarding.markSteps(['graded']);
     setEditingGradeId(null);
     setOverrideInput('');
     setOverrideReasonInput('');
@@ -942,15 +961,17 @@ const PeerlyticsDashboard = () => {
           {/* PEER-44: theme and language live in Profile settings only (the avatar), not here too. */}
 
           {/* Notifications (PEER-38) */}
-          {currentUser?.uid && <NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} onSettings={() => setSettingsTab('notifications')} />}
+          {currentUser?.uid && <span data-tour="header-bell" style={{ display: 'inline-flex' }}><NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} onSettings={() => setSettingsTab('notifications')} /></span>}
           {/* PEER-54: feedback to the Peerlytics team */}
           {currentUser?.uid && <FeedbackButton darkMode={darkMode} />}
 
-          <UserAvatar
-            user={currentUser}
-            onProfileClick={() => setSettingsTab('profile')}
-            darkMode={darkMode}
-          />
+          <span data-tour="header-avatar" style={{ display: 'inline-flex' }}>
+            <UserAvatar
+              user={currentUser}
+              onProfileClick={() => setSettingsTab('profile')}
+              darkMode={darkMode}
+            />
+          </span>
 
           <SignOutButton label={t('logout')} darkMode={darkMode} onClick={() => setShowLogoutConfirm(true)} />
         </div>
@@ -1130,6 +1151,7 @@ const PeerlyticsDashboard = () => {
               <button
                 key={item.id}
                 type="button"
+                data-tour={`nav-${item.id}`}
                 onClick={() => {
                   setActiveTab(item.id);
                   if (item.id === 'projects') { setActiveWorkspaceId(null); setOpenFile(null); }
@@ -1226,6 +1248,7 @@ const PeerlyticsDashboard = () => {
                   <button
                     key={item.id}
                     type="button"
+                    data-tour={`nav-${item.id}`}
                     onClick={() => !locked && setActiveTab(item.id)}
                     title={locked ? 'Open Submitted Work and select a submission' : item.label}
                     className={`w-full px-2.5 py-2 rounded-lg text-xs text-left flex items-center gap-2 transition ${
@@ -2135,6 +2158,21 @@ const PeerlyticsDashboard = () => {
           )}
 
           {/* WORKSPACES — drive-style list */}
+          {activeTab === 'projects' && demoOn && !onboarding.checklistDone && (
+            <Suspense fallback={null}>
+              <GettingStarted
+                role={isLecturer ? 'lecturer' : 'student'}
+                api={isCourseApiReady(courseApi) ? courseApi : null}
+                groups={availableGroups}
+                submissions={submissions}
+                marked={onboarding.steps}
+                darkMode={darkMode}
+                onGo={(tab) => { setActiveTab(tab); if (tab === 'courses') setOpenCourseId(null); }}
+                onDone={onboarding.markSteps}
+                onDismiss={onboarding.dismissChecklist}
+              />
+            </Suspense>
+          )}
           {activeTab === 'projects' && (
             <WorkspacesScreen
               lecturerHome={isLecturer && isCourseApiReady(courseApi) ? (
@@ -2282,9 +2320,29 @@ const PeerlyticsDashboard = () => {
           darkMode={darkMode}
         />
       )}
-      {tour.show && !settingsTab && currentUser?.emailVerified !== false && (
+      {showDemo && !settingsTab && currentUser?.emailVerified !== false && (
+        <Suspense fallback={null}>
+          {demoStep === 'intro' ? (
+            <WelcomeIntro
+              role={isLecturer ? 'lecturer' : 'student'}
+              name={currentUser?.name}
+              darkMode={darkMode}
+              onStart={() => setDemoStep('spotlight')}
+              onSkip={finishDemo}
+            />
+          ) : (
+            <SpotlightTour role={isLecturer ? 'lecturer' : 'student'} darkMode={darkMode} onDone={finishDemo} />
+          )}
+        </Suspense>
+      )}
+      {tour.show && !onboarding.enabled && !settingsTab && currentUser?.emailVerified !== false && (
         <Suspense fallback={null}>
           <FirstTour role={isLecturer ? 'lecturer' : 'student'} darkMode={darkMode} onDone={tour.done} />
+        </Suspense>
+      )}
+      {demoOn && !onboarding.editorTipsSeen && !showDemo && activeTab === 'editor' && openFile && (
+        <Suspense fallback={null}>
+          <EditorTips darkMode={darkMode} onDone={onboarding.seeTips} />
         </Suspense>
       )}
 

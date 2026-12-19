@@ -1,6 +1,7 @@
 // Role helpers for the browser (docs/auth-contract.md section 3). No Firebase imports, so they
 // run under `node --test`.
 import { THEMES } from './theme.js';
+import { cleanOnboarding } from '../onboarding/onboarding.js';
 
 /** The app's languages (peerlytics-app.jsx translations). */
 export const LANGUAGES = ['en', 'dz'];
@@ -39,6 +40,10 @@ export function buildSessionUser({ fbUser, claims, profile }) {
     // PEER-57: the roles whose first-time tour this person has seen.
     // PEER-61: the Monday email to lecturers is on unless turned off.
     weeklyDigest: profile?.weeklyDigest !== false,
+    // PEER-64: when the account was made (Firebase Auth), so only new accounts get the demo, and
+    // how far they are through it.
+    createdAtMs: Date.parse(fbUser.metadata?.creationTime) || null,
+    onboarding: cleanOnboarding(profile?.onboarding),
     toursSeen: Object.fromEntries(['student', 'lecturer', 'collegeAdmin', 'superAdmin'].map((r) => [r, profile?.toursSeen?.[r] === true])),
     // Email/password accounts verify their address before using the app (signupLogic.js).
     emailVerified: Boolean(fbUser.emailVerified),
