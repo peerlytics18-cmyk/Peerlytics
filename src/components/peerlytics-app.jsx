@@ -11,6 +11,8 @@ const WorkspaceDrive = lazy(() => import('./WorkspaceDrive'));
 const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
 const LecturerComments = lazy(() => import('../feedback/LecturerComments'));
+const ProgressPanel = lazy(() => import('../progress/ProgressPanel'));
+const FirstTour = lazy(() => import('../tour/FirstTour'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -21,6 +23,7 @@ const CoursesPanel = lazy(() => import('../courses/CoursesPanel'));
 const LecturerHome = lazy(() => import('../courses/LecturerHome'));
 import NotificationBell from '../notifications/NotificationBell';
 import FeedbackButton from '../feedback/FeedbackButton';
+import { useFirstTour } from '../tour/useFirstTour';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
@@ -124,6 +127,8 @@ function formatSecondsExact(totalSeconds) {
 const PeerlyticsDashboard = () => {
   const navigate = useNavigate();
   const { user: currentUser, isLecturer, refreshProfile } = useAuth();
+  // PEER-57: the first-time tour (tour_enabled), once per role.
+  const tour = useFirstTour(currentUser, isLecturer ? 'lecturer' : 'student');
   // Shared with every other screen, the editor and the profile settings (hooks/useThemePreference.js).
   const { theme, setTheme, darkMode } = useThemePreference();
   const [gradeOverrides, setGradeOverrides] = useState({});
@@ -633,6 +638,7 @@ const PeerlyticsDashboard = () => {
       switchRole: 'Switch Role',
       contribution: 'Contribution',
       aiReport: 'AI Report',
+      progress: 'My progress',
       grading: 'Grading',
       reports: 'Reports',
       offline: 'Offline Mode',
@@ -665,6 +671,7 @@ const PeerlyticsDashboard = () => {
       switchRole: 'རོལ་རིས།',
       contribution: 'རྒྱབ་སྐུལ།',
       aiReport: 'AI སྙན་ཞུ།',
+      progress: 'ངའི་ ཡར་འཕེལ།',
       grading: 'སྐུགས་འགྲེལ།',
       reports: 'སྙན་ཞུ་ཚུ།',
       offline: 'འབྲེལ་མེད།',
@@ -1087,6 +1094,8 @@ const PeerlyticsDashboard = () => {
             { id: 'storage', label: t('storage'), icon: NavIconStorage },
             // Students can view their own AI report; lecturers use the review screen instead.
             ...(isLecturer ? [] : [{ id: 'aiReport', label: t('aiReport'), icon: NavIconReport }]),
+            // PEER-57: a student's own numbers across all their workspaces.
+            ...(isLecturer ? [] : [{ id: 'progress', label: t('progress'), icon: NavIconAnalytics }]),
             { id: 'calendar', label: t('calendar'), icon: NavIconCalendar },
           ].map(item => {
             const unread = item.id === 'storage' ? submissions.filter(s => !s.reviewedAt).length : 0;
@@ -2149,6 +2158,21 @@ const PeerlyticsDashboard = () => {
             />
           )}
 
+          {/* MY PROGRESS — students (PEER-57) */}
+          {activeTab === 'progress' && !isLecturer && (
+            <ProgressPanel
+              uid={currentUser?.uid}
+              groups={availableGroups}
+              darkMode={darkMode}
+              onOpenWorkspace={(id) => {
+                markBack();
+                setActiveWorkspaceId(id);
+                setSelectedGroup(id);
+                setActiveTab('drive');
+              }}
+            />
+          )}
+
           {/* CALENDAR */}
           {activeTab === 'calendar' && (
             <CalendarPanel
@@ -2174,9 +2198,15 @@ const PeerlyticsDashboard = () => {
           theme={theme}
           language={language}
           onPreferences={savePreferences}
+          onShowTour={tour.enabled ? () => { setSettingsTab(null); tour.again(); } : null}
           onClose={() => setSettingsTab(null)}
           darkMode={darkMode}
         />
+      )}
+      {tour.show && !settingsTab && currentUser?.emailVerified !== false && (
+        <Suspense fallback={null}>
+          <FirstTour role={isLecturer ? 'lecturer' : 'student'} darkMode={darkMode} onDone={tour.done} />
+        </Suspense>
       )}
 
       <Toast toasts={toasts} darkMode={darkMode} />

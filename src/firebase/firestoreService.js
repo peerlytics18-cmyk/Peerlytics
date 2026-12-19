@@ -4,6 +4,7 @@ import {
   setDoc,
   getDoc,
   getDocs,
+  getCountFromServer,
   addDoc,
   updateDoc,
   deleteField,
@@ -699,6 +700,41 @@ export async function addInlineFeedback(groupId, { fileId, quote, comment, lectu
   } catch (err) {
     logger.warn('[feedback] notification not sent:', err?.code || err?.message);
   }
+}
+
+/** PEER-57: the first-time tour for this role was seen (or skipped). Own profile only (firestore.rules). */
+export async function markTourSeen(uid, role) {
+  await setDoc(doc(db(), 'users', uid), { toursSeen: { [role]: true } }, { merge: true });
+}
+
+/**
+ * PEER-57: a student's own counts in each workspace, for My progress:
+ * { [groupId]: { metrics, tasks: { assigned, done }, pastes, grade } }. Counts only: the paste
+ * events are counted on the server, never downloaded. A workspace that can't be read is left out.
+ */
+export async function getMyProgress(uid, groupIds = []) {
+  const out = {};
+  await Promise.all(
+    groupIds.map(async (gid) => {
+      try {
+        const [metrics, tasks, pastes, grade] = await Promise.all([
+          getDoc(doc(db(), 'analytics', gid, 'members', uid)),
+          getDocs(query(collection(db(), 'groups', gid, 'tasks'), where('assigneeId', '==', uid))),
+          getCountFromServer(query(collection(db(), 'groups', gid, 'pasteEvents'), where('userId', '==', uid))).catch(() => null),
+          getDoc(doc(db(), 'groups', gid, 'grades', uid)).catch(() => null),
+        ]);
+        out[gid] = {
+          metrics: metrics.exists() ? metrics.data() : null,
+          tasks: { assigned: tasks.size, done: tasks.docs.filter((d) => d.get('done') === true).length },
+          pastes: pastes ? pastes.data().count : 0,
+          grade: grade?.exists() ? grade.get('grade') : null,
+        };
+      } catch (err) {
+        logger.warn('[getMyProgress]', gid, err?.code || err?.message);
+      }
+    })
+  );
+  return out;
 }
 
 /** PEER-57: every lecturer comment in a workspace, newest first, for the student's report. */

@@ -14,9 +14,11 @@ import { subscribeCollege, subscribePendingPayments, subscribePendingRequests } 
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
 import { LeaveGuardContext, Loading, ToastProvider } from './ui';
+import { useFirstTour } from '../tour/useFirstTour';
 import './admin.css';
 
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
+const FirstTour = lazy(() => import('../tour/FirstTour'));
 
 const SCREENS = {
   'ca-overview': lazy(() => import('./college/Overview')),
@@ -56,6 +58,7 @@ function useCount(subscribe, enabled) {
 }
 
 export default function AdminShell({ role, user, darkMode, theme, onPreferences, onLogout }) {
+  const tour = useFirstTour(user, role); // PEER-57
   const [view, setView] = useState(() => {
     try {
       return resolveAdminView(role, sessionStorage.getItem(VIEW_KEY)) || ADMIN_HOME[role];
@@ -108,7 +111,12 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
         </header>
         {settingsTab && (
           <Suspense fallback={null}>
-            <SettingsPanel user={user} initialTab={settingsTab} theme={theme} onPreferences={onPreferences} darkMode={darkMode} onClose={() => setSettingsTab(null)} />
+            <SettingsPanel user={user} initialTab={settingsTab} theme={theme} onPreferences={onPreferences} onShowTour={tour.enabled ? () => { setSettingsTab(null); tour.again(); } : null} darkMode={darkMode} onClose={() => setSettingsTab(null)} />
+          </Suspense>
+        )}
+        {tour.show && !settingsTab && (
+          <Suspense fallback={null}>
+            <FirstTour role={role} darkMode={darkMode} onDone={tour.done} />
           </Suspense>
         )}
         {loggingOut && (

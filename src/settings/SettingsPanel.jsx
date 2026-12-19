@@ -87,7 +87,7 @@ function NameSetting({ user, darkMode, onMessage }) {
  *   onPreferences: (change: { theme?: string, language?: string }) => void, onClose: () => void }} props
  *   language is left out on the admin screens, which are in English only.
  */
-export default function SettingsPanel({ user, darkMode, theme, language, initialTab = 'profile', onPreferences, onClose }) {
+export default function SettingsPanel({ user, darkMode, theme, language, initialTab = 'profile', onPreferences, onShowTour = null, onClose }) {
   const tabs = settingsTabs(user.role);
   const [tab, setTab] = useState(initialTab);
   const [message, setMessage] = useState('');
@@ -179,6 +179,13 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
                 </section>
               )}
               <p className="st-hint">Saved to your account, so it follows you to other devices.</p>
+              {onShowTour && (
+                <section className="st-card">
+                  <h3>Tour</h3>
+                  <p className="st-hint">The short tour from your first sign-in.</p>
+                  <button type="button" className="pd-btn" onClick={onShowTour}>Show the tour again</button>
+                </section>
+              )}
             </>
           )}
 
