@@ -4,6 +4,8 @@
 //   collegeRequests/{uid}   one per person: the form, status pending | approved | rejected
 import { FieldValue } from 'firebase-admin/firestore';
 import { applyRole, claimsToRole } from '../auth/roles.js';
+import { registrationApproved, registrationRejected } from '../email/templates.js';
+import { siteOf } from '../email/layout.js';
 
 /** @param {object} ctx what createBillingStore shares: db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege */
 export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds }) {
@@ -19,9 +21,10 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
 
   const reviewed = (actor) => ({ reviewedAt: FieldValue.serverTimestamp(), reviewedBy: actor.uid });
 
-  async function tell(email, subject, text) {
+  // PEER-66: the branded email ({ subject, text, html } from email/templates.js).
+  async function tell(email, mail) {
     if (!mailer || !email) return;
-    await mailer.send(email, subject, text).catch((err) => console.warn('[billing] registration email failed:', err.message));
+    await mailer.send(email, mail.subject, mail.text, mail.html).catch((err) => console.warn('[billing] registration email failed:', err.message));
   }
 
   return {
@@ -64,8 +67,7 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
       });
       // If this fails the institution is there without its admin, and "Appoint admin" finishes it.
       await applyRole({ auth, db, uid, role: 'collegeAdmin', collegeId: collegeRef.id, revoke: true });
-      await tell(request.email, `${request.name} is registered on Peerlytics`,
-        `Your registration of ${request.name} was approved.\n\nSign in again with this address to choose a plan and invite your lecturers or teachers.`);
+      await tell(request.email, registrationApproved({ name: request.name, site: siteOf() }));
       return { status: 'approved', collegeId: collegeRef.id };
     },
 
@@ -77,8 +79,7 @@ export function registrationMethods({ db, auth, mailer, fail, auditRef, auditEnt
         await notify(tx, uid, `did not approve the registration of ${r.name}: ${reason}`, { type: 'registration', actor });
         return r;
       });
-      await tell(request.email, `Your Peerlytics registration of ${request.name}`,
-        `Your registration of ${request.name} was not approved: ${reason}\n\nYou can correct it and send it again.`);
+      await tell(request.email, registrationRejected({ name: request.name, reason, site: siteOf() }));
       return { status: 'rejected' };
     },
   };

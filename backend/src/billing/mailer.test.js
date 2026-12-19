@@ -39,3 +39,19 @@ test('Brevo refusing says why, without the key; no sender means no mailer', asyn
   await assert.rejects(mailer.send('a@b.c', 's', 't'), (err) => /Brevo refused it \(400: sender is not valid\)/.test(err.message) && !err.message.includes('secret-key'));
   assert.equal(createMailer({ BREVO_API_KEY: 'k' }), null);
 });
+
+test('PEER-66: EMAIL_FROM_NAME names the sender; the address in SMTP_FROM goes in the Brevo request', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}) }; };
+  const env = { BREVO_API_KEY: 'key-1', SMTP_FROM: 'Old Name <noreply@peerlytics.example>', EMAIL_FROM_NAME: 'Peerlytics' };
+  const mailer = createMailer(env, { fetchImpl });
+  assert.deepEqual(mailer.sender, { name: 'Peerlytics', email: 'noreply@peerlytics.example' });
+  await mailer.send('a@b.bt', 'S', 'T', '<p>H</p>');
+  assert.deepEqual(calls[0].sender, { name: 'Peerlytics', email: 'noreply@peerlytics.example' });
+  // Without EMAIL_FROM_NAME the name in SMTP_FROM stays; a name can't break the header.
+  assert.equal(createMailer({ ...env, EMAIL_FROM_NAME: '' }, { fetchImpl }).sender.name, 'Old Name');
+  assert.equal(createMailer({ ...env, EMAIL_FROM_NAME: 'Peer<lytics>\r\nBcc: x' }, { fetchImpl }).sender.name, 'PeerlyticsBcc: x');
+  // The mailer never carries the key where a caller could show it.
+  assert.ok(!JSON.stringify(mailer).includes('key-1'));
+  assert.deepEqual(createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'p', EMAIL_FROM_NAME: 'Peerlytics' }).sender, { name: 'Peerlytics', email: 'a@gmail.com' });
+});

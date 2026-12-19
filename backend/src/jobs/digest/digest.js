@@ -5,6 +5,8 @@
 import cron from 'node-cron';
 import { Timestamp } from 'firebase-admin/firestore';
 import { createMailer } from '../../billing/mailer.js';
+import { weeklyDigest } from '../../email/templates.js';
+import { siteOf } from '../../email/layout.js';
 
 const WEEK = 7 * 24 * 3600_000;
 const ALREADY_EXISTS = 6;
@@ -51,25 +53,11 @@ export async function digestFor(db, uid, nowMs) {
 
 export const isEmptyDigest = (d) => !d.handedIn && !d.waitingGrade && !d.waitingRelease && !d.upcoming.length;
 
-/** The email's words. `when` formats a deadline. */
-export function digestText(name, d, { when, site }) {
-  const lines = [`Hello ${name || 'there'},`, '', 'Your week in Peerlytics:', ''];
-  lines.push(`- Handed in last week: ${d.handedIn} ${d.handedIn === 1 ? 'group' : 'groups'}`);
-  lines.push(`- Students waiting for a grade: ${d.waitingGrade}`);
-  if (d.waitingRelease) lines.push(`- Graded but not released yet: ${d.waitingRelease} ${d.waitingRelease === 1 ? 'group' : 'groups'}`);
-  if (d.upcoming.length) {
-    lines.push('', 'Deadlines this week:');
-    for (const u of d.upcoming) lines.push(`- ${u.course ? `${u.course}: ` : ''}${u.title}, ${when(u.at)} (${u.groups} ${u.groups === 1 ? 'group' : 'groups'})`);
-  }
-  lines.push('', site ? `Open Peerlytics: ${site}` : 'Open Peerlytics to grade and release.', '', 'You can turn this email off in Settings → Notifications.');
-  return lines.join('\n');
-}
-
 /**
  * Every lecturer who hasn't turned it off and has something to read gets one email per week;
  * digestsSent/{uid}_{monday} is made first, so a restart or a second server never sends two.
  */
-export async function runWeeklyDigest({ db, mailer, nowMs = Date.now(), timeZone = 'Asia/Thimphu', site = process.env.CORS_ORIGIN?.split(',')[0] || '', log = () => {} }) {
+export async function runWeeklyDigest({ db, mailer, nowMs = Date.now(), timeZone = 'Asia/Thimphu', site = siteOf(), log = () => {} }) {
   const when = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const week = weekOf(nowMs);
   const lecturers = await db.collection('users').where('role', '==', 'lecturer').get();
@@ -87,7 +75,9 @@ export async function runWeeklyDigest({ db, mailer, nowMs = Date.now(), timeZone
       throw err;
     }
     try {
-      await mailer.send(p.email, 'Your week in Peerlytics', digestText(p.name, digest, { when, site }));
+      // PEER-66: the branded email (email/templates.js).
+      const mail = weeklyDigest({ name: p.name, digest, when, site });
+      await mailer.send(p.email, mail.subject, mail.text, mail.html);
       sent += 1;
     } catch (err) {
       await mark.delete();

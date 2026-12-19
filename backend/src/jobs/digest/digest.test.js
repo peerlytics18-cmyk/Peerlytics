@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakeFirestore } from '../deadlines/fakeFirestore.js';
-import { digestFor, digestText, isDigestTime, isEmptyDigest, runWeeklyDigest, weekOf } from './digest.js';
+import { weeklyDigest } from '../../email/templates.js';
+import { digestFor, isDigestTime, isEmptyDigest, runWeeklyDigest, weekOf } from './digest.js';
 
 const NOW = Date.parse('2026-12-21T02:00:00Z'); // Monday 08:00 in Thimphu
 const DAY = 24 * 3600_000;
@@ -59,11 +60,13 @@ test('the digest counts hand-ins, grades to do, releases and this week’s deadl
   assert.deepEqual({ ...d, upcoming: d.upcoming.map((u) => [u.title, u.groups, u.at]) }, {
     handedIn: 1, waitingGrade: 1, waitingRelease: 1, upcoming: [['Lab', 2, NOW + 2 * DAY]],
   });
-  const text = digestText('Dr Tashi', d, { when: () => 'Wed 23 Dec, 08:00', site: 'https://peerlytics.example' });
+  const { subject, text, html } = weeklyDigest({ name: 'Dr Tashi', digest: d, when: () => 'Wed 23 Dec, 08:00', site: 'https://peerlytics.example' });
+  assert.equal(subject, 'Your week in Peerlytics');
   assert.match(text, /Handed in last week: 1 group\n/);
   assert.match(text, /Students waiting for a grade: 1/);
-  assert.match(text, /- ENG101: Lab, Wed 23 Dec, 08:00 \(2 groups\)/);
-  assert.match(text, /turn this email off in Settings → Notifications/);
+  assert.match(text, /- ENG101: Lab \(Wed 23 Dec, 08:00 · 2 groups\)/);
+  assert.match(text, /Turn it off in Settings → Notifications/);
+  assert.match(html, /href="https:\/\/peerlytics\.example\/dashboard"/);
   assert.ok(isEmptyDigest(await digestFor(seed(), 'idle', NOW)));
 });
 

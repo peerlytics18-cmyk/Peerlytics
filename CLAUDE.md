@@ -86,6 +86,8 @@ Config: a single `.env` at the repo root serves both packages. Vite reads `VITE_
 
 **Email (PEER-63).** Every email goes through `backend/src/billing/mailer.js` `createMailer()`: Brevo's HTTPS API when `BREVO_API_KEY` is set (Render's free plan blocks SMTP ports, so SMTP times out there), otherwise SMTP (`SMTP_USER`/`SMTP_PASS`). The sender is `SMTP_FROM` and must be verified in Brevo. Tests stub Brevo with `fetchImpl`.
 
+**Email design (PEER-66).** Every email is built by `backend/src/email/templates.js` on one layout (`layout.js`: tables and inline styles in the logo's greens, `public/email-logo.png`, escaped text, http(s) links only) and sent with `mailer.send(to, subject, text, html)`: the test email, invitations, registration approved/refused, deadline reminders and the weekly email. Buttons and the logo use `APP_URL` (else the first `CORS_ORIGIN`). The sender is `SMTP_FROM` with `EMAIL_FROM_NAME` as its name. Password reset and verify-email are sent by Firebase Auth: `backend/scripts/email-templates.js` writes matching HTML for its template editor and previews of every email to `docs/email/`. See `docs/email.md`.
+
 **Deployment.** Merging into `main` deploys (`deploy.yml`): the website to Firebase Hosting and the API to Render's free plan, started from the repo root because the backend imports `src/utils`. `/api/health` names the running commit, which the workflow waits for. Setup is in `docs/firebase-setup.md` section 7.
 
 **Not part of the app.** `scripts/` holds only `setup-github.sh` and `github-setup.md`. `docs/report-evidence.md` is a record for the course report; don't update it.
