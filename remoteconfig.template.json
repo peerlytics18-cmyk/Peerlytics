@@ -45,6 +45,11 @@
       "valueType": "BOOLEAN",
       "description": "Lecturers invite students by uploading a CSV."
     },
+    "tour_enabled": {
+      "defaultValue": { "value": "false" },
+      "valueType": "BOOLEAN",
+      "description": "PEER-57: a short tour the first time each role signs in."
+    },
     "docx_export_enabled": {
       "defaultValue": { "value": "false" },
       "valueType": "BOOLEAN",

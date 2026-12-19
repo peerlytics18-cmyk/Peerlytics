@@ -30,9 +30,15 @@ test('buildSessionUser never invents a role for an account without one', () => {
     nameChangedAt: null,
     theme: null,
     language: null,
+    toursSeen: { student: false, lecturer: false, collegeAdmin: false, superAdmin: false },
     emailVerified: false,
     hasPassword: false,
   });
+});
+
+test('PEER-57: only true counts as a seen tour, and only for known roles', () => {
+  const user = buildSessionUser({ fbUser: { uid: 'u9' }, claims: {}, profile: { toursSeen: { student: true, lecturer: 'yes', hacker: true } } });
+  assert.deepEqual(user.toursSeen, { student: true, lecturer: false, collegeAdmin: false, superAdmin: false });
 });
 
 test('the saved theme and language come with the user; anything else is ignored', () => {

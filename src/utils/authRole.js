@@ -36,6 +36,8 @@ export function buildSessionUser({ fbUser, claims, profile }) {
     // Profile settings (PEER-35); null when never chosen, so this device's choice stays.
     theme: THEMES.includes(profile?.theme) ? profile.theme : null,
     language: LANGUAGES.includes(profile?.language) ? profile.language : null,
+    // PEER-57: the roles whose first-time tour this person has seen.
+    toursSeen: Object.fromEntries(['student', 'lecturer', 'collegeAdmin', 'superAdmin'].map((r) => [r, profile?.toursSeen?.[r] === true])),
     // Email/password accounts verify their address before using the app (signupLogic.js).
     emailVerified: Boolean(fbUser.emailVerified),
     hasPassword: (fbUser.providerData || []).some((p) => p?.providerId === 'password'),

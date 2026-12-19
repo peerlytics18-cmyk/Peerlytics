@@ -12,6 +12,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   push_enabled: false,
   mfa_enabled: false,
   csv_invite_enabled: false,
+  tour_enabled: false, // PEER-57: the first-time tour
   docx_export_enabled: false,
   licensing_enabled: false,
   peer_eval_enabled: false,
