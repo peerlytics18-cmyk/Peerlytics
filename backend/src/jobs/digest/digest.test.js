@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakeFirestore } from '../deadlines/fakeFirestore.js';
-import { digestFor, digestText, isEmptyDigest, runWeeklyDigest, weekOf } from './digest.js';
+import { digestFor, digestText, isDigestTime, isEmptyDigest, runWeeklyDigest, weekOf } from './digest.js';
 
 const NOW = Date.parse('2026-12-21T02:00:00Z'); // Monday 08:00 in Thimphu
 const DAY = 24 * 3600_000;
@@ -29,6 +29,25 @@ function seed(extra = {}) {
     ...extra,
   });
 }
+
+test('the email may go out on Monday from 08:00 local time until midnight', () => {
+  const at = (iso) => isDigestTime(Date.parse(iso), 'Asia/Thimphu'); // UTC+6
+  assert.equal(at('2026-12-21T01:59:00Z'), false); // Monday 07:59
+  assert.equal(at('2026-12-21T02:00:00Z'), true); // Monday 08:00
+  assert.equal(at('2026-12-21T17:30:00Z'), true); // Monday 23:30
+  assert.equal(at('2026-12-21T18:00:00Z'), false); // Tuesday 00:00
+  assert.equal(at('2026-12-20T10:00:00Z'), false); // Sunday
+});
+
+test('a late wake-up on Monday still sends the week’s email, once', async () => {
+  const db = seed();
+  const sent = [];
+  const mailer = { send: async (to) => { sent.push(to); } };
+  // Asleep at 08:00; woken at 13:20, then the 14:00 hour.
+  assert.equal(await runWeeklyDigest({ db, mailer, nowMs: NOW + 5 * 3600_000 + 20 * 60_000 }), 1);
+  assert.equal(await runWeeklyDigest({ db, mailer, nowMs: NOW + 6 * 3600_000 }), 0);
+  assert.deepEqual(sent, ['tashi@x.bt']);
+});
 
 test('a week is named by its Monday', () => {
   assert.equal(weekOf(NOW), '2026-12-21');
