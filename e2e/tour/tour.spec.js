@@ -1,5 +1,7 @@
 // PEER-57: the tour shows once per role, can be skipped or finished, is remembered on the
-// profile, and Settings shows it again.
+// profile, and Settings shows it again. PEER-64: new students and lecturers (the fixture accounts
+// are made at run time, so they are new) get the animated welcome, the spotlight tour, the
+// getting-started list and the editor tips; the super admin keeps the card tour.
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 
@@ -17,7 +19,9 @@ test.beforeAll(async () => {
   db = getFirestore();
 });
 test.afterAll(async () => {
-  for (const uid of ['vis-student', 'vis-sadmin']) await db.doc(`users/${uid}`).update({ toursSeen: FieldValue.delete() });
+  for (const uid of ['vis-student', 'vis-lecturer', 'vis-sadmin']) {
+    await db.doc(`users/${uid}`).update({ toursSeen: FieldValue.delete(), onboarding: FieldValue.delete() });
+  }
 });
 
 async function signIn(page, email) {
@@ -28,22 +32,35 @@ async function signIn(page, email) {
   await page.locator('button[type="submit"]').click();
 }
 
-test('a student goes through the tour once; Settings shows it again', async ({ page }) => {
+test('a new student gets the welcome and the spotlight tour once; Settings shows it again', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await signIn(page, 'student@visual.test');
   const tour = page.getByRole('dialog', { name: 'Welcome to Peerlytics' });
   await expect(tour).toBeVisible({ timeout: 30_000 });
-  await expect(tour).toContainText('Step 1 of 5');
+  await expect(tour).toContainText('Join your class with a code');
   await page.screenshot({ path: `${OUT}/tour-student.png`, animations: 'disabled' });
-  await tour.getByRole('button', { name: 'Next' }).click();
+  await tour.getByRole('button', { name: 'Show me around' }).click();
+
+  // The spotlight: a "try it" step moves on when the real menu item is clicked.
   const join = page.getByRole('dialog', { name: 'Join your class' });
-  await join.getByRole('button', { name: 'Back' }).click();
-  await expect(tour).toContainText('Step 1 of 5');
-  for (let i = 0; i < 4; i += 1) await page.getByRole('dialog').getByRole('button', { name: 'Next' }).click();
-  const last = page.getByRole('dialog', { name: 'Hand in and see your grade' });
-  await expect(last.getByRole('button', { name: 'Skip the tour' })).toHaveCount(0);
-  await last.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(join).toContainText('Try it: Click Modules');
+  await expect(join).toContainText('Step 1 of 7');
+  await expect(page.locator('.ob-ring')).toBeVisible();
+  await page.screenshot({ path: `${OUT}/tour-spotlight.png`, animations: 'disabled' });
+  await page.locator('[data-tour="nav-courses"]').click();
+  const workspaces = page.getByRole('dialog', { name: 'Your group’s workspace' });
+  await expect(workspaces).toBeVisible();
+  await workspaces.getByRole('button', { name: 'Back' }).click();
+  await expect(join).toBeVisible();
+  // The arrow key moves on too, then Next to the end.
+  await page.locator('.ob-card').getByRole('button', { name: 'Next' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(workspaces).toBeVisible();
+  for (let i = 0; i < 5; i += 1) await page.locator('.ob-card').getByRole('button', { name: 'Next' }).click();
+  const last = page.getByRole('dialog', { name: 'Settings' });
+  await expect(last).toContainText('Step 7 of 7');
+  await last.getByRole('button', { name: 'Finish' }).click();
+  await expect(page.locator('.ob-card')).toHaveCount(0);
   await expect.poll(async () => (await db.doc('users/vis-student').get()).get('toursSeen.student')).toBe(true);
 
   await page.reload();
@@ -51,12 +68,35 @@ test('a student goes through the tour once; Settings shows it again', async ({ p
   await page.waitForTimeout(1500);
   await expect(page.getByRole('dialog', { name: 'Welcome to Peerlytics' })).toHaveCount(0);
 
-  // Settings → Appearance shows it again; closing it keeps it seen.
+  // The getting-started list, ticked from the fixture's real data. (The "try it" step opened
+  // Modules, and the reload keeps that screen.)
+  await page.getByRole('button', { name: 'Workspaces' }).first().click();
+  const list = page.getByRole('region', { name: 'Getting started' });
+  await expect(list).toBeVisible();
+  await expect(list).toContainText('Get into a group (done)');
+  await page.screenshot({ path: `${OUT}/tour-checklist.png`, animations: 'disabled' });
+
+  // Opening a document shows the editor tips once and ticks the list.
+  await page.getByText('Visual check workspace').first().click();
+  await page.getByText('Report', { exact: true }).first().dblclick().catch(() => {});
+  await page.getByText('Project report').first().dblclick();
+  const tips = page.getByRole('complementary', { name: 'Editor tips' });
+  await expect(tips).toContainText('Type / for more', { timeout: 20_000 });
+  await tips.getByRole('button', { name: 'Next tip' }).click();
+  await tips.getByRole('button', { name: 'Next tip' }).click();
+  await tips.getByRole('button', { name: 'Got it' }).click();
+  await expect(tips).toHaveCount(0);
+  await expect.poll(async () => (await db.doc('users/vis-student').get()).get('onboarding.editorTipsSeen')).toBe(true);
+  await expect.poll(async () => (await db.doc('users/vis-student').get()).get('onboarding.steps') || []).toContain('opened');
+  await page.goto('/dashboard?tab=projects');
+  await expect(list).toContainText('Open your group’s document (done)', { timeout: 30_000 });
+
+  // Settings → Appearance shows it again; Escape closes it and keeps it seen.
   await page.getByRole('button', { name: /^Profile settings/ }).click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
   await page.getByRole('button', { name: 'Show the tour again' }).click();
   await expect(tour).toBeVisible();
-  await tour.getByRole('button', { name: 'Skip the tour' }).click();
+  await page.keyboard.press('Escape');
   await expect(tour).toHaveCount(0);
 
   // My progress (PEER-57) is in the menu and shows the fixture workspace's counts.
@@ -64,6 +104,28 @@ test('a student goes through the tour once; Settings shows it again', async ({ p
   await expect(page.getByRole('heading', { name: 'My progress' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Totals' })).toContainText('30 h');
   await page.screenshot({ path: `${OUT}/tour-progress.png`, fullPage: true, animations: 'disabled' });
+});
+
+test('a new lecturer skips the welcome and hides the getting-started list', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, 'lecturer@college.test');
+  const tour = page.getByRole('dialog', { name: 'Welcome to Peerlytics' });
+  await expect(tour).toBeVisible({ timeout: 30_000 });
+  await expect(tour).toContainText('Set assignments with groups');
+  await tour.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(tour).toHaveCount(0);
+  await expect.poll(async () => (await db.doc('users/vis-lecturer').get()).get('toursSeen.lecturer')).toBe(true);
+
+  const list = page.getByRole('region', { name: 'Getting started' });
+  await expect(list).toContainText('Grade a hand-in');
+  await list.getByRole('button', { name: 'Hide this list' }).click();
+  await expect(list).toHaveCount(0);
+  await expect.poll(async () => (await db.doc('users/vis-lecturer').get()).get('onboarding.checklistDone')).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Workspaces' }).first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
+  await expect(tour).toHaveCount(0);
 });
 
 test('a super admin skips the tour, and it stays away', async ({ page }) => {

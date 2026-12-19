@@ -31,6 +31,8 @@ test('buildSessionUser never invents a role for an account without one', () => {
     theme: null,
     language: null,
     weeklyDigest: true,
+    createdAtMs: null,
+    onboarding: { checklistDone: false, editorTipsSeen: false, steps: [] },
     toursSeen: { student: false, lecturer: false, collegeAdmin: false, superAdmin: false },
     emailVerified: false,
     hasPassword: false,
@@ -40,6 +42,16 @@ test('buildSessionUser never invents a role for an account without one', () => {
 test('PEER-57: only true counts as a seen tour, and only for known roles', () => {
   const user = buildSessionUser({ fbUser: { uid: 'u9' }, claims: {}, profile: { toursSeen: { student: true, lecturer: 'yes', hacker: true } } });
   assert.deepEqual(user.toursSeen, { student: true, lecturer: false, collegeAdmin: false, superAdmin: false });
+});
+
+test('PEER-64: the account creation time and the demo progress come with the user', () => {
+  const user = buildSessionUser({
+    fbUser: { uid: 'u8', metadata: { creationTime: 'Sat, 19 Dec 2026 10:00:00 GMT' } },
+    claims: {},
+    profile: { onboarding: { checklistDone: true, editorTipsSeen: 'yes', steps: ['class', 7] } },
+  });
+  assert.equal(user.createdAtMs, Date.UTC(2026, 11, 19, 10));
+  assert.deepEqual(user.onboarding, { checklistDone: true, editorTipsSeen: false, steps: ['class'] });
 });
 
 test('the saved theme and language come with the user; anything else is ignored', () => {
