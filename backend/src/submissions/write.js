@@ -245,18 +245,24 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
     );
   }
 
+  // PEER-65: marked anonymously, the hand-in is told without the student's name (grades are
+  // hidden from here until the lecturer releases them, so the group counts as anonymous now).
+  const anonymous = group?.anonymousMarking !== false && group?.gradesReleased !== true;
+  const who = anonymous ? 'A group member' : by.name;
   const message = by.auto
-    ? `${by.name} submitted "${item.name}" for review at the deadline. Report: ${reportId}`
-    : `${by.name} submitted "${item.name}" for review. Report: ${reportId}`;
+    ? `${who} submitted "${item.name}" for review at the deadline. Report: ${reportId}`
+    : `${who} submitted "${item.name}" for review. Report: ${reportId}`;
   await groupRef.collection('activity').doc(`${by.auto ? 'auto' : 'sub'}_${item.id}`).set({ user: 'System', action: message, timestamp: nowMs, createdAt });
   // PEER-38: in each lecturer's own inbox, so the bell shows it whichever workspace is open.
   // The id makes a retry write the same notification again rather than a second one.
-  const handedIn = by.auto ? `"${item.name}" was handed in at the deadline.` : `handed in "${item.name}" for review.`;
+  const handedIn = by.auto || anonymous
+    ? `"${item.name}" was handed in${by.auto ? ' at the deadline' : ''} by ${group?.individual && anonymous ? 'a student' : `${group?.name || 'a group'}`}.`
+    : `handed in "${item.name}" for review.`;
   for (const lecturerId of lecturerIds) {
     await inbox(db, lecturerId).doc(`${by.auto ? 'auto' : 'sub'}_${groupRef.id}_${item.id}`).set(notice({
       type: 'handin',
       message: handedIn,
-      actor: by.auto ? null : by,
+      actor: by.auto || anonymous ? null : by,
       link: { view: 'submitted', groupId: groupRef.id },
     }));
   }

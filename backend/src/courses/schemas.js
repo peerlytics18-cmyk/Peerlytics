@@ -50,6 +50,8 @@ export const assignmentBody = z
     groupCount: z.number().int().min(1).max(MAX_GROUPS).optional(),
     groupSize: z.number().int().min(1).max(MAX_GROUP_SIZE).optional(),
     wordGoal: wordGoal.optional(),
+    // PEER-65: lecturers see "Student A" ... instead of names until they release the grades.
+    anonymousMarking: z.boolean().default(true),
     rubric: z
       .object({ time: weight, edits: weight, writing: weight, tasks: weight })
       .strict()
@@ -65,6 +67,7 @@ export const assignmentPatch = z
     title: text(2, 200).optional(),
     brief: text(1, 20_000).optional(),
     wordGoal: wordGoal.nullable().optional(), // null takes it away
+    anonymousMarking: z.boolean().optional(),
   })
   .strict()
   .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');

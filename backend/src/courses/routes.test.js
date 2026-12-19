@@ -8,6 +8,7 @@ import { fakeFirestore } from '../jobs/deadlines/fakeFirestore.js';
 import { JOIN_LIMIT, createCourseRouter } from './routes.js';
 import { assignmentBody, assignmentPatch, classBody, coursePatch, joinBody, newCode } from './schemas.js';
 import { CourseError } from './store.js';
+import { labelsFor } from '../../../src/utils/anonymous.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const TOKENS = Object.fromEntries(
@@ -206,6 +207,33 @@ test('PEER-59: a student gets no grade until the lecturer releases it', async ()
   fs.store.set('groups/g1', { gradesReleased: true });
   const shown = (await call('GET', `/api/courses/${ID}`, 'stu')).body.grades;
   assert.deepEqual(shown.map((g) => [g.grade, g.released]), [[8, true]]);
+});
+
+test('PEER-65: marked anonymously, the lecturer gets labels until the grades are released', async () => {
+  const members = [{ uid: 'stu', name: 'Pema' }, { uid: 'stu2', name: 'Dorji' }];
+  fs.store.set('groups/g1', { memberIds: ['stu', 'stu2'], memberNames: { stu: 'Pema', stu2: 'Dorji' }, gradesReleased: false });
+  fs.store.set('groups/g1/grades/stu', { grade: 8 });
+  store.getCourse = async () => ({ id: ID, groups: [{ id: 'g1', name: 'Group 1', members, assignmentTitle: 'Report' }] });
+  const labels = labelsFor({ id: 'g1', memberIds: ['stu', 'stu2'] });
+  let all = (await call('GET', `/api/courses/${ID}`, 'lec')).body.grades;
+  assert.deepEqual(all.map((g) => g.studentName), [labels.get('stu'), labels.get('stu2')]);
+  assert.equal(JSON.stringify(all).includes('Pema'), false);
+  // The student still sees their own name.
+  assert.equal((await call('GET', `/api/courses/${ID}`, 'stu')).body.grades[0].studentName, 'Pema');
+  fs.store.set('groups/g1', { ...fs.store.get('groups/g1'), anonymousMarking: false });
+  all = (await call('GET', `/api/courses/${ID}`, 'lec')).body.grades;
+  assert.deepEqual(all.map((g) => g.studentName), ['Pema', 'Dorji']);
+  fs.store.set('groups/g1', { ...fs.store.get('groups/g1'), anonymousMarking: true, gradesReleased: true });
+  all = (await call('GET', `/api/courses/${ID}`, 'lec')).body.grades;
+  assert.deepEqual(all.map((g) => g.studentName), ['Pema', 'Dorji']);
+});
+
+test('PEER-65: anonymous marking is on unless the lecturer turns it off', () => {
+  const body = { title: 'Lab', brief: 'Do it', deadline: '2026-12-30T17:00:00Z', groupCount: 2, groupSize: 3, rubric: { time: 0.25, edits: 0.25, writing: 0.25, tasks: 0.25 } };
+  assert.equal(assignmentBody.parse(body).anonymousMarking, true);
+  assert.equal(assignmentBody.parse({ ...body, anonymousMarking: false }).anonymousMarking, false);
+  assert.equal(assignmentPatch.parse({ anonymousMarking: false }).anonymousMarking, false);
+  assert.equal(assignmentPatch.safeParse({ anonymousMarking: 'no' }).success, false);
 });
 
 test('PEER-37: editing and deleting modules, announcements, assignments and groups', async () => {

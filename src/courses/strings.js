@@ -165,6 +165,13 @@ const GRADE_TEXT = Object.freeze({
   ovNo: 'No',
   ovPrivacy: 'Counts only. You can read the work once the group hands it in.',
   gradesReleasedToast: 'Grades released for {count} groups.',
+  // PEER-65: anonymous marking.
+  anonMarking: 'Mark anonymously',
+  anonMarkingHelp: 'While you check and grade the work, students show as Student A, Student B and so on. Their names come back when you release the grades.',
+  anonOn: 'Anonymous marking is on: names stay hidden until you release the grades.',
+  anonOff: 'Anonymous marking is off: you see names while you mark.',
+  anonTurnOff: 'Show names while marking',
+  anonTurnOn: 'Mark anonymously',
 });
 
 // The deadline calendar and time chooser (DeadlinePicker.jsx). Not translated yet either.
