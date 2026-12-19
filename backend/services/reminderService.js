@@ -26,6 +26,8 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { groupsDueSoon } from '../src/jobs/deadlines/queries.js';
 import { maskEmail, maskEmailsIn } from './maskEmail.js';
+import { deadlineReminder } from '../src/email/templates.js';
+import { siteOf } from '../src/email/layout.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -166,7 +168,7 @@ export async function runReminderSweep({ db, now = Date.now(), windowMs = WINDOW
         throw err;
       }
       try {
-        await send({ to: email, name: user.name || user.displayName || 'there', workspaceName: g.name || 'your workspace', deadlineMs });
+        await send({ to: email, name: user.name || user.displayName || 'there', workspaceName: g.name || 'your workspace', groupId, deadlineMs });
         // Emails are masked so student addresses never land in server logs.
         console.log(`[reminders] emailed ${maskEmail(email)} for "${g.name}" (deadline ${new Date(deadlineMs).toISOString()})`);
       } catch (err) {
@@ -177,32 +179,8 @@ export async function runReminderSweep({ db, now = Date.now(), windowMs = WINDOW
   }
 }
 
-async function sendReminderEmail({ to, name, workspaceName, deadlineMs }) {
-  const when = new Date(deadlineMs);
-  const hoursLeft = Math.max(0, Math.round((deadlineMs - Date.now()) / 3600_000));
-  const dateStr = when.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-
-  const html = `
-    <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto">
-      <h2 style="color:#0f766e;margin-bottom:4px">Peerlytics — Submission reminder</h2>
-      <p>Hi ${escape(name)},</p>
-      <p>Your submission for <strong>${escape(workspaceName)}</strong> is due in
-         about <strong>${hoursLeft} hour(s)</strong> — by <strong>${escape(dateStr)}</strong>.</p>
-      <p>You haven't submitted yet. Open your workspace and submit before the deadline so your
-         work is included in the lecturer's review.</p>
-      <p style="color:#64748b;font-size:12px;margin-top:24px">
-        You received this because you're a member of this workspace and were offline near the deadline.
-      </p>
-    </div>`;
-
-  await transporter.send(
-    to,
-    `Reminder: "${workspaceName}" is due in ~${hoursLeft}h`,
-    `Hi ${name}, your submission for "${workspaceName}" is due by ${dateStr} (~${hoursLeft}h). You haven't submitted yet — please submit before the deadline.`,
-    html,
-  );
-}
-
-function escape(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// PEER-66: the branded reminder (email/templates.js), dated in the deadline time zone.
+async function sendReminderEmail({ to, name, workspaceName, groupId, deadlineMs }) {
+  const mail = deadlineReminder({ name, workspaceName, groupId, deadlineMs, timeZone: process.env.DEADLINE_TIMEZONE || 'Asia/Thimphu', site: siteOf() });
+  await transporter.send(to, mail.subject, mail.text, mail.html);
 }

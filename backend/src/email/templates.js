@@ -1,0 +1,182 @@
+// PEER-66: what each Peerlytics email says, on the shared layout (layout.js). Each returns
+// { subject, html, text } for mailer.send(to, subject, text, html). Names, titles and reasons
+// come from people, so they are only ever passed as plain text; the layout escapes them.
+import { FIREBASE_LINK, renderEmail, siteLink } from './layout.js';
+
+const ROLE = { collegeAdmin: 'the admin of', student: 'a student at', lecturer: 'a lecturer at' };
+
+/** The super admin's "Send a test email". */
+export function testEmail({ to, service, sender, sentAt = new Date(), timeZone = 'Asia/Thimphu', site = '' }) {
+  return renderEmail({
+    subject: 'Peerlytics – Test Email',
+    preheader: 'Your email service is working.',
+    heading: 'Your Email Service Is Working!',
+    greeting: 'Hello Administrator,',
+    status: { text: 'Email delivery confirmed', detail: 'This message reached your inbox.' },
+    paragraphs: [
+      'This is a test email from Peerlytics.',
+      `Your email notification system has successfully connected to the ${service === 'smtp' ? 'SMTP' : 'Brevo'} email service. Your application can now send transactional notifications: invitations, deadline reminders and the weekly email to lecturers.`,
+    ],
+    details: [
+      ['Sent to', to],
+      ['Sent from', sender ? `${sender.name} <${sender.email}>` : ''],
+      ['Email service', service === 'smtp' ? 'SMTP' : 'Brevo (HTTPS API)'],
+      ['Sent at', sentAt.toLocaleString('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'short' })],
+    ],
+    after: ['Seeing this email means delivery works. If it landed in spam, mark it as "Not spam" so the next ones arrive in the inbox.'],
+    reason: 'You received this because you pressed "Send a test email" in Peerlytics.',
+    site,
+  });
+}
+
+/** An invitation to join an institution as a lecturer, student or its admin. */
+export function invitation({ email, collegeName, inviterName, role = 'lecturer', site = '' }) {
+  const as = ROLE[role] || ROLE.lecturer;
+  return renderEmail({
+    subject: `You're invited to Peerlytics by ${collegeName}`,
+    preheader: `${inviterName || 'Your college'} invited you to Peerlytics.`,
+    heading: 'You’re invited to Peerlytics',
+    greeting: 'Hello,',
+    paragraphs: [
+      `${inviterName || 'Your college admin'} invited you to join ${collegeName} on Peerlytics, where students write group assignments together and lecturers see each student’s real contribution.`,
+      `Sign up with this exact address (${email}), or sign in if you already have an account, and you will be ${as} ${collegeName}.`,
+    ],
+    details: [
+      ['Institution', collegeName],
+      ['Your role', { collegeAdmin: 'Institution admin', student: 'Student', lecturer: 'Lecturer' }[role] || 'Lecturer'],
+      ['Use this email', email],
+    ],
+    button: { label: 'Accept Invitation', url: siteLink(site, '/signup') },
+    after: [
+      `Already have an account? Sign in with ${email} and the invitation is applied.`,
+      `The invitation stays open until ${collegeName} withdraws it.`,
+    ],
+    reason: `You received this because ${collegeName} invited ${email} to Peerlytics. If you weren’t expecting it, you can ignore this email.`,
+    site,
+  });
+}
+
+/** A super admin approved an institution's registration. */
+export function registrationApproved({ name, site = '' }) {
+  return renderEmail({
+    subject: `${name} is registered on Peerlytics`,
+    preheader: `Your registration of ${name} was approved.`,
+    heading: 'Your institution is registered',
+    greeting: 'Hello,',
+    status: { text: 'Registration approved', detail: name },
+    paragraphs: ['Your registration was approved, and you are now the institution’s admin on Peerlytics.'],
+    list: {
+      title: 'Next steps',
+      items: [
+        { title: 'Sign in again with this address', meta: 'Your admin screens appear after a fresh sign-in.' },
+        { title: 'Choose a plan', meta: 'Plans set how many lecturers and students can use Peerlytics.' },
+        { title: 'Invite your lecturers or teachers', meta: 'Each gets an email like this one.' },
+      ],
+    },
+    button: { label: 'Sign in to Peerlytics', url: siteLink(site, '/login') },
+    reason: 'You received this because you registered an institution on Peerlytics.',
+    site,
+  });
+}
+
+/** A super admin turned an institution's registration down. */
+export function registrationRejected({ name, reason, site = '' }) {
+  return renderEmail({
+    subject: `Your Peerlytics registration of ${name}`,
+    preheader: `Your registration of ${name} needs a change.`,
+    heading: 'Your registration was not approved',
+    greeting: 'Hello,',
+    paragraphs: [`Your registration of ${name} was not approved this time. The reason given:`],
+    highlight: { label: 'Reason', value: reason },
+    after: ['You can correct the registration and send it again from the same page.'],
+    button: { label: 'Open your registration', url: siteLink(site, '/register-institution') },
+    reason: 'You received this because you registered an institution on Peerlytics.',
+    site,
+  });
+}
+
+/** A student who hasn't handed in and isn't online, before a deadline. */
+export function deadlineReminder({ name, workspaceName, groupId, deadlineMs, nowMs = Date.now(), timeZone = 'Asia/Thimphu', site = '' }) {
+  const hoursLeft = Math.max(0, Math.round((deadlineMs - nowMs) / 3600_000));
+  const when = new Date(deadlineMs).toLocaleString('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const left = hoursLeft === 1 ? 'about 1 hour' : `about ${hoursLeft} hours`;
+  return renderEmail({
+    subject: `Reminder: "${workspaceName}" is due in ~${hoursLeft}h`,
+    preheader: `${workspaceName} is due ${when}.`,
+    heading: 'Your deadline is coming up',
+    greeting: `Hi ${name || 'there'},`,
+    paragraphs: [`You haven’t handed in ${workspaceName} yet.`],
+    highlight: { label: 'Deadline', value: when, detail: `${left} left · ${timeZone.replace(/_/g, ' ')} time` },
+    details: [['Workspace', workspaceName], ['Status', 'Not handed in yet']],
+    button: { label: 'Open your workspace', url: siteLink(site, groupId ? `/dashboard?ws=${encodeURIComponent(groupId)}` : '/dashboard') },
+    after: ['Hand in from the document before the deadline so your work is part of your lecturer’s review. At the deadline, the group’s work is handed in as it is.'],
+    reason: 'You received this because you are in this workspace and were not online near the deadline.',
+    site,
+  });
+}
+
+/** The Monday email to a lecturer (jobs/digest). `when` formats a deadline. */
+export function weeklyDigest({ name, digest: d, when, site = '' }) {
+  const groups = (n) => `${n} ${n === 1 ? 'group' : 'groups'}`;
+  return renderEmail({
+    subject: 'Your week in Peerlytics',
+    preheader: `${groups(d.handedIn)} handed in, ${d.waitingGrade} waiting for a grade.`,
+    heading: 'Your week in Peerlytics',
+    greeting: `Hello ${name || 'there'},`,
+    paragraphs: ['Here is what is waiting for you this week.'],
+    details: [
+      ['Handed in last week', groups(d.handedIn)],
+      ['Students waiting for a grade', String(d.waitingGrade)],
+      ['Graded, not released yet', d.waitingRelease ? groups(d.waitingRelease) : ''],
+    ],
+    list: d.upcoming.length
+      ? { title: 'Deadlines this week', items: d.upcoming.map((u) => ({ title: `${u.course ? `${u.course}: ` : ''}${u.title}`, meta: `${when(u.at)} · ${groups(u.groups)}` })) }
+      : null,
+    button: { label: 'Open Peerlytics', url: siteLink(site, '/dashboard') },
+    reason: 'You get this every Monday as a lecturer. Turn it off in Settings → Notifications.',
+    site,
+  });
+}
+
+// Firebase Auth sends the password-reset and verify-your-email messages itself, with a one-time
+// link only it can make. These are the same layout for its template editor (Authentication →
+// Templates); Firebase replaces %LINK% and %EMAIL%. scripts/email-templates.js writes them to
+// docs/email/.
+
+/** Firebase's password-reset message. */
+export function firebasePasswordReset({ site = '' } = {}) {
+  return renderEmail({
+    subject: 'Reset your Peerlytics password',
+    preheader: 'A link to choose a new password.',
+    heading: 'Reset your password',
+    greeting: 'Hello,',
+    paragraphs: ['Someone asked to reset the password of the Peerlytics account for %EMAIL%. If it was you, choose a new password with the button below.'],
+    button: { label: 'Reset Password', url: FIREBASE_LINK },
+    listAfterButton: true,
+    list: {
+      title: 'Keep your account safe',
+      items: [
+        { title: 'The link works once and only for a short time', meta: 'If it has expired, ask for a new one on the sign-in page.' },
+        { title: 'Didn’t ask for this?', meta: 'Ignore this email. Your password stays the same, and nobody can change it without this link.' },
+        { title: 'Never share this link', meta: 'Peerlytics will never ask you for your password or this link.' },
+      ],
+    },
+    reason: 'You received this because a password reset was asked for on Peerlytics.',
+    site,
+  });
+}
+
+/** Firebase's verify-your-email message, sent after sign-up. */
+export function firebaseVerifyEmail({ site = '' } = {}) {
+  return renderEmail({
+    subject: 'Confirm your email for Peerlytics',
+    preheader: 'One click to finish setting up your account.',
+    heading: 'Confirm your email address',
+    greeting: 'Hello,',
+    paragraphs: ['Welcome to Peerlytics. Confirm that %EMAIL% is your address to finish setting up your account.'],
+    button: { label: 'Confirm Email', url: FIREBASE_LINK },
+    after: ['Once confirmed, sign in. If your college invited you, you get your role straight away; with a class or assignment code you can join it from Modules.'],
+    reason: 'You received this because this address was used to sign up on Peerlytics. If it wasn’t you, ignore this email.',
+    site,
+  });
+}

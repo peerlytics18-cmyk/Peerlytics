@@ -124,6 +124,27 @@ describe('PEER-54', () => {
     const res = await call('POST', '/api/billing/test-email', { token: 'super', body: {} });
     assert.deepEqual([res.status, res.body], [200, { sent: false, reason: 'NOT_CONFIGURED' }]);
   });
+
+  test('PEER-66: the test email is the branded one, from the configured sender, and the answer names it', async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}) }; };
+    const saved = { ...process.env };
+    Object.assign(process.env, { BREVO_API_KEY: 'test-key', SMTP_FROM: 'Peerlytics <noreply@peerlytics.example>', CORS_ORIGIN: 'https://peerlytics.example' });
+    try {
+      const { createMailer } = await import('./mailer.js');
+      const { testEmail } = await import('../email/templates.js');
+      const mailer = createMailer(process.env, { fetchImpl });
+      const mail = testEmail({ to: 'sa@x.bt', service: mailer.kind, sender: mailer.sender, site: 'https://peerlytics.example' });
+      await mailer.send('sa@x.bt', mail.subject, mail.text, mail.html);
+      assert.deepEqual(calls[0].sender, { name: 'Peerlytics', email: 'noreply@peerlytics.example' });
+      assert.equal(calls[0].subject, 'Peerlytics – Test Email');
+      assert.match(calls[0].htmlContent, /Your Email Service Is Working!/);
+      assert.match(calls[0].textContent, /Sent from: Peerlytics <noreply@peerlytics\.example>/);
+      assert.ok(!JSON.stringify(calls[0]).includes('test-key'));
+    } finally {
+      for (const k of ['BREVO_API_KEY', 'SMTP_FROM', 'CORS_ORIGIN']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    }
+  });
 });
 
 describe('access', () => {

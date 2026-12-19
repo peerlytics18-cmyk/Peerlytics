@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
 import { Banner, Button, Card } from '../ui';
+import { isFreeMail } from './freeMail';
 
 export const EMAIL_RESULT = {
   NOT_CONFIGURED: ['bad', 'Email is not set up', 'The server has no BREVO_API_KEY (or SMTP_USER and SMTP_PASS), so invitations, reminders and the weekly email are not sent. Add them on Render (Environment); see docs/firebase-setup.md.'],
@@ -25,7 +26,18 @@ export default function EmailCheck() {
   return (
     <Card title="Email" actions={<Button size="sm" variant="secondary" onClick={send} disabled={state.busy}>{state.busy ? 'Sending…' : 'Send a test email'}</Button>}>
       {!r && !state.error && <p className="hint" style={{ margin: 0 }}>Check that invitations and deadline reminders can be emailed: a test email is sent to you.</p>}
-      {r?.sent && <Banner tone="ok" title="Email works">A test email was sent to {r.to}. If it is not in the inbox, look in spam.</Banner>}
+      {r?.sent && (
+        <Banner tone="ok" title="Email works">
+          A test email was sent to {r.to}{r.from ? <> from {r.from}</> : null}. If it is not in the inbox, look in spam.
+        </Banner>
+      )}
+      {r?.sent && isFreeMail(r.from) && (
+        <Banner tone="warn" title="The email may show a brevosend.com sender">
+          {r.from} is a free email address. Brevo can’t sign mail for it, so it shows one of its own brevosend.com addresses
+          as the sender. To send as your own address, authenticate a domain you own in Brevo (Senders, Domains &amp; Dedicated IPs),
+          then set SMTP_FROM to an address at that domain on Render.
+        </Banner>
+      )}
       {r && !r.sent && <Banner tone={tone} title={title}>{text}{r.detail ? ` (${r.detail})` : ''}</Banner>}
       {state.error && <Banner tone="bad" title="Could not check">{state.error}</Banner>}
     </Card>
