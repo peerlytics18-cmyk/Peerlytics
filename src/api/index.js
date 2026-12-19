@@ -19,7 +19,7 @@ const client = createApiClient({
 
 export const { authHeaders, request } = client;
 const api = createApi(client);
-export const { acceptInvite, addComment, addLicence, changeMyName, sendTestNotification, createCollege, createWorkspace, deleteComment, deleteOwnAccount, getAiCheck, getMe, grantExtension, listColleges, payAiCheck, runAiCheck, setupAccount, recheckWork, requestCollege, findPerson, sendFeedback, sendFeedbackNotice, sendInviteNotice, releaseGrades, setUserRole, submitWork, updateComment, healthCheck } = api;
+export const { acceptInvite, addComment, addLicence, changeMyName, sendTestNotification, createCollege, createWorkspace, deleteComment, deleteOwnAccount, getAiCheck, getMe, grantExtension, listColleges, payAiCheck, runAiCheck, setupAccount, recheckWork, requestCollege, findPerson, sendFeedback, sendFeedbackNotice, sendInviteNotice, releaseGrades, exportMyData, signOutEverywhere, setUserRole, submitWork, updateComment, healthCheck } = api;
 
 // Admin screens (src/admin): billing for super admins, the college for college admins.
 // The method names live in endpoints.js, where a test checks every admin screen's calls against them.

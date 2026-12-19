@@ -16,6 +16,7 @@ const id = (v) => (typeof v === 'string' && ID.test(v) ? v : null);
  *   { view: 'workspace', groupId, fileId? }   a workspace, or one document in it
  *   { view: 'submitted', groupId }            Submitted Work for that workspace (lecturers)
  *   { view: 'admin', screen }                 one of NOTICE_ADMIN_SCREENS
+ *   { view: 'course', courseId }              a module's page (PEER-60, lecturers' "not started" notices)
  */
 export function cleanLink(link) {
   if (!link || typeof link !== 'object') return null;
@@ -24,6 +25,7 @@ export function cleanLink(link) {
   }
   if (link.view === 'submitted' && id(link.groupId)) return { view: 'submitted', groupId: link.groupId };
   if (link.view === 'admin' && NOTICE_ADMIN_SCREENS.includes(link.screen)) return { view: 'admin', screen: link.screen };
+  if (link.view === 'course' && id(link.courseId)) return { view: 'course', courseId: link.courseId };
   return null;
 }
 

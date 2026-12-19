@@ -410,6 +410,12 @@ const PeerlyticsDashboard = () => {
       pushToast('Sign out and in again to open your admin screens.');
       return;
     }
+    if (link.view === 'course') {
+      backFrom.current = backLabel(here.current.tab, { courseId: here.current.courseId }) || 'Back';
+      setOpenCourseId(link.courseId);
+      setActiveTab('courses');
+      return;
+    }
     const [group, file] = await Promise.all([
       getGroup(link.groupId).catch(() => null),
       link.fileId ? getWorkspaceFile(link.groupId, link.fileId).catch(() => null) : null,

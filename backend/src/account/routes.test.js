@@ -69,3 +69,12 @@ test('the same name, an empty one, extra fields and no sign-in are refused', asy
   assert.equal((await rename('N', null)).status, 401);
   assert.deepEqual(store.get('users/u-student'), { name: 'Old' });
 });
+
+test('PEER-60: signing out everywhere revokes only your own sign-ins', async () => {
+  setup();
+  const go = (body) => fetch(url.replace('/name', '/sign-out-everywhere'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' }, body: JSON.stringify(body) });
+  assert.equal((await go({ uid: 'someone-else' })).status, 400);
+  const res = await go({});
+  assert.deepEqual([res.status, await res.json()], [200, { signedOut: true }]);
+  assert.deepEqual(clients.auth.calls.revokeRefreshTokens, ['u-student']);
+});
