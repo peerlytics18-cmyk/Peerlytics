@@ -2,7 +2,7 @@
 // contents list, the picture numbers, and (PEER-49) the numbered footnotes, the reference list
 // and the drawn equations. Merge & Preview, printing and the Word file all use these on a parsed
 // HTML body. Everything goes in as text, never as HTML; only MathML made by editor/math.js isn't.
-import { insideLink, normalizeRefs, referenceParts, sortedSources } from '../utils/citations.js';
+import { citeReading, citeStyleOf, citeTextIn, insideLink, listedSources, normalizeRefs, referencePartsIn } from '../utils/citations.js';
 import { renderMath } from './math.js';
 
 const el = (doc, tag, className, text) => {
@@ -71,19 +71,29 @@ function numberNotes(body, notes) {
   return out;
 }
 
-/** Citations of sources that still exist point at their entry. Returns the cited sources. */
-function linkCitations(body, sources) {
+/**
+ * Citations of sources that still exist point at their entry and are written in the document's
+ * style (PEER-57), keeping whether they read as part of the sentence and their page. Returns the
+ * cited sources and their ids in the order they are first cited.
+ */
+function linkCitations(body, sources, style) {
   const cited = {};
+  const order = [];
+  const number = (id) => order.indexOf(id) + 1;
   for (const a of linksOf(body, 'cite')) {
     const ids = insideLink(a.getAttribute('href')).ids.filter((id) => sources[id]);
-    for (const id of ids) cited[id] = sources[id];
+    for (const id of ids) {
+      cited[id] = sources[id];
+      if (!order.includes(id)) order.push(id);
+    }
     if (ids.length) {
+      a.textContent = citeTextIn(style, ids.map((id) => [id, sources[id]]), { ...citeReading(a.textContent), number });
       a.setAttribute('href', `#doc-src-${ids[0]}`);
       a.className = 'doc-cite';
       a.removeAttribute('target');
     } else a.replaceWith(...a.childNodes);
   }
-  return cited;
+  return { cited, order };
 }
 
 /**
@@ -97,7 +107,9 @@ export function finishBody(body, { setup, refs = null, footnotes = 'list' }) {
   drawEquations(body);
   numberFigures(body);
   const texts = numberNotes(body, notes);
-  const cited = sortedSources(linkCitations(body, sources));
+  const style = citeStyleOf(setup.citeStyle);
+  const linked = linkCitations(body, sources, style);
+  const cited = listedSources(linked.cited, style, linked.order);
   if (texts.length && footnotes === 'list') {
     body.append(el(doc, 'h1', 'doc-end', 'Notes'));
     texts.forEach((text, i) => {
@@ -110,10 +122,11 @@ export function finishBody(body, { setup, refs = null, footnotes = 'list' }) {
     const title = el(doc, 'h1', 'doc-end', 'References');
     if (setup.style === 'apa') title.setAttribute('data-page-break', 'true');
     body.append(title);
-    for (const [id, source] of cited) {
-      const p = el(doc, 'p', 'doc-ref');
+    cited.forEach(([id, source], i) => {
+      const p = el(doc, 'p', style === 'ieee' ? 'doc-ref doc-ref-num' : 'doc-ref');
       p.id = `doc-src-${id}`;
-      for (const part of referenceParts(source)) {
+      if (style === 'ieee') p.append(doc.createTextNode(`[${i + 1}] `));
+      for (const part of referencePartsIn(source, style)) {
         const node = part.href ? el(doc, 'a', '', part.text) : part.italic ? el(doc, 'em', '', part.text) : doc.createTextNode(part.text);
         if (part.href) {
           node.setAttribute('href', part.href);
@@ -123,7 +136,7 @@ export function finishBody(body, { setup, refs = null, footnotes = 'list' }) {
         p.append(node);
       }
       body.append(p);
-    }
+    });
   }
   return texts;
 }

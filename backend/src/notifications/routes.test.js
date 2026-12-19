@@ -97,3 +97,42 @@ test('sending again replaces the one notification; there is a limit per person',
   assert.equal((await send('stu', 'g1', { uid: 'stu2' })).status, 429);
   assert.equal([...fs.store.keys()].filter((k) => k.startsWith('users/stu2/notifications/')).length, 1);
 });
+
+// PEER-57: a lecturer who commented on handed-in work tells the group.
+const tell = async (token, groupId, body) => {
+  const res = await fetch(`${base}/api/groups/${groupId}/feedback-notice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+};
+
+test('PEER-57: after commenting, the lecturer tells each student once per document', async () => {
+  fs.store.set('groups/g1', { name: 'Essay team', memberIds: ['stu', 'stu2'], lecturerIds: ['lec'], submittedToLecturers: ['lec'] });
+  fs.store.set('users/lec', { name: 'Dr Tashi' });
+  fs.store.set('groups/g1/feedback/c1', { lecturerId: 'lec', fileId: 'f1', comment: 'Good' });
+  const res = await tell('lec', 'g1', { fileId: 'f1' });
+  assert.deepEqual([res.status, res.body.told], [200, 2]);
+  const note = fs.store.get('users/stu2/notifications/feedback_g1_f1');
+  assert.deepEqual(
+    [note.type, note.actorName, note.message, note.link],
+    ['comment', 'Dr Tashi', 'commented on your handed-in work in "Essay team".', { view: 'workspace', groupId: 'g1', fileId: 'f1' }]
+  );
+  assert.ok(fs.store.get('users/stu/notifications/feedback_g1_f1'));
+  assert.equal(fs.store.get('users/lec/notifications/feedback_g1_f1'), undefined, 'not the lecturer');
+});
+
+test('PEER-57: only a lecturer the work was handed to, and only with a comment of theirs', async () => {
+  fs.store.set('groups/g1/feedback/c1', { lecturerId: 'lec', fileId: 'f1', comment: 'Good' });
+  // Not handed in to this lecturer yet.
+  assert.equal((await tell('lec', 'g1', { fileId: 'f1' })).body.code, 'NOT_FOUND');
+  fs.store.set('groups/g1', { name: 'Essay team', memberIds: ['stu', 'stu2'], lecturerIds: ['lec'], submittedToLecturers: ['lec'] });
+  assert.equal((await tell('lec', 'g1', { fileId: 'f2' })).body.code, 'NO_FEEDBACK');
+  assert.equal((await tell('stu', 'g1', { fileId: 'f1' })).status, 403);
+  assert.equal((await tell(null, 'g1', { fileId: 'f1' })).status, 401);
+  assert.equal((await tell('lec', 'nope', { fileId: 'f1' })).body.code, 'NOT_FOUND');
+  assert.equal((await tell('lec', 'g1', { fileId: 'f/1' })).body.code, 'INVALID_BODY');
+  assert.equal((await tell('lec', 'g1', { fileId: 'f1', message: 'x' })).body.code, 'INVALID_BODY');
+  assert.equal(fs.store.get('users/stu/notifications/feedback_g1_f2'), undefined);
+});

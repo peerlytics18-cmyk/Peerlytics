@@ -1,0 +1,46 @@
+# PEER-57: once a month, prove the backups can be restored. A fresh copy of the live data is read
+# (read only), written into the Auth and Firestore emulators on this runner, read back and
+# compared, and the encryption is opened again with a test key (backend/src/backup/verify.js).
+# The owner's private key never comes here, so stored backups aren't opened; see docs/backups.md.
+# The repository is public: the log shows only counts and collection names, never data.
+name: Backup check
+
+on:
+  schedule:
+    - cron: '0 21 1 * *' # 03:00 in Bhutan on the 2nd of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Restore a backup into the emulators
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - name: Restore into the emulators and compare
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then echo "::error::FIREBASE_SERVICE_ACCOUNT is not set."; exit 1; fi
+          npx firebase emulators:exec --only auth,firestore --project demo-backup-check "node backend/src/backup/cli.js check"

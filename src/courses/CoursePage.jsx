@@ -12,6 +12,8 @@ import { AnnouncementForm, AssignmentForm, EditForm } from './CourseForms';
 import { ConfirmButton } from './formParts';
 import AssignmentPlaces from './AssignmentPlaces';
 import GroupPicker from './GroupPicker';
+import { GRADE_CSV_COLUMNS, gradeCsvRows, gradeFileName } from './gradeExport';
+import { downloadCsv } from '../admin/csv';
 
 const capitalise = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -316,12 +318,20 @@ function Members({ course, t, ui }) {
   );
 }
 
-function Grades({ course, t, ui }) {
+function Grades({ course, t, ui, isLecturer }) {
   const grades = course.grades || [];
   if (grades.length === 0) return <section className={ui.card}><Empty ui={ui}>{t('noGrades')}</Empty></section>;
   const th = `text-left text-xs font-semibold py-2 pr-3 ${ui.sub}`;
   return (
     <section className={`${ui.card} overflow-x-auto`} aria-label={t('tabGrades')}>
+      {isLecturer && (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <p className={`m-0 text-xs ${ui.sub}`}>{t('gradeExportHelp')}</p>
+          <button type="button" className={ui.ghostBtn} onClick={() => downloadCsv(gradeFileName(course.code), gradeCsvRows(grades), GRADE_CSV_COLUMNS)}>
+            {t('gradeExport')}
+          </button>
+        </div>
+      )}
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className={`border-b ${ui.divider}`}>

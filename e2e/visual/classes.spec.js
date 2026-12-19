@@ -3,6 +3,7 @@
 // A lecturer sets an assignment with its groups; a student signs up from its one link without
 // choosing a role, verifies their email, takes a place in a group and opens its workspace. Then
 // an individual assignment: no groups, and the student starts their own workspace.
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
 const PASSWORD = 'visual-check-only';
@@ -120,6 +121,16 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   const group3 = lecturer.getByRole('listitem').filter({ hasText: 'Group 3' }).first();
   await expect(group3.getByText('New Student')).toBeVisible();
   await shot(lecturer, 'lecturer-groups');
+  // PEER-57: the lecturer downloads the module's grades as a CSV file.
+  await lecturer.getByRole('tab', { name: 'Grades' }).click();
+  const download = lecturer.waitForEvent('download');
+  await lecturer.getByRole('button', { name: 'Download grades (CSV)' }).click();
+  const csvFile = await download;
+  expect(csvFile.suggestedFilename()).toMatch(/^grades-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csv = readFileSync(await csvFile.path(), 'utf8');
+  expect(csv).toContain('Student,Assignment,Group,Handed in,Final grade (out of 10)');
+  expect(csv).toMatch(/New Student,Group report,Group 3,No,Not graded/);
+  await lecturer.getByRole('tab', { name: 'Groups' }).click();
   // An empty group can be removed; an assignment a student started cannot be deleted.
   await lecturer.getByRole('button', { name: 'Remove group Group 12' }).click();
   await lecturer.getByRole('button', { name: 'Remove for sure?' }).click();

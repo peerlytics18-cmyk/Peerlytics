@@ -58,7 +58,7 @@ test('fonts, spacing, margins, header, footer and page numbers', async ({ page, 
   await dialog.getByLabel('Header', { exact: true }).fill('CTE101 "Report" <1>');
   await dialog.getByLabel('Footer', { exact: true }).fill('Group 1');
   await dialog.getByLabel('Page numbers').selectOption('footer');
-  await dialog.getByLabel('Style').selectOption('page-n-of-total');
+  await dialog.getByLabel('Style', { exact: true }).selectOption('page-n-of-total');
   await shot(page, 'setup');
   await page.setViewportSize({ width: 390, height: 780 });
   await shot(page, 'setup-phone');

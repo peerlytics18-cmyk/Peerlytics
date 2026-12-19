@@ -1,16 +1,16 @@
 // The boxes for citations, footnotes and equations (PEER-49).
 import React, { useEffect, useRef, useState } from 'react';
 import Dialog, { ConfirmDialog } from '../components/Dialog';
-import { MAX_LATEX, MAX_NOTE, MAX_SOURCES, SOURCE_FIELDS, SOURCE_TYPES, citeText, newRefId, normalizeSource, referenceParts, referenceText, sortedSources } from '../utils/citations';
+import { CITE_STYLES, MAX_LATEX, MAX_NOTE, MAX_SOURCES, SOURCE_FIELDS, SOURCE_TYPES, citeReading, citeStyleOf, citeTextIn, newRefId, normalizeSource, referencePartsIn, referenceTextIn, sortedSources } from '../utils/citations';
 import { loadMath, renderMath } from './math';
 import './refs.css';
 
-function Reference({ source }) {
-  return referenceParts(source).map((p, i) => (p.italic ? <em key={i}>{p.text}</em> : <span key={i}>{p.text}</span>));
+function Reference({ source, style = 'apa' }) {
+  return referencePartsIn(source, style).map((p, i) => (p.italic ? <em key={i}>{p.text}</em> : <span key={i}>{p.text}</span>));
 }
 
 /** Add or correct one source. */
-function SourceForm({ initial, onSave, onCancel, cancelLabel }) {
+function SourceForm({ initial, style, onSave, onCancel, cancelLabel }) {
   const [source, setSource] = useState(initial || { type: 'article' });
   const clean = normalizeSource(source);
   const set = (name, value) => setSource((s) => ({ ...s, [name]: value }));
@@ -44,7 +44,7 @@ function SourceForm({ initial, onSave, onCancel, cancelLabel }) {
           </div>
         );
       })}
-      {clean && <p className="rf-preview"><strong>In the reference list</strong><Reference source={clean} /></p>}
+      {clean && <p className="rf-preview"><strong>In the reference list</strong><Reference source={clean} style={style} /></p>}
       <div className="rf-actions">
         <button type="button" className="pd-btn" onClick={onCancel}>{cancelLabel}</button>
         <button type="submit" className="pd-btn is-main" disabled={!clean}>Save source</button>
@@ -56,18 +56,22 @@ function SourceForm({ initial, onSave, onCancel, cancelLabel }) {
 /**
  * Choose what to cite, and keep the group's list of sources.
  * range: the citation being changed, or null. onInsert(ids, text), onSave(id, source), onDelete(id).
+ * style: the document's reference style (PEER-57); numbering() gives number(id), a source's IEEE
+ * number in this text, worked out again each time the box is drawn.
  */
-export function CiteDialog({ sources, range, darkMode, onInsert, onSave, onDelete, onClose }) {
+export function CiteDialog({ sources, range, style: rawStyle = 'apa', numbering = null, darkMode, onInsert, onSave, onDelete, onClose }) {
+  const style = citeStyleOf(rawStyle);
   const list = sortedSources(sources);
   const [picked, setPicked] = useState(() => (range?.ids || []).filter((id) => sources[id]));
-  const [narrative, setNarrative] = useState(Boolean(range && !range.text.startsWith('(')));
-  const [page, setPage] = useState(() => /, pp?\. ([^);]+)\)$/.exec(range?.text || '')?.[1] || '');
+  const [narrative, setNarrative] = useState(() => Boolean(range) && citeReading(range.text).narrative);
+  const [page, setPage] = useState(() => (range ? citeReading(range.text).page : ''));
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState(list.length ? null : { id: null });
   const [removing, setRemoving] = useState(null);
   const chosen = picked.filter((id) => sources[id]);
-  const text = chosen.length ? citeText(chosen.map((id) => sources[id]), { narrative, page }) : '';
-  const shown = list.filter(([, s]) => referenceText(s).toLowerCase().includes(filter.trim().toLowerCase()));
+  const number = numbering ? numbering() : null;
+  const text = chosen.length ? citeTextIn(style, chosen.map((id) => [id, sources[id]]), { narrative, page, number }) : '';
+  const shown = list.filter(([, s]) => referenceTextIn(s, style).toLowerCase().includes(filter.trim().toLowerCase()));
   const full = list.length >= MAX_SOURCES;
 
   if (form) {
@@ -80,7 +84,7 @@ export function CiteDialog({ sources, range, darkMode, onInsert, onSave, onDelet
     };
     return (
       <Dialog key="form" title={form.id ? 'Correct the source' : 'Add a source'} size="medium" darkMode={darkMode} onClose={back}>
-        <SourceForm initial={form.id ? sources[form.id] : null} cancelLabel={list.length ? 'Back' : 'Cancel'} onCancel={back} onSave={save} />
+        <SourceForm initial={form.id ? sources[form.id] : null} style={style} cancelLabel={list.length ? 'Back' : 'Cancel'} onCancel={back} onSave={save} />
       </Dialog>
     );
   }
@@ -114,7 +118,7 @@ export function CiteDialog({ sources, range, darkMode, onInsert, onSave, onDelet
                     disabled={!picked.includes(id) && chosen.length >= 10}
                     onChange={(e) => setPicked((p) => (e.target.checked ? [...p, id] : p.filter((x) => x !== id)))}
                   />
-                  <span><Reference source={s} /></span>
+                  <span><Reference source={s} style={style} /></span>
                 </label>
                 <button type="button" className="pe-text-btn" aria-label={`Edit ${s.title}`} onClick={() => setForm({ id })}>Edit</button>
                 <button type="button" className="pe-text-btn" aria-label={`Delete ${s.title}`} onClick={() => setRemoving(id)}>Delete</button>
@@ -135,7 +139,8 @@ export function CiteDialog({ sources, range, darkMode, onInsert, onSave, onDelet
           </fieldset>
           <p className="rf-preview" role="status"><strong>In the text</strong>{text || 'Tick a source above.'}</p>
           <p className="ps-note">
-            Everyone in the group shares these sources. The ones you cite are listed under References, in APA 7 style, in Merge & Preview, the Word file and the PDF. Check each one against the source itself.
+            Everyone in the group shares these sources. The ones you cite are listed under References, in {CITE_STYLES[style]} style, in Merge & Preview, the Word file and the PDF; change the style in Page setup.
+            {style === 'ieee' ? ' There the numbers follow the order in which sources are first cited.' : ''} Check each source against the original.
           </p>
         </div>
       </Dialog>
