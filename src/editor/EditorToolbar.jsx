@@ -251,7 +251,7 @@ const STYLE_OPTIONS = [
  * onPickImage(): opens the picture chooser. onLink(): opens the link form.
  * onPageSetup(): opens paper, margins, header and footer; left out where it can't be saved.
  */
-export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onRef, onFind, onOutline, outlineOpen }) {
+export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onRef, onFind, onOutline, outlineOpen, onShortcuts }) {
   // PEER-55: on a phone only the main tools show; "More" opens the rest (editor.css).
   const [more, setMore] = useState(false);
   if (!editor?.view || !editor.state) return null;
@@ -402,6 +402,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <Btn label="Start on a new page" why={can(togglePageBreak) ? undefined : 'Start on a new page: not inside a list, table or quote'} icon="pageBreak" shortcut="Ctrl+Shift+Enter" active={!!block.attrs.pageBreak} disabled={!can(togglePageBreak)} onRun={run(togglePageBreak)} />
       <Btn label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
       <Btn label="Outline" icon="outline" active={!!outlineOpen} onRun={onOutline} />
+      {onShortcuts && <Btn label="Keyboard shortcuts" icon="keyboard" shortcut="Ctrl+/" onRun={onShortcuts} />}
       {onPageSetup && (
         <Btn label="Page setup" why="Page setup: paper, margins, header, footer, page numbers, cover and contents" icon="pageSetup" disabled={disabled} onRun={onPageSetup} />
       )}

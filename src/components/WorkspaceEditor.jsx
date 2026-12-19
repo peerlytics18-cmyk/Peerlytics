@@ -15,6 +15,7 @@ import { citeAt, citeOrder, putInside, refreshCites, refsKey, removeInside, rest
 import { CiteDialog, EquationDialog, NoteDialog } from '../editor/RefDialogs';
 import { MAX_NOTES, NOTE_MARK, citeHref, newRefId } from '../utils/citations';
 import FindBar from '../editor/FindBar';
+import ShortcutsDialog from '../editor/ShortcutsDialog';
 import Outline from '../editor/Outline';
 import SlashMenu from '../editor/SlashMenu';
 import { HeaderFooter, pageVars } from '../editor/PageFrame';
@@ -103,6 +104,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const [setupOpen, setSetupOpen] = useState(false);
   const [captionOpen, setCaptionOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [refOpen, setRefOpen] = useState(null); // { kind, range } of the citation, footnote or equation box
   const [outlineOpen, setOutlineOpen] = useState(false);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
@@ -185,6 +187,12 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && canEdit()) {
           event.preventDefault();
           setLinkOpen(true);
+          return true;
+        }
+        // PEER-60: the shortcuts list, also in a read-only document.
+        if ((event.ctrlKey || event.metaKey) && event.key === '/') {
+          event.preventDefault();
+          setShortcutsOpen(true);
           return true;
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && canEdit()) {
@@ -511,7 +519,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} />
+        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} onShortcuts={() => setShortcutsOpen(true)} />
       )}
       {editable && findOpen && (
         <FindBar
@@ -569,6 +577,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         </div>
       )}
       {belowToolbar}
+      {shortcutsOpen && <ShortcutsDialog darkMode={darkMode} onClose={() => { setShortcutsOpen(false); view?.focus(); }} />}
       {setupOpen && onPageSetup && <PageSetupDialog setup={setup} coverDefaults={coverDefaults} darkMode={darkMode} onSave={savePageSetup} onClose={() => setSetupOpen(false)} />}
       {refOpen?.kind === 'cite' && (
         <CiteDialog

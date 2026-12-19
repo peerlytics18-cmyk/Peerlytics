@@ -18,3 +18,8 @@ test('PEER-38: unknown kinds are shown as plain information', () => {
   assert.equal(noticeType('<script>'), 'info');
   assert.equal(noticeType(undefined), 'info');
 });
+
+test('PEER-60: a link may open a module page', () => {
+  assert.deepEqual(cleanLink({ view: 'course', courseId: '0e9f75ab-412f-49ba-907f-7382817d46ed' }), { view: 'course', courseId: '0e9f75ab-412f-49ba-907f-7382817d46ed' });
+  assert.equal(cleanLink({ view: 'course', courseId: 'a/b' }), null);
+});

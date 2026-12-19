@@ -96,6 +96,9 @@ export function createApi(client) {
 
     /** PEER-38: tell someone they were added to a workspace (the server checks both are in it). */
     sendInviteNotice: (groupId, uid) => client.request(`/api/groups/${seg(groupId)}/invite-notice`, { method: 'POST', body: { uid } }),
+    /** PEER-60: everything held about you, as JSON; and sign out on every device. */
+    exportMyData: () => client.request('/api/account/export'),
+    signOutEverywhere: () => client.request('/api/account/sign-out-everywhere', { method: 'POST', body: {} }),
     sendFeedbackNotice: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/feedback-notice`, { method: 'POST', body: { fileId } }),
 
     // Classes (1IT, 4EE) and modules: backend/src/courses/routes.js.

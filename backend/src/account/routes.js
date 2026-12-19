@@ -10,10 +10,12 @@ import { getAdmin } from '../auth/firebaseAdmin.js';
 import { limitPerUser } from '../auth/limitPerUser.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
 import { inbox, notice } from '../notifications/notice.js';
+import { exportAccount } from './export.js';
 import { nextNameChange } from '../../../src/utils/nameChange.js';
 import { cleanName, MAX_NAME } from '../../../src/utils/ownership.js';
 
 const nameBody = z.object({ name: z.string().max(400) }).strict();
+const emptyBody = z.object({}).strict();
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
 export function createAccountRouter({ getClients = getAdmin, now = Date.now } = {}) {
@@ -62,6 +64,34 @@ export function createAccountRouter({ getClients = getAdmin, now = Date.now } = 
     wrap(async (req, res) => {
       await inbox(getClients().db, req.user.uid).doc().set(notice({ type: 'info', message: 'This is a test notification. Notifications reach you here.' }));
       return res.status(201).json({ sent: true });
+    })
+  );
+
+  // PEER-60: everything held about you, as JSON (account/export.js). Your own data only.
+  router.get(
+    '/account/export',
+    requireAuth,
+    requireRole('student', 'lecturer', 'collegeAdmin', 'superAdmin'),
+    limitPerUser({ max: 3, windowMs: 60_000 }),
+    wrap(async (req, res) => {
+      const data = await exportAccount(getClients().db, req.user.uid, { now });
+      res.set('Cache-Control', 'no-store');
+      return res.json(data);
+    })
+  );
+
+  // PEER-60: sign out on every device. The server refuses the old sign-ins straight away
+  // (verifyIdToken checks revocation); Firestore in another open tab stops within an hour.
+  router.post(
+    '/account/sign-out-everywhere',
+    requireAuth,
+    requireRole('student', 'lecturer', 'collegeAdmin', 'superAdmin'),
+    limitPerUser({ max: 3, windowMs: 60_000 }),
+    wrap(async (req, res) => {
+      const body = emptyBody.safeParse(req.body ?? {});
+      if (!body.success) return sendError(res, 400, 'INVALID_BODY', zodDetails(body.error));
+      await getClients().auth.revokeRefreshTokens(req.user.uid);
+      return res.json({ signedOut: true });
     })
   );
 

@@ -322,3 +322,14 @@
 .pe-goal-bar span { display: block; height: 100%; background: #c98a00; }
 .pe-goal-in .pe-goal-bar span { background: var(--pl-primary, #1d9e75); }
 .pe-goal-over .pe-goal-bar span { background: #c5402f; }
+
+/* PEER-60: the keyboard shortcuts list (ShortcutsDialog.jsx), inside the shared dialog. */
+.pe-shortcuts { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pe-shortcuts h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.pe-shortcuts dl { margin: 0; display: grid; gap: 6px; }
+.pe-shortcuts dl > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+.pe-shortcuts dt { margin: 0; }
+.pe-shortcuts dd { margin: 0; white-space: nowrap; }
+.pe-keys { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; }
+.pe-shortcuts kbd { display: inline-block; min-width: 20px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line, #cfd8d4); background: var(--surface-2, #f3f6f5); color: var(--fg, #1a1f1d); font: 600 11px ui-monospace, Menlo, Consolas, monospace; text-align: center; }
+.pe-keys-then { font-size: 11px; opacity: 0.75; }

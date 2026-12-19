@@ -28,7 +28,7 @@ export function redoCommand(live) {
 
 // ---- Keys ----
 
-function buildKeymap(schema, live) {
+export function buildKeymap(schema, live) {
   const { nodes, marks } = schema;
   const undo = undoCommand(live);
   const redo = redoCommand(live);

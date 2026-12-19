@@ -25,7 +25,7 @@ function merged(prev, data) {
 
 // Dates and Firestore Timestamps compare as milliseconds.
 const ms = (v) => (typeof v?.toMillis === 'function' ? v.toMillis() : v instanceof Date ? v.getTime() : v);
-const OPS = { '==': (a, b) => a === b, '<=': (a, b) => a != null && a <= b, '>': (a, b) => a != null && a > b };
+const OPS = { 'array-contains': (a, b) => Array.isArray(a) && a.includes(b), '==': (a, b) => a === b, '<=': (a, b) => a != null && a <= b, '>': (a, b) => a != null && a > b };
 
 export function fakeFirestore(seed = {}) {
   const store = new Map(); // 'groups/g1/files/f1' -> data
