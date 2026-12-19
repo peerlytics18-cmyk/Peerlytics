@@ -38,7 +38,7 @@ test('comment on a classmate\'s section, then compare and restore a version', as
   const docOne = one.locator('.pe-doc');
   await expect(one.locator('.pe-strip')).toContainText('of 1,000 to 1,500 words');
   await one.getByRole('button', { name: '+ Section' }).click();
-  const tab = /Untitled section/;
+  const tab = /^\d+\. Untitled section/;
   await expect(docOne).toHaveText('');
   await docOne.click();
   await one.keyboard.type('Rain shapes the valley every summer.');
@@ -48,7 +48,7 @@ test('comment on a classmate\'s section, then compare and restore a version', as
   // Student two can't write in this section, but can comment on it and tag its owner.
   const two = await openReport(browser, 'student2@visual.test', errors);
   const docTwo = two.locator('.pe-doc');
-  await two.getByRole('tab', { name: tab }).last().click();
+  await two.getByRole('button', { name: tab }).last().click();
   await expect(docTwo).toContainText('Farmers wait for it.');
   await expect(docTwo).toHaveAttribute('contenteditable', 'false');
   await two.getByRole('button', { name: 'Comments' }).click();

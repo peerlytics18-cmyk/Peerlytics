@@ -711,6 +711,11 @@ export async function addInlineFeedback(groupId, { fileId, quote, comment, lectu
   }
 }
 
+/** PEER-61: the Monday email to lecturers, on or off. Own profile only (firestore.rules). */
+export async function setWeeklyDigest(uid, on) {
+  await setDoc(doc(db(), 'users', uid), { weeklyDigest: on === true }, { merge: true });
+}
+
 /** PEER-57: the first-time tour for this role was seen (or skipped). Own profile only (firestore.rules). */
 export async function markTourSeen(uid, role) {
   await setDoc(doc(db(), 'users', uid), { toursSeen: { [role]: true } }, { merge: true });

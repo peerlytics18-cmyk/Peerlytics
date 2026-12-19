@@ -122,7 +122,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
   const cardHead = darkMode ? '#161616' : '#f7faf9';
   const border = darkMode ? '#2a2a2a' : '#e6e9e8';
   const text = darkMode ? '#ededed' : '#1a1a1a';
-  const sub = darkMode ? '#9a9a9a' : '#6b7280';
+  const sub = darkMode ? '#a3a3a3' : '#4b5563'; // PEER-61: 4.5:1 on the grey chips too
   const inputBg = darkMode ? '#121212' : '#fff';
 
   const gradeColor = (g) => (g == null ? sub : g >= 8 ? '#1D9E75' : g >= 6 ? '#e0a800' : '#e74c3c');
@@ -138,7 +138,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
       padding: '4px 10px', borderRadius: 8, fontSize: 13, fontWeight: 800,
       color: gradeColor(value), background: gradeBg(value),
     }}>
-      {value == null ? '—' : `${value}`}<span style={{ fontSize: 10, fontWeight: 600, opacity: 0.7, marginLeft: 1 }}>/10</span>
+      {value == null ? '—' : `${value}`}<span style={{ fontSize: 10, fontWeight: 600, marginLeft: 1 }}>/10</span>
     </span>
   );
 
@@ -281,7 +281,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
                         <span style={{
                           width: 32, height: 32, flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                           fontSize: 12, fontWeight: 700, color: '#fff',
-                          background: `hsl(${avatarHue(r.name)},55%,45%)`,
+                          background: `hsl(${avatarHue(r.name)},55%,30%)`, // PEER-61: white initials at 4.5:1 for every hue
                         }}>{initials(r.name)}</span>
                         <span style={{ fontWeight: 600, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                       </div>

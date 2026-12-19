@@ -52,6 +52,10 @@ const STATUS_CLS = {
   none:       { bg: '',                fg: 'text-slate-400', dot: 'bg-slate-400', label: 'No deadline' },
 };
 
+// PEER-61: on the light page the 500 shades are too pale for small text (WCAG AA 4.5:1).
+const LIGHT_FG = { overdue: 'text-rose-700', lastMinutes: 'text-amber-800', today: 'text-sky-800', soon: 'text-brand-700', future: 'text-slate-600', none: 'text-slate-600' };
+const statusCls = (status, darkMode) => (darkMode ? STATUS_CLS[status] : { ...STATUS_CLS[status], fg: LIGHT_FG[status] });
+
 const ChevronLeft = (p) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" {...p}><polyline points="15 18 9 12 15 6" /></svg>;
 const ChevronRight = (p) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" {...p}><polyline points="9 18 15 12 9 6" /></svg>;
 
@@ -109,7 +113,7 @@ export default function CalendarPanel({
           </div>
           <div className="text-right">
             <div className={`text-[11px] font-bold uppercase tracking-[0.06em] ${sub}`}>Countdown</div>
-            <div className="text-[22px] font-bold text-brand-500 mt-1 tabular-nums">
+            <div className={`text-[22px] font-bold mt-1 tabular-nums ${darkMode ? 'text-brand-400' : 'text-brand-700'}`}>
               {formatCountdown(nextDeadline.due.getTime() - now)}
             </div>
           </div>
@@ -202,9 +206,9 @@ function MonthView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMo
       <div className="flex items-center justify-between mb-3">
         <div className={`text-base font-bold ${txt}`}>{MONTH_NAMES[month]} {year}</div>
         <div className="flex gap-1.5">
-          <NavBtn onClick={() => setCursor(new Date(year, month - 1, 1))}><ChevronLeft className="w-3.5 h-3.5" /></NavBtn>
+          <NavBtn label="Previous month" onClick={() => setCursor(new Date(year, month - 1, 1))}><ChevronLeft className="w-3.5 h-3.5" /></NavBtn>
           <NavBtn onClick={() => setCursor(startOfDay(new Date()))}>Today</NavBtn>
-          <NavBtn onClick={() => setCursor(new Date(year, month + 1, 1))}><ChevronRight className="w-3.5 h-3.5" /></NavBtn>
+          <NavBtn label="Next month" onClick={() => setCursor(new Date(year, month + 1, 1))}><ChevronRight className="w-3.5 h-3.5" /></NavBtn>
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1.5">
@@ -220,11 +224,12 @@ function MonthView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMo
               key={i}
               className={`${cellBg} rounded-lg p-1.5 min-h-[84px] flex flex-col gap-1 transition border ${
                 isToday ? 'border-brand-500 ring-2 ring-brand-500/20' : darkMode ? 'border-ink-700' : 'border-slate-200'
-              } ${inMonth ? 'opacity-100' : 'opacity-40'}`}
+              }`}
             >
-              <div className={`text-[11px] font-bold ${isToday ? 'text-brand-500' : txt}`}>{d.getDate()}</div>
+              {/* Days of the next or last month are greyed by colour, not opacity, so they stay readable. */}
+              <div className={`text-[11px] font-bold ${isToday ? (darkMode ? 'text-brand-400' : 'text-brand-700') : inMonth ? txt : sub}`}>{d.getDate()}</div>
               {dayDeadlines.map((w) => {
-                const s = STATUS_CLS[deadlineStatus(w.due, now)];
+                const s = statusCls(deadlineStatus(w.due, now), darkMode);
                 return (
                   <button
                     key={w.id}
@@ -277,9 +282,9 @@ function WeekView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMod
           Week of {weekStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
         </div>
         <div className="flex gap-1.5">
-          <NavBtn onClick={() => { const n = new Date(weekStart); n.setDate(n.getDate() - 7); setCursor(n); }}><ChevronLeft className="w-3.5 h-3.5" /></NavBtn>
+          <NavBtn label="Previous week" onClick={() => { const n = new Date(weekStart); n.setDate(n.getDate() - 7); setCursor(n); }}><ChevronLeft className="w-3.5 h-3.5" /></NavBtn>
           <NavBtn onClick={() => setCursor(startOfDay(new Date()))}>This week</NavBtn>
-          <NavBtn onClick={() => { const n = new Date(weekStart); n.setDate(n.getDate() + 7); setCursor(n); }}><ChevronRight className="w-3.5 h-3.5" /></NavBtn>
+          <NavBtn label="Next week" onClick={() => { const n = new Date(weekStart); n.setDate(n.getDate() + 7); setCursor(n); }}><ChevronRight className="w-3.5 h-3.5" /></NavBtn>
         </div>
       </div>
       <div className="grid grid-cols-7 gap-2">
@@ -294,11 +299,11 @@ function WeekView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMod
               }`}
             >
               <div className={`text-[11px] font-bold ${sub}`}>{WEEKDAYS[d.getDay()]}</div>
-              <div className={`text-lg font-bold ${isToday ? 'text-brand-500' : txt}`}>{d.getDate()}</div>
+              <div className={`text-lg font-bold ${isToday ? (darkMode ? 'text-brand-400' : 'text-brand-700') : txt}`}>{d.getDate()}</div>
               {items.length === 0 ? (
                 <div className={`text-[11px] ${sub}`}>—</div>
               ) : items.map((w) => {
-                const s = STATUS_CLS[deadlineStatus(w.due, now)];
+                const s = statusCls(deadlineStatus(w.due, now), darkMode);
                 return (
                   <button
                     key={w.id}
@@ -307,7 +312,7 @@ function WeekView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMod
                     className={`${s.bg} ${s.fg} rounded-md px-2 py-1.5 text-[11px] font-bold text-left transition hover:scale-105 active:scale-95`}
                   >
                     <div className="truncate">{w.name}</div>
-                    <div className="text-[9px] font-semibold opacity-80 mt-0.5">
+                    <div className="text-[9px] font-semibold mt-0.5">
                       {w.due.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                     </div>
                   </button>
@@ -321,7 +326,7 @@ function WeekView({ deadlined, cursor, setCursor, now, txt, sub, cardBg, darkMod
   );
 }
 
-function TimelineView({ deadlined, now, txt, sub, cardBg, onOpenWorkspace }) {
+function TimelineView({ deadlined, now, txt, sub, cardBg, darkMode, onOpenWorkspace }) {
   if (deadlined.length === 0) {
     return (
       <div className={`${cardBg} border rounded-xl p-8 text-center text-[13px] ${sub}`}>
@@ -334,7 +339,7 @@ function TimelineView({ deadlined, now, txt, sub, cardBg, onOpenWorkspace }) {
       <div className="relative pl-5">
         <div className="absolute left-1.5 top-1 bottom-1 w-0.5 bg-current/10 rounded" />
         {deadlined.map((w) => {
-          const s = STATUS_CLS[deadlineStatus(w.due, now)];
+          const s = statusCls(deadlineStatus(w.due, now), darkMode);
           const ms = w.due.getTime() - now;
           return (
             <div key={w.id} className="relative mb-4 pl-4 group">
@@ -360,12 +365,14 @@ function TimelineView({ deadlined, now, txt, sub, cardBg, onOpenWorkspace }) {
   );
 }
 
-function NavBtn({ onClick, children }) {
+function NavBtn({ onClick, label, children }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-current/20 text-xs font-semibold opacity-80 hover:opacity-100 hover:border-current/50 transition active:scale-95"
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-current/20 text-xs font-semibold hover:border-current/50 hover:border-current/50 transition active:scale-95"
     >
       {children}
     </button>

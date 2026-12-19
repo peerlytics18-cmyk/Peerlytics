@@ -61,11 +61,11 @@ test('two students write together', async ({ browser }) => {
   await expect(one.locator('.pe-tab.is-active .pe-tab-sub')).toContainText('Student Two editing');
   // A new section made by one student appears for the other (PEER-32).
   await one.getByRole('button', { name: '+ Section' }).click();
-  await expect(two.getByRole('tab', { name: /Untitled section/ })).toBeVisible();
+  await expect(two.getByRole('button', { name: /^\d+\. Untitled section/ })).toBeVisible();
   await expect(one.locator('.pe-doc')).toHaveAttribute('contenteditable', 'true');
   await one.locator('.pe-doc').click();
   await one.keyboard.type('Only student one writes here.');
-  await one.getByRole('tab', { name: /^1\./ }).click();
+  await one.getByRole('button', { name: /^1\./ }).click();
   await expect(docOne).toContainText('Answered by student two.');
   await one.screenshot({ path: `${OUT}/live.png`, animations: 'disabled' });
 
@@ -77,11 +77,11 @@ test('two students write together', async ({ browser }) => {
   await expect(docOne).toContainText('Answered by student two.');
 
   // Student one owns the new section: student two reads it but cannot write in it.
-  await two.getByRole('tab', { name: /Untitled section/ }).click();
+  await two.getByRole('button', { name: /^\d+\. Untitled section/ }).click();
   await expect(docTwo).toContainText('Only student one writes here.');
   await expect(two.locator('.pe-section-note')).toContainText('owns “Untitled section”');
   await expect(docTwo).toHaveAttribute('contenteditable', 'false');
-  await two.getByRole('tab', { name: /^1\./ }).click();
+  await two.getByRole('button', { name: /^1\./ }).click();
   await expect(docTwo).toHaveAttribute('contenteditable', 'true');
 
   // Merge & Preview joins both sections, with their owners and what is left to do.

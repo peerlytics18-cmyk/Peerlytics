@@ -156,7 +156,9 @@ export default function SectionTabBar({ sections, activeId, activeTone, editors 
 
   return (
     <div className="pe-tabbar-wrap" aria-busy={busy}>
-      <div className="pe-tabbar" role="tablist" aria-label="Document sections">
+      {/* PEER-61: a group of buttons, not a tablist: each section also has its own "⋯" menu button,
+          which a tablist may not hold. The open one is aria-current. */}
+      <div className="pe-tabbar" role="group" aria-label="Document sections">
         {sections.map((s) => {
           const isActive = s.id === activeId;
           const here = editors[s.id] || [];
@@ -184,8 +186,7 @@ export default function SectionTabBar({ sections, activeId, activeTone, editors 
               ) : (
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={isActive}
+                  aria-current={isActive ? 'true' : undefined}
                   className="pe-tab-main"
                   title={`${s.title} · ${STATUS_LABELS[s.status]}${owner ? ` · owner: ${owner}` : ''}${s.canWrite ? '' : ' · view only'}`}
                   onClick={() => onSelect(s.id)}

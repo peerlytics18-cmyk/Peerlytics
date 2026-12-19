@@ -473,6 +473,12 @@ test('PEER-59: students read grades and overrides only once they are released', 
   await assertSucceeds(getDoc(doc(student(), 'groups/acc-g/overrides/o-rel')));
 });
 
+test('PEER-61: a lecturer turns their own weekly email off, nobody else\'s', async () => {
+  await seedAccess();
+  await assertSucceeds(setDoc(doc(lecturer(), 'users/acc-lec'), { weeklyDigest: false }, { merge: true }));
+  await assertFails(setDoc(doc(lecturer(), 'users/acc-stu'), { weeklyDigest: false }, { merge: true }));
+});
+
 test('users read and write only their own fcmTokens', async () => {
   await seedAccess();
   const token = { platform: 'web', createdAt: serverTimestamp() };
