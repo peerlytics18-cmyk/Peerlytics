@@ -98,15 +98,28 @@ export async function runWeeklyDigest({ db, mailer, nowMs = Date.now(), timeZone
   return sent;
 }
 
-/** Monday 08:00 in the deadline time zone. Off without SMTP or Admin credentials. */
-export function startWeeklyDigest({ db, mailer = createMailer(), timeZone = process.env.DEADLINE_TIMEZONE || 'Asia/Thimphu', log = (line) => console.log(line) } = {}) {
+/** True from Monday 08:00 to midnight in `timeZone`: when the week's email may go out. */
+export function isDigestTime(nowMs, timeZone = 'Asia/Thimphu') {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(nowMs)).map((p) => [p.type, p.value])
+  );
+  return parts.weekday === 'Mon' && Number(parts.hour) >= 8;
+}
+
+/**
+ * Mondays from 08:00, every hour until midnight, in the deadline time zone, and once when the
+ * server starts on a Monday after 08:00. Render's free plan sleeps, so the API may be down at
+ * 08:00; a later hour or the wake-up sends what is missing. digestsSent keeps it to one a week.
+ * Off without SMTP or Admin credentials.
+ */
+export function startWeeklyDigest({ db, mailer = createMailer(), timeZone = process.env.DEADLINE_TIMEZONE || 'Asia/Thimphu', now = Date.now, log = (line) => console.log(line) } = {}) {
   if (!db || !mailer) {
     log('ℹ Weekly lecturer email is OFF — needs FIREBASE_SERVICE_ACCOUNT and SMTP_USER/SMTP_PASS.');
     return null;
   }
-  const task = cron.schedule(process.env.DIGEST_CRON || '0 8 * * 1', () => {
-    runWeeklyDigest({ db, mailer, timeZone, log }).catch((err) => log(`[digest] failed: ${err.message}`));
-  }, { timezone: timeZone });
-  log(`✓ Weekly lecturer email ON (Mondays 08:00, ${timeZone}).`);
+  const run = () => runWeeklyDigest({ db, mailer, nowMs: now(), timeZone, log }).catch((err) => log(`[digest] failed: ${err.message}`));
+  const task = cron.schedule(process.env.DIGEST_CRON || '0 8-23 * * 1', run, { timezone: timeZone });
+  if (isDigestTime(now(), timeZone)) setTimeout(run, 60_000).unref?.();
+  log(`✓ Weekly lecturer email ON (Mondays from 08:00, retried hourly, ${timeZone}).`);
   return task;
 }
