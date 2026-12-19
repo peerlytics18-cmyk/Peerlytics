@@ -16,15 +16,16 @@ export function getInitials(name) {
  * Generate deterministic color from initials
  */
 export function getAvatarColor(initials) {
+  // PEER-61: every colour keeps white initials at 4.5:1 or more (WCAG AA).
   const colors = [
-    '#1D9E75', // Peerlytics green
-    '#4facfe', // Blue
-    '#e74c3c', // Red
-    '#f39c12', // Orange
-    '#9b59b6', // Purple
-    '#3498db', // Sky blue
-    '#2ecc71', // Light green
-    '#e67e22', // Dark orange
+    '#13795F', // Peerlytics green
+    '#1f6fb2', // Blue
+    '#c0392b', // Red
+    '#a15c00', // Orange
+    '#8e44ad', // Purple
+    '#1d6fa5', // Sky blue
+    '#1e7a46', // Green
+    '#b3541e', // Dark orange
   ];
   const hash = initials
     .split('')

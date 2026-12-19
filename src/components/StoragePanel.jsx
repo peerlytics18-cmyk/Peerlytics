@@ -30,8 +30,12 @@ const STATUS_META = {
   pending: { ring: 'ring-amber-400/30', text: 'text-amber-400', bg: 'bg-amber-400/15', label: 'Pending' },
 };
 
-function statusMeta(status) {
-  return STATUS_META[status] || STATUS_META.pending;
+// PEER-61: darker words on the light page, so the small status labels read at 4.5:1.
+const LIGHT_TEXT = { reviewed: 'text-brand-700', submitted: 'text-sky-800', pending: 'text-amber-800' };
+
+function statusMeta(status, darkMode = true) {
+  const key = STATUS_META[status] ? status : 'pending';
+  return darkMode ? STATUS_META[key] : { ...STATUS_META[key], text: LIGHT_TEXT[key] };
 }
 
 const FolderIcon = (props) => (
@@ -147,7 +151,7 @@ export default function StoragePanel({
 
   const surfaceCard = darkMode ? 'bg-ink-800/70 border-ink-700' : 'bg-white border-slate-200';
   const surfaceHeader = darkMode ? 'bg-brand-500/10 border-ink-700' : 'bg-brand-50 border-slate-200';
-  const sub = darkMode ? 'text-ink-400' : 'text-slate-500';
+  const sub = darkMode ? 'text-ink-400' : 'text-slate-600';
   const txt = darkMode ? 'text-ink-100' : 'text-slate-900';
   const inputCls = darkMode
     ? 'bg-ink-800/70 text-ink-100 border-ink-700 placeholder-ink-400 focus:border-brand-500'
@@ -172,12 +176,14 @@ export default function StoragePanel({
       <div className="flex gap-2.5 mb-5 flex-wrap">
         <input
           type="text"
+          aria-label="Search submissions"
           placeholder="Search by file, sender or project…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className={`flex-1 min-w-[220px] px-3 py-2.5 rounded-lg border text-[13px] outline-none transition focus:ring-4 focus:ring-brand-500/15 ${inputCls}`}
         />
         <select
+          aria-label="Show submissions with status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className={`px-3 py-2.5 rounded-lg border text-[13px] outline-none transition focus:ring-4 focus:ring-brand-500/15 cursor-pointer ${inputCls}`}
@@ -222,7 +228,7 @@ export default function StoragePanel({
               <div className="flex flex-col gap-2">
                 {group.items.map((s) => {
                   const isSelected = selectedSubmission?.id === s.id;
-                  const m = statusMeta(s.status);
+                  const m = statusMeta(s.status, darkMode);
                   return (
                     <div
                       key={s.id}
@@ -293,7 +299,7 @@ export default function StoragePanel({
                               type="button"
                               onClick={(e) => { e.stopPropagation(); setConfirmDelete(s); }}
                               title="Delete submission"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 active:scale-95 transition text-[11px] font-bold"
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-500/40 ${darkMode ? 'text-rose-400' : 'text-rose-700'} hover:bg-rose-500/10 active:scale-95 transition text-[11px] font-bold`}
                             >
                               <TrashIcon className="w-3.5 h-3.5" />
                               Delete
@@ -302,7 +308,7 @@ export default function StoragePanel({
                         </div>
                       </div>
                       {isSelected && isLecturer && (
-                        <div className="mt-2.5 px-3 py-2 bg-brand-500/10 rounded-lg text-xs text-brand-500 font-semibold">
+                        <div className={`mt-2.5 px-3 py-2 bg-brand-500/10 rounded-lg text-xs ${darkMode ? 'text-brand-400' : 'text-brand-700'} font-semibold`}>
                           Analytics and grading are now unlocked for this submission.
                         </div>
                       )}

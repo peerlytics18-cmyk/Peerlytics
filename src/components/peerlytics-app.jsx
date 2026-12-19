@@ -1167,7 +1167,7 @@ const PeerlyticsDashboard = () => {
           {/* Active workspace section */}
           {activeWorkspaceId && groupMeta && (
             <div className="mt-3">
-              <div className={`text-[10px] font-bold uppercase tracking-[0.08em] px-1 mb-1.5 ${darkMode ? 'text-ink-400' : 'text-slate-400'}`}>
+              <div className={`text-[10px] font-bold uppercase tracking-[0.08em] px-1 mb-1.5 ${darkMode ? 'text-ink-400' : 'text-slate-500'}`}>
                 {t('workspace')}
               </div>
               <div className={`px-3 py-2.5 rounded-lg border-l-[3px] border-brand-500 mb-1.5 ${
@@ -1209,7 +1209,7 @@ const PeerlyticsDashboard = () => {
           {/* Lecturer analytics tools */}
           {isLecturer && (
             <div className="mt-3">
-              <div className={`text-[10px] font-bold uppercase tracking-[0.08em] px-1 mb-1.5 ${darkMode ? 'text-ink-400' : 'text-slate-400'}`}>
+              <div className={`text-[10px] font-bold uppercase tracking-[0.08em] px-1 mb-1.5 ${darkMode ? 'text-ink-400' : 'text-slate-500'}`}>
                 {t('analyticsTools')}
               </div>
               {[
@@ -1374,7 +1374,7 @@ const PeerlyticsDashboard = () => {
                     <div style={{ display: 'grid', gap: '8px', fontSize: '13px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: darkMode ? '#9a9a9a' : '#666' }}>Edits</span>
-                        <span style={{ fontWeight: '600', color: '#1D9E75' }}>{member.edits}</span>
+                        <span style={{ fontWeight: '600', color: darkMode ? '#2fb886' : '#13795F' }}>{member.edits}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: darkMode ? '#9a9a9a' : '#666' }}>Time Spent</span>
@@ -1411,7 +1411,7 @@ const PeerlyticsDashboard = () => {
                       label={({ name, value }) => `${name}: ${value}`}
                     >
                       {studentMembers.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={['#1D9E75', '#4facfe', '#ffc107', '#e74c3c'][index % 4]} />
+                        <Cell key={`cell-${index}`} aria-label={`${entry.name}: ${entry.edits} edits`} fill={['#1D9E75', '#4facfe', '#ffc107', '#e74c3c'][index % 4]} />
                       ))}
                     </Pie>
                     <Tooltip contentStyle={{
@@ -1575,7 +1575,7 @@ const PeerlyticsDashboard = () => {
                       }}
                       style={{
                         padding: '8px 16px', borderRadius: 8, border: '1px solid #1D9E75',
-                        background: 'transparent', color: '#1D9E75', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                        background: 'transparent', color: darkMode ? '#2fb886' : '#13795F', fontSize: 13, fontWeight: 600, cursor: 'pointer',
                       }}
                     >
                       View submitted file
@@ -1601,7 +1601,7 @@ const PeerlyticsDashboard = () => {
                         onClick={() => recheck(displayReports[0] || workspaceReports[0])}
                         style={{
                           padding: '8px 16px', borderRadius: 8, border: '1px solid #1D9E75',
-                          background: 'transparent', color: '#1D9E75', fontSize: 13, fontWeight: 600, cursor: rechecking ? 'wait' : 'pointer',
+                          background: 'transparent', color: darkMode ? '#2fb886' : '#13795F', fontSize: 13, fontWeight: 600, cursor: rechecking ? 'wait' : 'pointer',
                         }}
                       >
                         {rechecking ? 'Checking…' : 'Check again (once)'}
@@ -1626,7 +1626,7 @@ const PeerlyticsDashboard = () => {
                             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: darkMode ? '#b5b5b5' : '#555' }}>{why.body}</p>
                             {!why.waiting && effectiveLecturerSubmission && (
                               <button type="button" onClick={() => setActiveTab('grading')}
-                                style={{ marginTop: 14, padding: '8px 16px', borderRadius: 8, border: '1px solid #1D9E75', background: 'transparent', color: '#1D9E75', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                                style={{ marginTop: 14, padding: '8px 16px', borderRadius: 8, border: '1px solid #1D9E75', background: 'transparent', color: darkMode ? '#2fb886' : '#13795F', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                                 Open Grading
                               </button>
                             )}
@@ -1776,7 +1776,7 @@ const PeerlyticsDashboard = () => {
                   Expected active-writing time
                 </span>
                 <input
-                  type="number" min="1" max="600" value={timeCapInput}
+                  type="number" min="1" max="600" value={timeCapInput} aria-label="Expected active-writing time in minutes"
                   onChange={(e) => setTimeCapInput(e.target.value)}
                   style={{ width: 90, padding: '8px 10px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fff', color: darkMode ? '#ededed' : '#111', fontSize: 13 }}
                 />
@@ -2012,7 +2012,7 @@ const PeerlyticsDashboard = () => {
                                 <div style={{ background: darkMode ? '#222' : '#eef', borderRadius: 4, height: 8, overflow: 'hidden' }}>
                                   <div style={{ width: `${Math.min(100, f.value * 10)}%`, height: '100%', background: f.value >= 7 ? '#1D9E75' : f.value >= 4 ? '#ffc107' : '#e74c3c', borderRadius: 4, transition: 'width 0.4s' }} />
                                 </div>
-                                <span style={{ color: '#1D9E75', fontWeight: 600 }}>{f.value}/10</span>
+                                <span style={{ color: darkMode ? '#2fb886' : '#13795F', fontWeight: 600 }}>{f.value}/10</span>
                               </div>
                             ))}
                           </div>
@@ -2054,7 +2054,7 @@ const PeerlyticsDashboard = () => {
                                 : `Final: base ${grade.baseScore} − `}
                               {grade.penalties.time + grade.penalties.edits + grade.penalties.paste + grade.penalties.ai} =&nbsp;
                             </span>
-                            <span style={{ fontWeight: 700, color: '#1D9E75' }}>{grade.recommendedScore}/10</span>
+                            <span style={{ fontWeight: 700, color: darkMode ? '#2fb886' : '#13795F' }}>{grade.recommendedScore}/10</span>
                           </div>
 
                           <p style={{ margin: 0, fontSize: 12, color: darkMode ? '#9a9a9a' : '#666', lineHeight: 1.6 }}>
@@ -2077,7 +2077,7 @@ const PeerlyticsDashboard = () => {
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '8px 16px', background: darkMode ? 'rgba(18, 18, 18,0.8)' : '#fff', borderBottom: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, display: 'flex', alignItems: 'center', gap: 10 }}>
                 <button type="button" onClick={() => setActiveTab('drive')}
-                  style={{ background: 'none', border: 'none', color: '#1D9E75', cursor: 'pointer', fontSize: 13, fontWeight: 600, padding: '4px 8px', borderRadius: 6 }}>
+                  style={{ background: 'none', border: 'none', color: darkMode ? '#2fb886' : '#13795F', cursor: 'pointer', fontSize: 13, fontWeight: 600, padding: '4px 8px', borderRadius: 6 }}>
                   ← Back to Files
                 </button>
                 <span style={{ color: darkMode ? '#9a9a9a' : '#999', fontSize: 12 }}>›</span>

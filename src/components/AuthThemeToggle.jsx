@@ -26,7 +26,7 @@ export default function AuthThemeToggle({ darkMode, onToggle }) {
           fontSize: 12,
           fontWeight: 600,
           cursor: 'pointer',
-          background: !darkMode ? '#1D9E75' : 'transparent',
+          background: !darkMode ? '#13795F' : 'transparent',
           color: !darkMode ? '#fff' : '#9a9a9a',
         }}
       >
@@ -42,7 +42,7 @@ export default function AuthThemeToggle({ darkMode, onToggle }) {
           fontSize: 12,
           fontWeight: 600,
           cursor: 'pointer',
-          background: darkMode ? '#1D9E75' : 'transparent',
+          background: darkMode ? '#13795F' : 'transparent',
           color: darkMode ? '#fff' : '#5f6f66',
         }}
       >

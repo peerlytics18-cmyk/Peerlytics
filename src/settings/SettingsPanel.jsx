@@ -14,6 +14,7 @@ import { MAX_NAME, cleanName } from '../utils/ownership';
 import { THEMES, THEME_LABELS } from '../utils/theme';
 import TwoStepSetting from './TwoStepSetting';
 import { DownloadMyData, SignOutEverywhere } from './AccountTools';
+import WeeklyDigestSetting from './WeeklyDigestSetting';
 import { settingsTabs } from './settingsTabs';
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
@@ -160,7 +161,12 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
             </>
           )}
 
-          {tab === 'notifications' && <PushSetting uid={user.uid} onMessage={setMessage} />}
+          {tab === 'notifications' && (
+            <>
+              <PushSetting uid={user.uid} onMessage={setMessage} />
+              {user.role === 'lecturer' && <WeeklyDigestSetting user={user} onMessage={setMessage} />}
+            </>
+          )}
 
           {tab === 'appearance' && (
             <>

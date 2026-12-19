@@ -10,6 +10,8 @@ export const authPageStyle = (darkMode = false) => ({
   justifyContent: 'center',
   fontFamily: '"Segoe UI", "Helvetica Neue", Arial, sans-serif',
   padding: '20px',
+  // PEER-61: link green that reads at 4.5:1 on the card in each theme (authLinkStyle).
+  '--auth-link': darkMode ? '#2fb886' : '#13795F',
 });
 
 export const authCardStyle = (darkMode = false) => ({
@@ -70,7 +72,7 @@ export const authBtnStyle = {
 };
 
 export const authLinkStyle = {
-  color: '#1D9E75',
+  color: 'var(--auth-link, #13795F)',
   textDecoration: 'none',
   fontWeight: 600,
 };

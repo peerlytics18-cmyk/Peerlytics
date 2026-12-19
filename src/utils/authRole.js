@@ -37,6 +37,8 @@ export function buildSessionUser({ fbUser, claims, profile }) {
     theme: THEMES.includes(profile?.theme) ? profile.theme : null,
     language: LANGUAGES.includes(profile?.language) ? profile.language : null,
     // PEER-57: the roles whose first-time tour this person has seen.
+    // PEER-61: the Monday email to lecturers is on unless turned off.
+    weeklyDigest: profile?.weeklyDigest !== false,
     toursSeen: Object.fromEntries(['student', 'lecturer', 'collegeAdmin', 'superAdmin'].map((r) => [r, profile?.toursSeen?.[r] === true])),
     // Email/password accounts verify their address before using the app (signupLogic.js).
     emailVerified: Boolean(fbUser.emailVerified),
