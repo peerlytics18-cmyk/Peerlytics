@@ -334,6 +334,13 @@ describe('PEER-37: editing and deleting modules, announcements, assignments and 
     assert.ok((await goals()).length > 1 && (await goals()).every((g) => g.min === 1000 && g.max === 1500));
     assert.equal((await store.updateAssignment('lec9', a.id, { wordGoal: null })).wordGoal, null);
     assert.ok((await goals()).every((g) => g === null));
+    // PEER-65: anonymous marking is on by default, shown on the assignment, and follows onto its groups.
+    const marks = async () => (await db.collection('groups').where('assignmentId', '==', a.id).get()).docs.map((d) => d.get('anonymousMarking'));
+    assert.equal(a.anonymousMarking, true);
+    assert.ok((await marks()).every((m) => m === true));
+    assert.equal((await store.updateAssignment('lec9', a.id, { anonymousMarking: false })).anonymousMarking, false);
+    assert.ok((await marks()).every((m) => m === false));
+    await store.updateAssignment('lec9', a.id, { anonymousMarking: true });
     const updated = await store.updateAssignment('lec9', a.id, { title: 'Lab 1', brief: 'New brief' });
     assert.deepEqual([updated.title, updated.brief], ['Lab 1', 'New brief']);
     let { groups } = await page();

@@ -9,7 +9,9 @@ import { getUsersByIds, getAllGradeDecisions } from '../firebase/firestoreServic
 //   submissions  -> who submitted, in which workspace
 //   user profile -> the student's classSection + name
 //   grade record -> final grade, suggestedGrade, overrideReason (groups/{gid}/grades/{uid})
-export default function ReportsPanel({ submissions = [], groups = [], darkMode }) {
+// PEER-65: `nameOf(groupId, uid, name)` gives the label instead of the name while a group is marked anonymously.
+const sameName = (_groupId, _uid, name) => name;
+export default function ReportsPanel({ submissions = [], groups = [], darkMode, nameOf = sameName }) {
   const [profiles, setProfiles] = useState({});
   const [decisions, setDecisions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,7 +53,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
       const decision = gradeByKey[`${s.workspaceId}:${uid}`];
       return {
         uid,
-        name: profile.name || s.submittedByName || 'Unknown',
+        name: nameOf(s.workspaceId, uid, profile.name || s.submittedByName || 'Unknown'),
         // Prefer the class stamped on the submission at submit time; fall back to the student's
         // current profile (for older submissions saved before classSection was snapshotted).
         classSection: s.classSection || profile.classSection || 'Unassigned',
@@ -63,7 +65,7 @@ export default function ReportsPanel({ submissions = [], groups = [], darkMode }
         submittedAt: s.submittedAt,
       };
     });
-  }, [submissions, profiles, decisions, groups]);
+  }, [submissions, profiles, decisions, groups, nameOf]);
 
   const classes = useMemo(() => {
     const set = new Set(rows.map((r) => r.classSection));

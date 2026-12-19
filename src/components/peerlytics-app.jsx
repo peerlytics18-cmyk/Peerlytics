@@ -30,6 +30,7 @@ import NotificationBell from '../notifications/NotificationBell';
 import FeedbackButton from '../feedback/FeedbackButton';
 import { useFirstTour } from '../tour/useFirstTour';
 import { useOnboarding } from '../onboarding/useOnboarding';
+import { isAnonymous, maskActivity, maskGroup, maskMembers, maskReport, maskSubmission, namerFor } from '../utils/anonymous';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
@@ -208,7 +209,7 @@ const PeerlyticsDashboard = () => {
   }, []);
   const [activityLog, setActivityLog] = useState([]);
   const [toasts, setToasts] = useState([]);
-  const [submissionReports, setSubmissionReports] = useState([]);
+  const [rawSubmissionReports, setSubmissionReports] = useState([]);
   const [rechecking, setRechecking] = useState(false);
   const [groupMeta, setGroupMeta] = useState(null);
   // Seed the time-cap input from the workspace (default 60 min) whenever it changes.
@@ -259,7 +260,29 @@ const PeerlyticsDashboard = () => {
   useEffect(() => {
     if (openedStep) onboarding.markSteps(['opened']);
   }, [openedStep]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [submissions, setSubmissions] = useState([]);
+  const [rawSubmissions, setSubmissions] = useState([]);
+  // PEER-65: anonymous marking. While a group's work is marked anonymously (handed in, grades not
+  // released, the lecturer didn't turn it off), every screen a lecturer marks on gets "Student A" ...
+  // from here: submissions, reports, the roster, the activity log and workspace names.
+  const groupsById = useMemo(() => {
+    const map = new Map(availableGroups.map((g) => [g.id, g]));
+    if (groupMeta?.id) map.set(groupMeta.id, { ...map.get(groupMeta.id), ...groupMeta });
+    return map;
+  }, [availableGroups, groupMeta]);
+  const namerOf = useCallback(
+    (groupId) => (isLecturer ? namerFor(groupsById.get(groupId)) : (_uid, name) => name),
+    [isLecturer, groupsById]
+  );
+  const anonymousGroup = isLecturer && isAnonymous(groupMeta);
+  const submissions = useMemo(
+    () => (isLecturer ? rawSubmissions.map((s) => maskSubmission(s, namerOf(s.workspaceId))) : rawSubmissions),
+    [rawSubmissions, isLecturer, namerOf]
+  );
+  const submissionReports = useMemo(
+    () => (isLecturer ? rawSubmissionReports.map((r) => maskReport(r, namerOf(r.groupId || r.workspaceId))) : rawSubmissionReports),
+    [rawSubmissionReports, isLecturer, namerOf]
+  );
+  const shownGroups = useMemo(() => (isLecturer ? availableGroups.map(maskGroup) : availableGroups), [availableGroups, isLecturer]);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   // Fallback document content fetched from documents/{fileId} when a submission/report
   // doesn't carry documentContent (keyed by fileId). Ensures the lecturer's Document
@@ -735,7 +758,14 @@ const PeerlyticsDashboard = () => {
   // penalties). Contribution roster/ranking/free-rider logic lives in ../utils/scoring
   // and is applied via enrichMembers.
 
-  const allMembers = useMemo(() => rawMembers, [rawMembers]);
+  // PEER-65: the roster with labels while marked anonymously; ids stay, so grades still match.
+  const allMembers = useMemo(
+    // Sorted by label, so the order (often by name or joining) gives nobody away.
+    () => (anonymousGroup
+      ? maskMembers(rawMembers, namerOf(groupMeta?.id)).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      : rawMembers),
+    [rawMembers, anonymousGroup, namerOf, groupMeta?.id]
+  );
 
   useEffect(() => {
     const tick = setInterval(() => {
@@ -1311,6 +1341,13 @@ const PeerlyticsDashboard = () => {
               </button>
             </div>
           )}
+          {/* PEER-65: the live workspace shows its version history and comments as they are, with names. */}
+          {anonymousGroup && (activeTab === 'drive' || activeTab === 'editor') && (
+            <p role="status" style={{ margin: '8px 22px 0', fontSize: 12, color: darkMode ? '#d0d0d0' : '#444' }}>
+              This group is marked anonymously, but the workspace itself (version history, comments) shows names.
+              To mark without names, use Submitted Work, AI Report, Analysis and Grading.
+            </p>
+          )}
           {/* CONTRIBUTION TRACKER */}
           {(activeTab === 'contribution' || activeTab === 'analytics') && isLecturer && (
             <div>
@@ -1328,7 +1365,7 @@ const PeerlyticsDashboard = () => {
                 groupMembers={studentMembers}
                 lecturerIds={groupMeta?.lecturerIds || []}
                 memberIds={groupMeta?.memberIds || []}
-                activityLog={activityLog}
+                activityLog={anonymousGroup ? maskActivity(activityLog, namerOf(groupMeta?.id)) : activityLog}
                 darkMode={darkMode}
                 currentSubmissionReport={displayReports[0] || workspaceReports[0] || null}
                 workspaceCreatedAt={groupMeta?.createdDate || (groupMeta?.createdAt?.seconds ? groupMeta.createdAt.seconds * 1000 : null)}
@@ -1771,6 +1808,13 @@ const PeerlyticsDashboard = () => {
                 darkMode={darkMode}
                 pushToast={pushToast}
               />
+              {anonymousGroup ? (
+                <p role="status" style={{ margin: '0 0 20px', fontSize: 13, color: darkMode ? '#ededed' : '#222' }}>
+                  <strong>Anonymous marking.</strong> Students show as Student A, Student B and so on, here and on every
+                  marking screen. Their names come back when you release the grades. You can turn this off on the
+                  assignment in Modules.
+                </p>
+              ) : (
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, marginBottom: 20, color: darkMode ? '#ededed' : '#222' }}>
                 <input type="checkbox" checked={hideNames} onChange={(e) => setHideNames(e.target.checked)} style={{ marginTop: 2 }} />
                 <span>
@@ -1780,6 +1824,7 @@ const PeerlyticsDashboard = () => {
                   </span>
                 </span>
               </label>
+              )}
 
               {!canSuggestGrade && (
                 <p role="status" style={{ margin: '0 0 20px', fontSize: 14, color: darkMode ? '#ededed' : '#333' }}>
@@ -2203,7 +2248,8 @@ const PeerlyticsDashboard = () => {
             <Suspense fallback={<div style={{ padding: 40, textAlign: 'center', color: darkMode ? '#9a9a9a' : '#666' }}>Loading reports…</div>}>
               <ReportsPanel
                 submissions={sortedSubmissions}
-                groups={availableGroups.filter((g) => (g.lecturerIds || []).includes(currentUser?.uid))}
+                groups={shownGroups.filter((g) => (g.lecturerIds || []).includes(currentUser?.uid))}
+                nameOf={(groupId, uid, name) => namerOf(groupId)(uid, name)}
                 darkMode={darkMode}
               />
             </Suspense>
@@ -2213,7 +2259,7 @@ const PeerlyticsDashboard = () => {
           {activeTab === 'storage' && (
             <StoragePanel
               submissions={sortedSubmissions}
-              workspaces={availableGroups}
+              workspaces={shownGroups}
               isLecturer={isLecturer}
               darkMode={darkMode}
               selectedSubmission={selectedSubmission}
@@ -2293,7 +2339,7 @@ const PeerlyticsDashboard = () => {
           {/* CALENDAR */}
           {activeTab === 'calendar' && (
             <CalendarPanel
-              workspaces={availableGroups}
+              workspaces={shownGroups}
               darkMode={darkMode}
               isLecturer={isLecturer}
               onOpenWorkspace={(w) => {

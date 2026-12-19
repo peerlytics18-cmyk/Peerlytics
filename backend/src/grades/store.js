@@ -8,6 +8,7 @@
 // The overview shows counts only (writing time, edits, tasks, hand-in, grades saved), never text,
 // so a lecturer can see who has started before the work is handed in.
 import { inbox, notice } from '../notifications/notice.js';
+import { isAnonymous, namerFor } from '../../../src/utils/anonymous.js';
 
 export class GradesError extends Error {
   constructor(status, code) {
@@ -100,6 +101,7 @@ export function createGradesStore(db, { now = Date.now } = {}) {
               d.ref.collection('grades').get(),
             ]);
             const byUid = new Map(metrics.docs.map((m) => [m.id, m.data()]));
+            const nameOf = namerFor({ ...g, id: d.id }); // PEER-65: labels while marked anonymously
             const students = (g.memberIds || []).map((uid) => {
               const m = byUid.get(uid) || {};
               const mine = tasks.docs.filter((t) => t.get('assigneeId') === uid);
@@ -107,7 +109,7 @@ export function createGradesStore(db, { now = Date.now } = {}) {
               const minutes = Math.max(0, Math.round(Number(m.timeSpent) || 0));
               return {
                 uid,
-                name: g.memberNames?.[uid] || 'Student',
+                name: nameOf(uid, g.memberNames?.[uid] || 'Student'),
                 started: edits > 0 || minutes > 0,
                 edits,
                 minutes,
@@ -120,6 +122,7 @@ export function createGradesStore(db, { now = Date.now } = {}) {
             return {
               id: d.id,
               name: g.individual ? students[0]?.name || g.name : g.name,
+              anonymous: isAnonymous(g),
               individual: g.individual === true,
               handedIn: (g.submittedToLecturers || []).length > 0,
               handedInToYou: handedTo(g, actor.uid),

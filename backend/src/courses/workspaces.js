@@ -2,6 +2,7 @@
 // class shown on a student's profile, and the grades lecturers save.
 import { FieldValue } from 'firebase-admin/firestore';
 import { inbox, notice } from '../notifications/notice.js';
+import { maskGroup, namerFor } from '../../../src/utils/anonymous.js';
 
 /**
  * An empty workspace for one group of an assignment. Clients can't change who is in it
@@ -33,6 +34,8 @@ export function createGroupWorkspace(tx, db, { id, name, number, course, assignm
     rubric: assignment.rubric ?? null,
     // PEER-50: { min, max } words, shown to the group while it writes. Server-only.
     wordGoal: assignment.wordGoal ?? null,
+    // PEER-65: names hidden from lecturers from hand-in until grades are released. Server-only.
+    anonymousMarking: assignment.anonymousMarking !== false,
   };
   tx.create(db.collection('groups').doc(id), data);
   return data;
@@ -108,9 +111,24 @@ export async function readGrades(db, groups, viewer) {
     groups.map(async (g) => {
       const saved = new Map();
       let released = true;
+      let nameOf = (_uid, name) => name;
+      let groupName = g.name || '';
       if (viewer.role === 'lecturer') {
-        const snap = await db.collection('groups').doc(g.id).collection('grades').get();
+        const [snap, group] = await Promise.all([
+          db.collection('groups').doc(g.id).collection('grades').get(),
+          db.collection('groups').doc(g.id).get(),
+        ]);
         snap.docs.forEach((d) => saved.set(d.id, d.data()));
+        // PEER-65: while marked anonymously, lecturers get labels, never names.
+        const doc = group.data() || {};
+        const data = {
+          id: g.id,
+          ...doc,
+          memberIds: [...new Set([...(doc.memberIds || []), ...g.members.map((m) => m.uid)])],
+          memberNames: { ...Object.fromEntries(g.members.map((m) => [m.uid, m.name])), ...(doc.memberNames || {}) },
+        };
+        nameOf = namerFor(data);
+        groupName = maskGroup(data).name ?? groupName;
       } else if (g.members.some((m) => m.uid === viewer.uid)) {
         const group = await db.collection('groups').doc(g.id).get();
         released = group.get('gradesReleased') !== false;
@@ -123,11 +141,11 @@ export async function readGrades(db, groups, viewer) {
         .map((m) => {
           const record = saved.get(m.uid) || {};
           const grade = typeof record.grade === 'number' ? record.grade : null;
-          const row = { id: `${g.id}:${m.uid}`, studentName: m.name, assignmentTitle: g.assignmentTitle, grade };
+          const row = { id: `${g.id}:${m.uid}`, studentName: nameOf(m.uid, m.name), assignmentTitle: g.assignmentTitle, grade };
           if (viewer.role !== 'lecturer') return { ...row, released };
           return {
             ...row,
-            groupName: g.individual ? '' : g.name || '',
+            groupName: g.individual ? '' : groupName,
             submitted: g.status === 'submitted',
             suggestedGrade: grade != null && typeof record.suggestedGrade === 'number' ? record.suggestedGrade : null,
             overridden: grade != null && record.isOverride === true,

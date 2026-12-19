@@ -93,23 +93,26 @@ test('the lecturer sees who actually wrote each paragraph', async ({ browser }) 
   const lecturer = await signIn(browser, 'lecturer@college.test', errors);
   await lecturer.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
   const bell = lecturer.getByRole('dialog', { name: 'Notifications' });
-  await bell.getByText(/handed in "Shared essay"/).click({ timeout: 15_000 });
+  // PEER-65: marked anonymously, so the notice names the group, not the student.
+  await bell.getByText(/"Shared essay" was handed in by /).click({ timeout: 15_000 });
   await lecturer.getByText('Shared essay').filter({ visible: true }).first().click();
   await lecturer.getByRole('button', { name: 'AI Report' }).first().click();
   await lecturer.getByRole('button', { name: 'Who wrote what' }).click();
 
   const view = lecturer.getByRole('dialog', { name: /Who wrote what/ });
   const legend = view.locator('.pl-legend').first();
-  await expect(legend).toContainText('Student One');
-  await expect(legend).toContainText('Student Two');
+  // PEER-65: until the grades are released the writers are labels, never names.
+  await expect(legend).toContainText('Student A');
+  await expect(legend).toContainText('Student B');
+  await expect(view).not.toContainText(/Student (One|Two)/);
   // Each paragraph is coloured by its writer, not by who handed it in.
   await expect(view.locator('.pl-auth')).toHaveCount(2);
   await expect(view.locator('.pl-auth[data-a="0"]')).toHaveText(ONE);
   await expect(view.locator('.pl-auth[data-a="1"]')).toHaveText(TWO);
   await view.getByText(TWO).click();
   const detail = view.locator('.pl-detail');
-  await expect(detail.locator('.pl-legend')).toContainText('Student Two');
-  await expect(detail.locator('.pl-legend')).not.toContainText('Student One');
+  await expect(detail.locator('.pl-legend')).toContainText(/Student [AB]/);
+  await expect(detail.locator('.pl-legend')).not.toContainText(/Student (One|Two)/);
   await expect(detail).toContainText('Started by');
   await lecturer.screenshot({ path: `${OUT}/authorship-lecturer.png`, animations: 'disabled' });
 
