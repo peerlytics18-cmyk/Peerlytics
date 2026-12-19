@@ -479,6 +479,13 @@ test('PEER-61: a lecturer turns their own weekly email off, nobody else\'s', asy
   await assertFails(setDoc(doc(lecturer(), 'users/acc-stu'), { weeklyDigest: false }, { merge: true }));
 });
 
+test('PEER-64: people save their own first-time demo progress, nobody else\'s', async () => {
+  await seedAccess();
+  const onboarding = { checklistDone: true, editorTipsSeen: true, steps: ['class'] };
+  await assertSucceeds(setDoc(doc(student(), 'users/acc-stu'), { onboarding }, { merge: true }));
+  await assertFails(setDoc(doc(student(), 'users/acc-lec'), { onboarding }, { merge: true }));
+});
+
 test('users read and write only their own fcmTokens', async () => {
   await seedAccess();
   const token = { platform: 'web', createdAt: serverTimestamp() };

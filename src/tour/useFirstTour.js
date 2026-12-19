@@ -36,5 +36,5 @@ export function useFirstTour(user, role) {
   }, [user?.uid, role]);
 
   const again = useCallback(() => setForced(true), []);
-  return { show, done, again, enabled };
+  return { show, done, again, enabled, forced };
 }

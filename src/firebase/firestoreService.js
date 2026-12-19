@@ -722,6 +722,19 @@ export async function markTourSeen(uid, role) {
 }
 
 /**
+ * PEER-64: the first-time demo's progress (checklistDone, editorTipsSeen, steps). Own profile only
+ * (firestore.rules); only known keys are written.
+ */
+export async function markOnboarding(uid, patch = {}) {
+  const onboarding = {};
+  if (patch.checklistDone === true) onboarding.checklistDone = true;
+  if (patch.editorTipsSeen === true) onboarding.editorTipsSeen = true;
+  if (Array.isArray(patch.steps)) onboarding.steps = patch.steps.filter((s) => typeof s === 'string').slice(0, 10);
+  if (!Object.keys(onboarding).length) return;
+  await setDoc(doc(db(), 'users', uid), { onboarding }, { merge: true });
+}
+
+/**
  * PEER-57: a student's own counts in each workspace, for My progress:
  * { [groupId]: { metrics, tasks: { assigned, done }, pastes, grade } }. Counts only: the paste
  * events are counted on the server, never downloaded. A workspace that can't be read is left out.
