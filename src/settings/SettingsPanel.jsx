@@ -13,6 +13,7 @@ import { NAME_CHANGE_DAYS, nextNameChange } from '../utils/nameChange';
 import { MAX_NAME, cleanName } from '../utils/ownership';
 import { THEMES, THEME_LABELS } from '../utils/theme';
 import TwoStepSetting from './TwoStepSetting';
+import { DownloadMyData, SignOutEverywhere } from './AccountTools';
 import { settingsTabs } from './settingsTabs';
 
 const ROLE_LABEL = { student: 'Student', lecturer: 'Lecturer', collegeAdmin: 'Institution admin', superAdmin: 'Super admin' };
@@ -144,6 +145,7 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
                   <Link to="/register-institution" style={{ color: 'var(--accent)', fontWeight: 600 }}>Register your institution</Link>
                 </p>
               )}
+              <DownloadMyData onMessage={setMessage} />
             </>
           )}
 
@@ -154,6 +156,7 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
                 <ChangePasswordForm user={user} darkMode={darkMode} />
               </section>
               <TwoStepSetting user={user} darkMode={darkMode} onMessage={setMessage} />
+              <SignOutEverywhere darkMode={darkMode} />
             </>
           )}
 

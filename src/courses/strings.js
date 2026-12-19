@@ -151,7 +151,7 @@ const GRADE_TEXT = Object.freeze({
   ovReleaseConfirm: 'Yes, release them',
   ovReleaseHelp: 'Students see their grade and your notes, and get a notification. You can’t hide them again.',
   ovNotStarted: 'Not started yet',
-  ovNotStartedHelp: 'No writing time or edits recorded so far.',
+  ovNotStartedHelp: 'No writing time or edits recorded so far. Three days before the deadline they get a reminder in the app.',
   ovCaption: 'Progress in {title}',
   ovStudent: 'Student',
   ovStarted: 'Started',

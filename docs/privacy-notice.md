@@ -60,7 +60,10 @@ Penalties apply only to the student who caused them, never to the whole group.
   email address.
 - Members of your group see the shared documents, version history, comments and who is
   online. Lecturers never see your group's comments.
-- Lecturers see a workspace only after it is submitted to them.
+- Lecturers see a workspace only after it is submitted to them. Before that they see only
+  counts for each student (whether they started, writing time, edits and tasks done), and three
+  days before the deadline a lecturer is told how many students haven't started.
+- You see your grade once your lecturer releases it.
 - College administrators manage seats and licences; they do not read your documents.
 - Your profile (name and email) can be opened only by you and the Peerlytics super
   administrators. To add you to a workspace, someone types your email and our server finds your
@@ -84,3 +87,8 @@ versions and paste events behind its grade, because the grade and the others' wo
 it; the audit log keeps a line saying you deleted your account. A lecturer who still runs a class
 or module asks their college administrator to hand it over first. Administrators ask another
 administrator. What can and can't be deleted, and why, is in docs/crud.md.
+
+Settings → Profile → "Download my data" gives you a JSON file with everything we hold about you
+(your profile, class, your own counts, tasks and paste events in each workspace, hand-ins, released
+grades, notifications and the feedback you sent). Settings → Security → "Sign out on all devices"
+ends every sign-in; a tab left open elsewhere can still read for up to an hour.

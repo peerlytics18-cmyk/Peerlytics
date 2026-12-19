@@ -1,7 +1,11 @@
-// Entry point for backend/server.js: start the every-minute deadline lock on Firestore.
+// Entry point for backend/server.js: start the every-minute deadline lock on Firestore, and the
+// hourly reminder for students who haven't started three days before a deadline (PEER-60).
 import { getDeadlineDb } from './firestore.js';
 import { startDeadlineJob } from './job.js';
+import { startNudgeJob } from '../nudges/nudges.js';
 
 export function startServerDeadlines() {
-  return startDeadlineJob({ db: getDeadlineDb() });
+  const db = getDeadlineDb();
+  startNudgeJob({ db });
+  return startDeadlineJob({ db });
 }
