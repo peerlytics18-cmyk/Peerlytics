@@ -7,7 +7,7 @@ const ID = /^[A-Za-z0-9_-]{1,200}$/;
 const clean = (value) => (typeof value === 'string' && ID.test(value) ? value : null);
 
 /** Tabs that can stand in the address. The home tab and the workspace tabs need none. */
-export const ADDRESS_TABS = ['courses', 'calendar', 'storage', 'aiReport', 'analytics', 'contribution', 'grading', 'reports'];
+export const ADDRESS_TABS = ['courses', 'calendar', 'storage', 'aiReport', 'progress', 'analytics', 'contribution', 'grading', 'reports'];
 export const HOME_TAB = 'projects';
 /** Tabs that are inside a workspace: the address names the workspace (and document) instead. */
 const WORKSPACE_TABS = new Set(['drive', 'editor']);
@@ -57,6 +57,7 @@ export function backLabel(tab, { courseId = null } = {}) {
     case 'calendar': return 'Back to Calendar';
     case 'storage': return 'Back to Submitted Work';
     case 'aiReport': return 'Back to AI Report';
+    case 'progress': return 'Back to My progress';
     case 'grading': return 'Back to Grading';
     case 'reports': return 'Back to Reports';
     default: return null;
