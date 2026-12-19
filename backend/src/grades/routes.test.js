@@ -6,6 +6,7 @@ import { fakeAuth } from '../auth/testFakes.js';
 import { fakeFirestore } from '../jobs/deadlines/fakeFirestore.js';
 import { createGradesRouter } from './routes.js';
 import { hideGradesOnHandIn } from './store.js';
+import { labelsFor } from '../../../src/utils/anonymous.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const TOKENS = Object.fromEntries(
@@ -86,14 +87,27 @@ test('PEER-59: the overview has counts only, for the lecturer who teaches it', a
   const res = await call('GET', `/assignments/${A}/overview`, 'lec');
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.assignment, { id: A, title: 'Essay', deadline: '2026-12-30T17:00', individual: false });
-  assert.deepEqual(res.body.groups.map((g) => [g.name, g.handedIn, g.released]), [['Group 1', true, false], ['Group 2', false, false]], 'empty groups are left out');
-  assert.deepEqual(res.body.groups[0].students, [
-    { uid: 's2', name: 'Dorji', started: false, edits: 0, minutes: 0, tasksAssigned: 0, tasksDone: 0, graded: false },
-    { uid: 's1', name: 'Pema', started: true, edits: 40, minutes: 55, tasksAssigned: 2, tasksDone: 1, graded: true },
-  ]);
+  assert.deepEqual(res.body.groups.map((g) => [g.name, g.handedIn, g.released, g.anonymous]), [['Group 1', true, false, true], ['Group 2', false, false, false]], 'empty groups are left out');
+  // PEER-65: handed in and not released, so labels instead of names (sorted by label).
+  const l = labelsFor({ id: 'g1', memberIds: ['s1', 's2'], memberNames: { s1: 'Pema', s2: 'Dorji' } });
+  const s1 = { uid: 's1', name: l.get('s1'), started: true, edits: 40, minutes: 55, tasksAssigned: 2, tasksDone: 1, graded: true };
+  const s2 = { uid: 's2', name: l.get('s2'), started: false, edits: 0, minutes: 0, tasksAssigned: 0, tasksDone: 0, graded: false };
+  assert.deepEqual(res.body.groups[0].students, l.get('s1') < l.get('s2') ? [s1, s2] : [s2, s1]);
+  assert.equal(JSON.stringify(res.body).includes('Pema'), false);
+  assert.equal(res.body.groups[1].students[0].name, 'Karma', 'not handed in: names');
   assert.equal(JSON.stringify(res.body).includes('html'), false);
   assert.equal((await call('GET', `/assignments/${A}/overview`, 'other')).body.code, 'ASSIGNMENT_NOT_FOUND');
   assert.equal((await call('GET', `/assignments/${A}/overview`, 'stu')).status, 403);
+});
+
+test('PEER-65: with anonymous marking off, or once released, the overview shows names', async () => {
+  fs.store.set('groups/g1', { ...fs.store.get('groups/g1'), anonymousMarking: false });
+  let names = (await call('GET', `/assignments/${A}/overview`, 'lec')).body.groups[0].students.map((s) => s.name);
+  assert.deepEqual(names, ['Dorji', 'Pema']);
+  fs.store.set('groups/g1', { ...fs.store.get('groups/g1'), anonymousMarking: true });
+  await call('POST', '/groups/g1/release-grades', 'lec', {});
+  names = (await call('GET', `/assignments/${A}/overview`, 'lec')).body.groups[0].students.map((s) => s.name);
+  assert.deepEqual(names, ['Dorji', 'Pema']);
 });
 
 test('PEER-59: a large assignment is released in batches of at most 500 writes', async () => {

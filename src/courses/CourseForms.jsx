@@ -88,7 +88,7 @@ export function AnnouncementForm({ t, ui, onSubmit }) {
 
 export function AssignmentForm({ t, ui, onSubmit }) {
   const id = useId();
-  const empty = () => ({ title: '', brief: '', date: '', time: '', minWords: '', maxWords: '', individual: false, groupCount: '10', groupSize: '5', weights: toPercentInputs() });
+  const empty = () => ({ title: '', brief: '', date: '', time: '', minWords: '', maxWords: '', individual: false, groupCount: '10', groupSize: '5', weights: toPercentInputs(), anonymousMarking: true });
   const [values, setValues] = useState(empty);
   const [errors, setErrors] = useState({});
   const { busy, formError, run } = useSubmit(t);
@@ -119,6 +119,7 @@ export function AssignmentForm({ t, ui, onSubmit }) {
       title: values.title.trim(), brief: values.brief.trim(), deadline: deadline.toISOString(), rubric,
       ...(goal ? { wordGoal: goal } : {}),
       ...(values.individual ? { individual: true } : { groupCount, groupSize }),
+      anonymousMarking: values.anonymousMarking,
     };
     if (await run(() => onSubmit(body))) setValues(empty());
   };
@@ -192,6 +193,13 @@ export function AssignmentForm({ t, ui, onSubmit }) {
           {t('rubricTotal', { total })}{errors.total ? ` · ${errors.total}` : ''}
         </p>
       </fieldset>
+      <div className="grid gap-1">
+        <label className="inline-flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={values.anonymousMarking} onChange={(e) => setValues((v) => ({ ...v, anonymousMarking: e.target.checked }))} aria-describedby={`${id}-anon-help`} />
+          {t('anonMarking')}
+        </label>
+        <p id={`${id}-anon-help`} className={`m-0 text-xs ${ui.sub}`}>{t('anonMarkingHelp')}</p>
+      </div>
       <FormFooter ui={ui} busy={busy} label={t('createAssignment')} busyLabel={t('creating')} formError={formError} />
     </form>
   );

@@ -41,8 +41,9 @@ test.beforeAll(async () => {
     lecturerId: 'vis-lecturer', lecturerName: 'Lecturer One', partNotes: { writing: NOTE },
     updatedAt: Timestamp.fromDate(new Date('2026-12-03T09:00:00Z')),
   });
-  // As the hand-in leaves it.
-  await db.doc('groups/vis-group').update({ gradesReleased: false });
+  // As the hand-in leaves it. PEER-65: anonymous marking is off here, so the old "hide names"
+  // box is checked; anonymous-marking.spec.js covers it on.
+  await db.doc('groups/vis-group').update({ gradesReleased: false, anonymousMarking: false });
 });
 
 test.afterAll(async () => {
@@ -50,7 +51,7 @@ test.afterAll(async () => {
   await db.doc('groups/vis-group/grades/vis-student').delete();
   await db.doc('users/vis-student/notifications/grades_vis-group').delete();
   await db.doc('users/vis-student2/notifications/grades_vis-group').delete();
-  await db.doc('groups/vis-group').update({ gradesReleased: FieldValue.delete(), gradesReleasedAt: FieldValue.delete(), gradesReleasedBy: FieldValue.delete() });
+  await db.doc('groups/vis-group').update({ gradesReleased: FieldValue.delete(), gradesReleasedAt: FieldValue.delete(), gradesReleasedBy: FieldValue.delete(), anonymousMarking: FieldValue.delete() });
 });
 
 test('grades reach the student only after the lecturer releases them', async ({ browser }) => {

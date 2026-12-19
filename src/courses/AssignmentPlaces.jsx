@@ -54,6 +54,13 @@ export default function AssignmentPlaces({ assignment: a, groups, closed, t, ui,
           </div>
         </div>
       )}
+      {/* PEER-65: may change at any time, also after the deadline, while the work is marked. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className={`m-0 text-xs ${ui.sub}`}>{t(a.anonymousMarking === false ? 'anonOff' : 'anonOn')}</p>
+        <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => run(() => onUpdate({ anonymousMarking: a.anonymousMarking === false }))}>
+          {t(a.anonymousMarking === false ? 'anonTurnOn' : 'anonTurnOff')}
+        </button>
+      </div>
       {error && <p role="alert" className={`m-0 text-sm font-medium ${ui.error}`}>{error}</p>}
     </div>
   );

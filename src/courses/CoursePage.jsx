@@ -407,7 +407,8 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         assignments: c.assignments.map((a) => (a.id === next.id ? next : a)),
         groups: c.groups.map((g) => (g.assignmentId === next.id ? { ...g, assignmentTitle: next.title } : g)),
       }));
-      if (['title', 'brief', 'wordGoal'].some((k) => body[k] !== undefined)) pushToast(t('changesSaved'));
+      if (['title', 'brief', 'wordGoal', 'anonymousMarking'].some((k) => body[k] !== undefined)) pushToast(t('changesSaved'));
+      if (body.anonymousMarking !== undefined) await load(); // PEER-65: the Grades tab shows names or labels
     },
     deleteAssignment: async (a) => {
       await api.deleteAssignment(a.id);

@@ -80,7 +80,7 @@
       function serverOnlyGroupFields() {
         return ['lockedAt', 'lockedBy', 'lockedDeadline', 'autoSubmit', 'extendedDeadline', 'extension',
           'assignmentId', 'assignmentTitle', 'courseId', 'courseCode', 'className', 'ownerId', 'maxPeople',
-          'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric', 'wordGoal',
+          'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric', 'wordGoal', 'anonymousMarking',
           // Handing in and unlocking for lecturers: backend/src/submissions.
           'submittedToLecturers', 'submission', 'recheck',
           // A document's paid AI check: backend/src/billing/singleChecks.js.

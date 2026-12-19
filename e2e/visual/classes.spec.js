@@ -183,9 +183,11 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   await lecturer.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click();
   const lecturerBell = lecturer.getByRole('dialog', { name: 'Notifications' });
   await lecturerBell.getByRole('tab', { name: /Unread/ }).click();
-  await expect(lecturerBell.getByText(/New Student\s*handed in "Group essay" for review\./)).toBeVisible({ timeout: 15_000 });
+  // PEER-65: marked anonymously (the default), so the notice names the group, not the student.
+  await expect(lecturerBell.getByText(/"Group essay" was handed in by Group \d+\./)).toBeVisible({ timeout: 15_000 });
+  await expect(lecturerBell.getByText(/New Student/)).toHaveCount(0);
   await shot(lecturer, 'notifications');
-  await lecturerBell.getByText(/handed in "Group essay"/).click();
+  await lecturerBell.getByText(/"Group essay" was handed in/).click();
   await expect(lecturerBell).toHaveCount(0);
   // The workspace is open now too, and its hidden file list also says "Group essay".
   await lecturer.getByText('Group essay').filter({ visible: true }).first().click();

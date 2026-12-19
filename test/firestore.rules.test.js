@@ -469,6 +469,9 @@ test('PEER-59: students read grades and overrides only once they are released', 
     await updateDoc(doc(context.firestore(), 'groups/acc-g'), { gradesReleased: true });
   });
   await assertFails(updateDoc(doc(lecturer(), 'groups/acc-g'), { gradesReleased: false }));
+  // PEER-65: anonymous marking changes only through the server (the assignment), never from a browser.
+  await assertFails(updateDoc(doc(lecturer(), 'groups/acc-g'), { anonymousMarking: false }));
+  await assertFails(updateDoc(doc(student(), 'groups/acc-g'), { anonymousMarking: false }));
   await assertSucceeds(getDoc(doc(student(), 'groups/acc-g/grades/acc-stu')));
   await assertSucceeds(getDoc(doc(student(), 'groups/acc-g/overrides/o-rel')));
 });
