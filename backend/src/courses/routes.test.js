@@ -193,7 +193,19 @@ test('PEER-57: the lecturer gets what the grade export needs; a student does not
   assert.equal(all[1].overrideReason, '');
   assert.deepEqual([all[2].grade, all[2].suggestedGrade, all[2].gradedBy], [null, null, '']);
   const own = (await call('GET', `/api/courses/${ID}`, 'stu')).body.grades;
-  assert.deepEqual(Object.keys(own[0]).sort(), ['assignmentTitle', 'grade', 'id', 'studentName']);
+  assert.deepEqual(Object.keys(own[0]).sort(), ['assignmentTitle', 'grade', 'id', 'released', 'studentName']);
+});
+
+test('PEER-59: a student gets no grade until the lecturer releases it', async () => {
+  fs.store.set('groups/g1', { gradesReleased: false });
+  fs.store.set('groups/g1/grades/stu', { grade: 8 });
+  store.getCourse = async () => ({ id: ID, groups: [{ id: 'g1', members: [{ uid: 'stu', name: 'Pema' }], assignmentTitle: 'Report' }] });
+  const hidden = (await call('GET', `/api/courses/${ID}`, 'stu')).body.grades;
+  assert.deepEqual(hidden.map((g) => [g.grade, g.released]), [[null, false]]);
+  assert.equal((await call('GET', `/api/courses/${ID}`, 'lec')).body.grades[0].grade, 8);
+  fs.store.set('groups/g1', { gradesReleased: true });
+  const shown = (await call('GET', `/api/courses/${ID}`, 'stu')).body.grades;
+  assert.deepEqual(shown.map((g) => [g.grade, g.released]), [[8, true]]);
 });
 
 test('PEER-37: editing and deleting modules, announcements, assignments and groups', async () => {

@@ -125,6 +125,10 @@ export function createApi(client) {
     joinGroup: (assignmentId, body) => client.request(`/api/assignments/${seg(assignmentId)}/join`, { method: 'POST', body }),
     moveStudent: (assignmentId, uid, groupId) =>
       client.request(`/api/assignments/${seg(assignmentId)}/students/${seg(uid)}`, { method: 'PUT', body: { groupId } }),
+    // PEER-59: lecturers release grades (backend/src/grades) and see an assignment's progress in counts.
+    releaseGrades: (groupId) => client.request(`/api/groups/${seg(groupId)}/release-grades`, { method: 'POST', body: {} }),
+    releaseAssignmentGrades: (id) => client.request(`/api/assignments/${seg(id)}/release-grades`, { method: 'POST', body: {} }),
+    assignmentOverview: (id) => client.request(`/api/assignments/${seg(id)}/overview`),
 
     /**
      * Student: hand in one file or folder of the group's workspace. The server reads the live

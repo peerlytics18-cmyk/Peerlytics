@@ -11,7 +11,7 @@ test('PEER-57: a row has only counts, made safe', () => {
     pastes: 2,
     grade: 7.5,
   });
-  assert.deepEqual(row, { id: 'a', module: 'ENG101', title: 'Essay', workspace: 'Group a', minutes: 95, edits: 42, pastes: 2, tasksAssigned: 3, tasksDone: 3, handedIn: true, grade: 7.5, deadline: '2026-12-20T17:00' });
+  assert.deepEqual(row, { id: 'a', module: 'ENG101', title: 'Essay', workspace: 'Group a', minutes: 95, edits: 42, pastes: 2, tasksAssigned: 3, tasksDone: 3, handedIn: true, grade: 7.5, gradeHidden: false, deadline: '2026-12-20T17:00' });
   const empty = progressRow(g('b'), { metrics: { edits: -4, timeSpent: 'x' }, grade: NaN });
   assert.deepEqual([empty.title, empty.module, empty.minutes, empty.edits, empty.pastes, empty.tasksAssigned, empty.handedIn, empty.grade], ['Group b', '', 0, 0, 0, 0, false, null]);
 });

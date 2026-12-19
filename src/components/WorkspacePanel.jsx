@@ -220,6 +220,8 @@ export default function WorkspacePanel({
   individual = false,
   // What the server stored when the group handed in: { status, name, byName, at }.
   submission = null,
+  // PEER-59: the lecturer hasn't released this group's grades, so the report shows none.
+  gradesHidden = false,
   initialFile = null,
   // When true: editor renders inline (no fixed modal overlay) — used by the
   // 'editor' tab in the main dashboard to keep the sidebar/layout visible.
@@ -2090,7 +2092,7 @@ export default function WorkspacePanel({
       {showReportModal && submissionReport && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ maxWidth: 720, width: '100%', maxHeight: '90vh', overflow: 'auto' }}>
-            <ReportCard report={submissionReport} documentHtml={submittedHtml} suggestedGradeOverride={myReportGrade(submissionReport)} darkMode={darkMode} />
+            <ReportCard report={submissionReport} documentHtml={submittedHtml} suggestedGradeOverride={myReportGrade(submissionReport)} gradeHidden={gradesHidden} darkMode={darkMode} />
             <button type="button" onClick={() => setShowReportModal(false)} style={{ marginTop: 12, width: '100%', padding: 10, borderRadius: 8, border: 'none', background: '#1D9E75', color: '#fff', cursor: 'pointer' }}>Close</button>
           </div>
         </div>

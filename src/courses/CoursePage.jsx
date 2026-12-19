@@ -11,6 +11,7 @@ import { groupOf } from './courseList';
 import { AnnouncementForm, AssignmentForm, EditForm } from './CourseForms';
 import { ConfirmButton } from './formParts';
 import AssignmentPlaces from './AssignmentPlaces';
+import AssignmentOverview from './AssignmentOverview';
 import GroupPicker from './GroupPicker';
 import { GRADE_CSV_COLUMNS, gradeCsvRows, gradeFileName } from './gradeExport';
 import { downloadCsv } from '../admin/csv';
@@ -193,6 +194,7 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
           pushToast={pushToast}
         />
       )}
+      {isLecturer && <AssignmentOverview assignment={a} t={t} ui={ui} actions={actions} />}
     </li>
   );
 }
@@ -443,6 +445,12 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
       } finally {
         await load(); // also after "full", so the places shown are right
       }
+    },
+    // PEER-59: counts per group, and releasing every handed-in group's grades at once.
+    overview: (assignmentId) => api.assignmentOverview(assignmentId),
+    releaseAll: async (assignmentId) => {
+      const { released } = await api.releaseAssignmentGrades(assignmentId);
+      pushToast(t('gradesReleasedToast', { count: released }));
     },
     move: async (assignmentId, member, groupId) => {
       await api.moveStudent(assignmentId, member.uid, groupId);

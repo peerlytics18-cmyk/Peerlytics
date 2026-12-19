@@ -45,6 +45,11 @@
         return get(/databases/$(database)/documents/groups/$(groupId)).data;
       }
 
+      function gradesReleased(groupId) {
+        let g = groupData(groupId);
+        return g != null && g.get('gradesReleased', true) == true;
+      }
+
       function isMemberOfGroup(groupId) {
         let g = groupData(groupId);
         return g != null &&
@@ -79,7 +84,9 @@
           // Handing in and unlocking for lecturers: backend/src/submissions.
           'submittedToLecturers', 'submission', 'recheck',
           // A document's paid AI check: backend/src/billing/singleChecks.js.
-          'paidChecks', 'openChecks'];
+          'paidChecks', 'openChecks',
+          // PEER-59: grades shown to students only after the lecturer releases them (backend/src/grades).
+          'gradesReleased', 'gradesReleasedAt', 'gradesReleasedBy'];
       }
 
       // Places in an assignment's groups are given by the backend (backend/src/courses), so
@@ -342,9 +349,11 @@
 
         // The current grade per member. Every change that differs from the suggested grade is
         // also appended to overrides/ (who, when, why).
+        // PEER-59: students read grades and overrides only once the lecturer released them.
+        // Hand-in sets gradesReleased = false; groups handed in earlier have no field and stay visible.
         match /grades/{gradeId} {
           allow read: if isAdmin() || !isCollegeAdmin() &&
-            (isMemberOfGroup(groupId) && (canReadWorkspaceContent(groupId) || !isLecturer()));
+            (isMemberOfGroup(groupId) && (isLecturer() ? canReadWorkspaceContent(groupId) : gradesReleased(groupId)));
           allow create, update: if submissionUnlockedForLecturer(groupId) &&
             request.resource.data.lecturerId == request.auth.uid;
           allow delete: if submissionUnlockedForLecturer(groupId);
@@ -353,7 +362,7 @@
         // Lecturer overrides: a separate, append-only log. Nobody edits or removes an entry.
         match /overrides/{overrideId} {
           allow read: if isAdmin() || !isCollegeAdmin() &&
-            (isMemberOfGroup(groupId) && (canReadWorkspaceContent(groupId) || !isLecturer()));
+            (isMemberOfGroup(groupId) && (isLecturer() ? canReadWorkspaceContent(groupId) : gradesReleased(groupId)));
           allow create: if submissionUnlockedForLecturer(groupId) &&
             request.resource.data.keys().hasOnly(['memberId', 'grade', 'suggestedGrade', 'reason', 'lecturerId', 'lecturerName', 'createdAt']) &&
             request.resource.data.lecturerId == request.auth.uid &&

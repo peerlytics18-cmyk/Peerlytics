@@ -60,6 +60,8 @@ test('a file: the server reads the saved text and writes the report, the submiss
   assert.deepEqual([sub.lecturerId, sub.submittedByName, sub.classSection, sub.reportId], ['lec-1', 'Pema', '1IT', 'sub_g1_f1']);
   const g = await read('groups/g1');
   assert.deepEqual([g.submittedToLecturers, g.submission.status, g.submission.name, g.locked], [['lec-1'], 'done', 'Intro', false]);
+  // PEER-59: students see the grades only once the lecturer releases them.
+  assert.equal(g.gradesReleased, false);
   assert.equal((await read('groups/g1/files/f1')).submitted, true);
   const { checks, checked } = await read('usage/cst/months/2026-11');
   assert.deepEqual([checks, checked], [1, 1]);

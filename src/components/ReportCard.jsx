@@ -9,7 +9,7 @@ const scoreText = (score, invert = false) => {
   return 'text-rose-500';
 };
 
-export default function ReportCard({ report, documentHtml = '', documentText = '', suggestedGradeOverride = null, darkMode = true, compact = false }) {
+export default function ReportCard({ report, documentHtml = '', documentText = '', suggestedGradeOverride = null, darkMode = true, compact = false, gradeHidden = false }) {
   const [showDocViewer, setShowDocViewer] = useState(false);
   if (!report) return null;
 
@@ -244,13 +244,18 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
       )}
 
       <div className={`flex flex-wrap gap-4 items-center justify-between pt-3 border-t ${darkMode ? 'border-ink-700' : 'border-slate-200'}`}>
-        <div>
-          <span className={`text-xs ${sub}`}>Recommendation: </span>
-          <span className={`font-bold ${recCls}`}>{effectiveRec}</span>
-        </div>
+        {!gradeHidden && (
+          <div>
+            <span className={`text-xs ${sub}`}>Recommendation: </span>
+            <span className={`font-bold ${recCls}`}>{effectiveRec}</span>
+          </div>
+        )}
         <div>
           <span className={`text-xs ${sub}`}>Suggested Grade: </span>
-          {aiUnavailable || suggestedGrade == null ? (
+          {gradeHidden ? (
+            // PEER-59: nothing about the grade shows before the lecturer releases it.
+            <span className={`font-bold ${sub}`}>Not released yet</span>
+          ) : aiUnavailable || suggestedGrade == null ? (
             <span className={`font-bold ${sub}`}>Manual review</span>
           ) : (
             <span className="font-bold text-lg text-brand-500">{suggestedGrade}/10</span>

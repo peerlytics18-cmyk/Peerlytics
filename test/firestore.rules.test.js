@@ -450,6 +450,29 @@ test('a grade records the lecturer who set it', async () => {
   await assertFails(setDoc(doc(student(), 'groups/acc-g/grades/acc-stu'), { ...grade, lecturerId: 'acc-stu' }));
 });
 
+test('PEER-59: students read grades and overrides only once they are released', async () => {
+  await seedAccess({ unlocked: true });
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'groups/acc-g/grades/acc-stu'), { grade: 7, lecturerId: 'acc-lec' });
+    await setDoc(doc(db, 'groups/acc-g/overrides/o-rel'), { grade: 7, lecturerId: 'acc-lec' });
+    await updateDoc(doc(db, 'groups/acc-g'), { gradesReleased: false });
+  });
+  for (const path of ['groups/acc-g/grades/acc-stu', 'groups/acc-g/overrides/o-rel']) {
+    await assertFails(getDoc(doc(student(), path)));
+    await assertSucceeds(getDoc(doc(lecturer(), path)));
+  }
+  // Nobody releases them from the browser, nor hides them again.
+  await assertFails(updateDoc(doc(student(), 'groups/acc-g'), { gradesReleased: true }));
+  await assertFails(updateDoc(doc(lecturer(), 'groups/acc-g'), { gradesReleased: true }));
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'groups/acc-g'), { gradesReleased: true });
+  });
+  await assertFails(updateDoc(doc(lecturer(), 'groups/acc-g'), { gradesReleased: false }));
+  await assertSucceeds(getDoc(doc(student(), 'groups/acc-g/grades/acc-stu')));
+  await assertSucceeds(getDoc(doc(student(), 'groups/acc-g/overrides/o-rel')));
+});
+
 test('users read and write only their own fcmTokens', async () => {
   await seedAccess();
   const token = { platform: 'web', createdAt: serverTimestamp() };

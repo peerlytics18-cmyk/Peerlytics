@@ -101,15 +101,20 @@ const isoOf = (at) => {
 /**
  * One row per member and group: the grade a lecturer saved, or null. Students get only their own.
  * PEER-57: lecturers also get what the grade export needs (group, hand-in, suggested grade, override).
+ * PEER-59: a student's grade stays null with `released: false` until the lecturer releases the group's grades.
  */
 export async function readGrades(db, groups, viewer) {
   const perGroup = await Promise.all(
     groups.map(async (g) => {
       const saved = new Map();
+      let released = true;
       if (viewer.role === 'lecturer') {
         const snap = await db.collection('groups').doc(g.id).collection('grades').get();
         snap.docs.forEach((d) => saved.set(d.id, d.data()));
       } else if (g.members.some((m) => m.uid === viewer.uid)) {
+        const group = await db.collection('groups').doc(g.id).get();
+        released = group.get('gradesReleased') !== false;
+        if (!released) return [{ id: `${g.id}:${viewer.uid}`, studentName: g.members.find((m) => m.uid === viewer.uid).name, assignmentTitle: g.assignmentTitle, grade: null, released: false }];
         const own = await db.collection('groups').doc(g.id).collection('grades').doc(viewer.uid).get();
         if (own.exists) saved.set(viewer.uid, own.data());
       }
@@ -119,7 +124,7 @@ export async function readGrades(db, groups, viewer) {
           const record = saved.get(m.uid) || {};
           const grade = typeof record.grade === 'number' ? record.grade : null;
           const row = { id: `${g.id}:${m.uid}`, studentName: m.name, assignmentTitle: g.assignmentTitle, grade };
-          if (viewer.role !== 'lecturer') return row;
+          if (viewer.role !== 'lecturer') return { ...row, released };
           return {
             ...row,
             groupName: g.individual ? '' : g.name || '',
