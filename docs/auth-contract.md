@@ -236,7 +236,12 @@ Only a super admin; every change writes an `auditLog` entry in the same transact
 | `POST /api/billing/subscriptions/:id/seats` | `{ seats, reason? }` | An invoice for more students and their words |
 | `POST /api/billing/subscriptions/:id/suspend`, `/resume`, `/cancel` | `{ reason }` | Cancel only while it waits for payment |
 | `POST /api/billing/invoices/:no/pay` | `{ amountNu, paidOn, bankRef }` | Records the bank transfer: the exact total, a day not in the future, a bank reference used once (`paymentJournals`). Only then does the subscription start, or the words or seats get added, and the college admins are told. `409 DATES_OVERLAP` when a paid subscription would overlap another active or suspended one (resuming checks the same) |
+| `POST /api/billing/subscriptions/:id/adjust` | `{ words, reason }` | PEER-74: gives words back (+) or takes them away (−) without an invoice. `409 BELOW_USED` below what is used or being checked |
+| `PUT /api/billing/ai-pricing` | `{ pangramUsdPer1000Words, openaiInputUsdPer1M, openaiOutputUsdPer1M, usdToNu, rateOn, monthlyCapUsd }` | PEER-74: prices in US dollars, the rate with its day, the monthly limit (null: none) |
+| `PUT /api/billing/ai-spend/:month/billed` | `{ pangramUsd, openaiUsd, note? }` | PEER-74: what the providers billed for a month, for reconciliation. `400 FUTURE_MONTH` |
 | `POST /api/billing/invoices/:no/void` | `{ reason }` | An unpaid invoice is cancelled; a pending subscription it was for is cancelled too |
+
+`GET /api/lecturer/ai-words` (lecturer, PEER-74): `{ subscription: { startsAt, endsAt, pool } | null, words, checks, byCourse: [{ courseId, words, checks }] }`, only the caller's own words in their institution's running subscription (the institution comes from the token).
 
 ## Pilot testing (PEER-52)
 

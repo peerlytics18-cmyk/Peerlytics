@@ -61,6 +61,7 @@ async function call(method, path, { token, body } = {}) {
 }
 
 const PLAN = { name: 'Semester', pricePerStudent: 250, wordsPerStudent: 3_000, extraPer1000: 60, semesterStart: '2027-02-15', semesterEnd: '2027-06-30', maxStudents: null };
+const PRICING = { pangramUsdPer1000Words: 0.5, openaiInputUsdPer1M: 0.25, openaiOutputUsdPer1M: 2, usdToNu: 86.5, rateOn: '2026-12-01', monthlyCapUsd: null };
 const SUB = { collegeId: 'cst', planId: 'p1', seats: 120, startOn: '2027-02-15', endOn: '2027-06-30' };
 
 const SUPER_ROUTES = [
@@ -92,6 +93,9 @@ const SUPER_ROUTES = [
   ['POST', '/api/billing/pilots', { name: 'Pilot College', email: 'head@x.bt', seats: 50, wordsPerStudent: 2_000, days: 30 }],
   ['POST', '/api/billing/pilots/p1/remove', { reason: 'Finished' }],
   ['POST', '/api/billing/legacy/clear', { confirm: 'DELETE', reason: 'All tests' }],
+  ['POST', '/api/billing/subscriptions/s1/adjust', { words: -500, reason: 'Counted twice' }],
+  ['PUT', '/api/billing/ai-pricing', PRICING],
+  ['PUT', '/api/billing/ai-spend/2026-11/billed', { pangramUsd: 12.5, openaiUsd: 0.75 }],
 ];
 
 const COLLEGE_ROUTES = [
@@ -426,4 +430,30 @@ test('pilots and old records: deleting needs the word and a reason; a pilot has 
     assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(body));
   }
   assert.equal(calls.length, 0);
+});
+
+describe('AI costs (PEER-74)', () => {
+  test('prices, the rate with its day and the cap are checked; billed amounts need a real month', async () => {
+    const bad = async (method, path, body) => (await call(method, path, { token: 'super', body })).status;
+    assert.equal(await bad('PUT', '/api/billing/ai-pricing', { ...PRICING, usdToNu: 0 }), 400);
+    assert.equal(await bad('PUT', '/api/billing/ai-pricing', { ...PRICING, rateOn: '1 Dec' }), 400);
+    assert.equal(await bad('PUT', '/api/billing/ai-pricing', { ...PRICING, pangramUsdPer1000Words: -1 }), 400);
+    assert.equal(await bad('PUT', '/api/billing/ai-pricing', { ...PRICING, extra: 1 }), 400);
+    assert.equal(await bad('PUT', '/api/billing/ai-spend/2026-13/billed', { pangramUsd: 1, openaiUsd: 1 }), 404);
+    assert.equal(await bad('PUT', '/api/billing/ai-spend/2026-11/billed', { pangramUsd: '1', openaiUsd: 1 }), 400);
+    assert.equal(await bad('POST', '/api/billing/subscriptions/s1/adjust', { words: 0, reason: 'Nothing' }), 400);
+    assert.equal(await bad('POST', '/api/billing/subscriptions/s1/adjust', { words: 1.5, reason: 'Half' }), 400);
+    assert.equal(await bad('POST', '/api/billing/subscriptions/s1/adjust', { words: 100 }), 400);
+    assert.equal(calls.length, 0);
+    const ok = await call('PUT', '/api/billing/ai-spend/2026-11/billed', { token: 'super', body: { pangramUsd: 3, openaiUsd: 0.5 } });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(calls[0].args.slice(0, 2), ['2026-11', { pangramUsd: 3, openaiUsd: 0.5, note: '' }]);
+  });
+
+  test("a lecturer reads only their own words, at their own institution from the token", async () => {
+    const res = await call('GET', '/api/lecturer/ai-words', { token: 'lecturer' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(calls[0], { method: 'lecturerWords', args: [{ uid: 'le', collegeId: 'cst' }] });
+    for (const token of ['student', 'college', 'super']) assert.equal((await call('GET', '/api/lecturer/ai-words', { token })).status, 403);
+  });
 });

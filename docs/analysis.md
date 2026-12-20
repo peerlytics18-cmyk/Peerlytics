@@ -14,6 +14,10 @@ Work handed in from workspaces made under an institution's semester subscription
 
 A semester subscription has a **word pool** (PEER-73): the number of students paid for × the plan's words per student, plus any extra words bought. Each hand-in uses the words sent to the paid services × 2 (the AI detector and the writing analysis), never more than `ANALYSIS_MAX_WORDS` per service. The words are reserved in a transaction before the services are called (`backend/src/billing/meter.js`), settled with the words really sent, and released when nothing answered; a reservation left behind by a crash is released by the hourly job after 15 minutes. When too few words are left, the work is handed in without the AI part and the report says why. Usage per month, lecturer and module is kept in `usage/{collegeId}/months/{yyyy-mm}`, which the college admin sees under Usage.
 
+When the pool has words for one service but not both, only the writing analysis (OpenAI) runs, the AI detector is skipped and the report says the words were nearly used up (PEER-74).
+
+**Costs (PEER-74).** Every analysis that billed something writes a write-once `aiUsage` record with the Pangram words and OpenAI tokens and their cost in US dollars and ngultrum, at the prices and dated exchange rate a super admin entered on the AI costs screen. No prices: the record has no cost, and nothing is guessed. Before any paid call, the month's spending (`aiSpend/{yyyy-mm}`) is compared with the monthly limit; at the limit the work is handed in without the AI check (`SPEND_CAP`) until next month or until the limit is raised.
+
 There are no paid checks of a single document any more; they were removed in PEER-73.
 
 ## Rules

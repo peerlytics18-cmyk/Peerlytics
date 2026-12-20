@@ -132,7 +132,7 @@ test('when the plan has ended, or the analysis breaks, the work still goes throu
 });
 
 test('when the words are used up the work goes through without the AI, and says why', async () => {
-  await db.doc(SUB).update({ wordsUsed: 10_000 - WORDS + 1 });
+  await db.doc(SUB).update({ wordsUsed: 10_000 - WORDS / 2 + 1 }); // too few even for one service (PEER-74)
   const { report } = await submit();
   assert.equal(calls.length, 0);
   assert.match(report.aiUnavailableMessage, /AI-check words are used up/);
@@ -140,6 +140,19 @@ test('when the words are used up the work goes through without the AI, and says 
   await assert.rejects(store().recheck(lecturer, 'g1', 'sub_g1_f1'), { code: 'POOL_EMPTY' });
   await db.doc(SUB).update({ wordsTotal: 20_000 }); // a top-up was paid
   await store().recheck(lecturer, 'g1', 'sub_g1_f1'); // the refused try did not use up the re-check
+});
+
+test('PEER-74: a low pool checks the writing only; what the services billed is recorded with the hand-in', async () => {
+  await db.doc(SUB).update({ wordsUsed: 10_000 - WORDS / 2 }); // words for one service, not two
+  answer = () => ({
+    report: { id: 'x', scores: { aiUsageScore: 0 }, aiEvaluation: 'available', aiDetectionAvailable: false, writingAnalysisAvailable: true, feedback: {} },
+    usage: { pangramWords: 0, openaiInputTokens: 700, openaiOutputTokens: 90 },
+  });
+  await submit();
+  assert.equal(calls[0].options.detection, false);
+  assert.equal((await read(SUB)).wordsUsed, 10_000, 'only the writing analysis was counted');
+  const [rec] = (await db.collection('aiUsage').get()).docs.map((d) => d.data());
+  assert.deepEqual([rec.kind, rec.groupId, rec.fileId, rec.words, rec.detection, rec.openaiInputTokens, rec.lecturerId], ['check', 'g1', 'f1', WORDS / 2, false, 700, 'lec-1']);
 });
 
 test('a lecturer re-checks once; the old report stays and a failed try is not counted', async () => {

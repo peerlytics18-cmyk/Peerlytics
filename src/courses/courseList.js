@@ -48,3 +48,24 @@ export function lecturerSummary({ classes = [], courses = [], submissions = [], 
     deadlines: upcomingDeadlines(courses, max),
   };
 }
+
+/**
+ * PEER-74: a lecturer's AI-check words this semester (GET /api/lecturer/ai-words), with each
+ * module named by its code. null when there is nothing to show.
+ */
+export function aiWordsSummary(aiWords, courses = []) {
+  if (!aiWords) return null;
+  if (!aiWords.subscription) return { running: false };
+  const names = new Map(courses.map((c) => [c.id, c.code || c.title || c.id]));
+  const pool = aiWords.subscription.pool || { total: 0, used: 0, left: 0, share: 0 };
+  return {
+    running: true,
+    words: Number(aiWords.words) || 0,
+    checks: Number(aiWords.checks) || 0,
+    left: pool.left,
+    total: pool.total,
+    percent: Math.round((pool.share || 0) * 100),
+    low: pool.total > 0 && pool.share >= 0.8,
+    modules: (aiWords.byCourse || []).slice(0, 4).map((c) => ({ id: c.courseId || 'none', name: c.courseId ? names.get(c.courseId) || 'A module' : 'Workspaces', words: c.words })),
+  };
+}

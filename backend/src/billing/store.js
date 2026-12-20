@@ -13,6 +13,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { DAY_MS, emailMatchesDomain, isRunning, monthKey, monthsBetween, poolOf, subscriptionState, toMillis } from '../../../src/utils/billing.js';
 import { applyRole, claimsToRole } from '../auth/roles.js';
 import { resetTwoStep } from '../auth/two-step.js';
+import { aiCostMethods } from './aiCosts.js';
 import { subscriptionMethods } from './subscriptions.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
@@ -276,6 +277,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     auditEntry,
     ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds: () => superAdminIds(db) }),
     ...subscriptionMethods({ db, fail, auditRef, auditEntry, now, requireCollege }),
+    ...aiCostMethods({ db, fail, auditRef, auditEntry, now }),
     ...pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCollege, requireCollege, accountByEmail, sendInviteEmail, commitAll, removeAccount }),
 
     /** Write one auditLog entry on its own (role changes in auth/routes.js). */

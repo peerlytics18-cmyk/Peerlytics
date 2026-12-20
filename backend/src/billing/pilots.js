@@ -265,10 +265,11 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         if (profile.exists && wiped.has(profile.get('groupId'))) await ref.update({ groupId: null });
       }
 
-      const [invites, payments, subs] = await Promise.all([
+      const [invites, payments, subs, aiUsage] = await Promise.all([
         col('lecturerInvites').where('collegeId', '==', collegeId).get(),
         col('invoices').where('collegeId', '==', collegeId).get(),
         col('subscriptions').where('collegeId', '==', collegeId).get(),
+        col('aiUsage').where('collegeId', '==', collegeId).get(), // PEER-74; the month totals stay
       ]);
       for (const d of subs.docs) await db.recursiveDelete(d.ref); // with its students and reservations
       await db.recursiveDelete(col('usage').doc(collegeId));
@@ -277,7 +278,7 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
       const held = domain && (await domain.get());
       const counts = { accounts: gone.length, keptAccounts: freed.length, classes: classDocs.length, workspaces: wiped.size, payments: payments.size };
       await commitAll([
-        ...[...invites.docs, ...payments.docs].map((d) => (b) => b.delete(d.ref)),
+        ...[...invites.docs, ...payments.docs, ...aiUsage.docs].map((d) => (b) => b.delete(d.ref)),
         ...journalDeletes(db, payments.docs), // PEER-72
         ...(held?.exists && held.get('collegeId') === collegeId ? [(b) => b.delete(domain)] : []),
         (b) => b.set(auditRef(), auditEntry(actor, 'Pilot removed', { target: college.name, reason, details: { collegeId, everyone, ...counts } })),

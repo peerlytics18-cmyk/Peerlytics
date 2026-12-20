@@ -71,7 +71,11 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
         {aiDetectionDown ? (
           <div className="mb-4 p-4 rounded-lg border border-amber-400/40 bg-amber-400/10 flex items-center gap-3">
             <span className="text-amber-400 text-lg leading-none">⚠</span>
-            <div className="font-semibold text-amber-400 text-sm">AI checker is not available right now</div>
+            <div className="font-semibold text-amber-400 text-sm">
+              {metrics.providers?.aiDetector === 'pool-low'
+                ? 'AI detection was skipped: the institution’s AI-check words were nearly used up, so only the writing was checked'
+                : 'AI checker is not available right now'}
+            </div>
           </div>
         ) : (
           <div className={`mb-4 p-4 rounded-lg border flex items-center justify-between ${

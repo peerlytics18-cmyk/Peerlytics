@@ -31,6 +31,7 @@ const SCREENS = {
   'ca-activity': lazy(() => import('./college/Activity')),
   'sa-home': lazy(() => import('./super/Overview')),
   'sa-invoices': lazy(() => import('./super/Invoices')),
+  'sa-costs': lazy(() => import('./super/AiCosts')),
   'sa-subs': lazy(() => import('./super/Subscriptions')),
   'sa-plans': lazy(() => import('./super/Plans')),
   'sa-payment': lazy(() => import('./super/PaymentSettings')),
