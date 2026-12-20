@@ -62,7 +62,7 @@ export default function WorkspacesScreen({
             {isLecturer ? 'Manage your workspaces, invite students, and review submissions.' : 'Your collaborative workspaces. Click a workspace to open its files.'}
           </p>
         </div>
-        <button type="button" onClick={onCreate} disabled={creating}
+        <button type="button" data-tour="ws-new" onClick={onCreate} disabled={creating}
           style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: creating ? 'wait' : 'pointer' }}>
           {creating ? 'Creating…' : '+ New Workspace'}
         </button>

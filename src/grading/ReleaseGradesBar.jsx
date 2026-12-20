@@ -42,7 +42,7 @@ export default function ReleaseGradesBar({ groupId, released, gradedCount, stude
     );
   }
   return (
-    <div style={box}>
+    <div style={box} data-tour="grade-release">
       <div>
         <div style={{ fontSize: 13, fontWeight: 600 }}>Students can’t see these grades yet</div>
         <div style={sub}>

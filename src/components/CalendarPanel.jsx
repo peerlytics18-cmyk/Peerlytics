@@ -120,7 +120,7 @@ export default function CalendarPanel({
         </div>
       )}
 
-      <div className={`flex gap-1 ${tabBg} border rounded-xl p-1 mb-4 w-fit`}>
+      <div role="group" aria-label="Calendar view" className={`flex gap-1 ${tabBg} border rounded-xl p-1 mb-4 w-fit`}>
         {[{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }, { id: 'timeline', label: 'Timeline' }].map((v) => (
           <button
             key={v.id}

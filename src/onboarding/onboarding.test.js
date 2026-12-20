@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   EDITOR_TOUR,
+  MARKING_TOUR,
+  SCREEN_TABS,
+  screenTour,
+  shouldWelcome,
   PRACTICE_START,
   PRACTICE_TASKS,
   practiceDone,
@@ -85,10 +89,10 @@ test('every unfinished line says where to go', () => {
 });
 
 test('only true and known values are kept from the saved progress', () => {
-  assert.deepEqual(cleanOnboarding(null), { checklistDone: false, editorTipsSeen: false, steps: [] });
+  assert.deepEqual(cleanOnboarding(null), { checklistDone: false, editorTipsSeen: false, welcomeSeen: false, markingSeen: false, steps: [] });
   assert.deepEqual(
-    cleanOnboarding({ checklistDone: 'yes', editorTipsSeen: true, steps: ['class', 4, 'x'.repeat(30)], extra: 1 }),
-    { checklistDone: false, editorTipsSeen: true, steps: ['class'] },
+    cleanOnboarding({ checklistDone: 'yes', editorTipsSeen: true, welcomeSeen: true, markingSeen: 1, steps: ['class', 4, 'x'.repeat(30)], extra: 1 }),
+    { checklistDone: false, editorTipsSeen: true, welcomeSeen: true, markingSeen: false, steps: ['class'] },
   );
   assert.equal(cleanOnboarding({ steps: Array.from({ length: 20 }, (_, i) => `s${i}`) }).steps.length, 10);
 });
@@ -192,4 +196,45 @@ test('the practice page says nothing is saved and every task says how', () => {
   const page = read('./PracticeEditor.jsx');
   // No saving, live editing or tracking on the practice page.
   assert.doesNotMatch(page, /firestoreService|services\/api|collab|onPasteLarge|onTypingStart|localStorage/);
+});
+
+// PEER-71: the welcome tour once for everyone, screen tours and the marking tour.
+test('the welcome tour comes once, also to older accounts', () => {
+  assert.equal(shouldWelcome({ enabled: false }), false);
+  // An older account that only had the card tour sees it once...
+  assert.equal(shouldWelcome({ enabled: true, isNew: false, tourSeen: true }), true);
+  // ...and never again after that.
+  assert.equal(shouldWelcome({ enabled: true, isNew: false, tourSeen: true, welcomeSeen: true }), false);
+  assert.equal(shouldWelcome({ enabled: true, isNew: true, tourSeen: false }), true);
+  // A new account that finished it before welcomeSeen existed.
+  assert.equal(shouldWelcome({ enabled: true, isNew: true, tourSeen: true }), false);
+  assert.equal(shouldWelcome({ enabled: true, welcomeSeen: true, forced: true }), true);
+});
+
+test('every screen tour has words for both roles and real targets', () => {
+  const marked = [...SCREEN_TABS.flatMap((tab) => ['student', 'lecturer'].flatMap((r) => screenTour(tab, r)))];
+  for (const s of marked) {
+    assert.equal(typeof s.title, 'string');
+    assert.equal(typeof s.body, 'string');
+    assert.ok(clipNames.includes(s.clip), s.title);
+  }
+  assert.notEqual(screenTour('storage', 'student')[0].body, screenTour('storage', 'lecturer')[0].body);
+  assert.deepEqual(screenTour('nowhere', 'student'), []);
+  const sources = [
+    read('../components/WorkspacesScreen.jsx'), read('../grading/ReleaseGradesBar.jsx'),
+    read('../components/CalendarPanel.jsx'), read('../components/StoragePanel.jsx'),
+  ].join('\n');
+  for (const name of ['ws-new', 'grade-release']) assert.ok(sources.includes(`data-tour="${name}"`), name);
+  for (const label of ['Calendar view', 'Search submissions', 'Show submissions with status']) assert.ok(sources.includes(`aria-label="${label}"`), label);
+  assert.match(read('./HelpMenu.jsx'), /data-tour="header-help"/);
+});
+
+test('the marking tour is fair about AI, authorship and penalties', () => {
+  const text = MARKING_TOUR.map((s) => `${s.title} ${s.body}`).join(' ');
+  assert.match(text, /signal, not proof/);
+  assert.match(text, /not assumed to be its writer/);
+  assert.match(text, /only to the student responsible/);
+  assert.match(text, /not proof of copying/);
+  assert.match(text, /Release grades/);
+  for (const s of MARKING_TOUR) assert.ok(clipNames.includes(s.clip), s.title);
 });

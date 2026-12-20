@@ -24,8 +24,10 @@ export function useOnboarding(user, role) {
   const state = useMemo(() => ({
     checklistDone: saved.checklistDone || local.checklistDone,
     editorTipsSeen: saved.editorTipsSeen || local.editorTipsSeen,
+    welcomeSeen: saved.welcomeSeen || local.welcomeSeen,
+    markingSeen: saved.markingSeen || local.markingSeen,
     steps: [...new Set([...saved.steps, ...local.steps])],
-  }), [saved.checklistDone, local.checklistDone, saved.editorTipsSeen, local.editorTipsSeen, saved.steps.join(), local.steps.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [saved.checklistDone, local.checklistDone, saved.editorTipsSeen, local.editorTipsSeen, saved.welcomeSeen, local.welcomeSeen, saved.markingSeen, local.markingSeen, saved.steps.join(), local.steps.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useCallback((patch) => {
     if (!uid) return;
@@ -53,5 +55,7 @@ export function useOnboarding(user, role) {
     markSteps,
     dismissChecklist: useCallback(() => save({ checklistDone: true }), [save]),
     seeTips: useCallback(() => save({ editorTipsSeen: true }), [save]),
+    seeWelcome: useCallback(() => save({ welcomeSeen: true }), [save]), // PEER-71
+    seeMarking: useCallback(() => save({ markingSeen: true }), [save]),
   };
 }
