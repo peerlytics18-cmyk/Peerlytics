@@ -122,7 +122,7 @@ export const EDITOR_TOUR = Object.freeze([
   { chapter: 'Finish', target: 'doc-aicheck', optional: true, clip: 'ai', title: 'AI check', body: 'Check this document’s writing and AI before you hand in. AI detection is a signal, not proof.' },
   { chapter: 'Finish', target: 'doc-submit', optional: true, clip: 'submit', title: 'Hand in', body: 'When your group is ready, one person submits before the deadline. Your lecturer can read the work only after that.' },
   { chapter: 'Good to know', clip: 'paste', title: 'What is recorded', body: 'Peerlytics counts your writing time, edits and pastes. It never records the keys you press. Pasted text is noted, so write in your own words.' },
-  { chapter: 'Good to know', target: 'doc-tour', clip: 'done', title: 'That’s the editor', body: 'You can take this tour again any time with the Editor tour button up here.' },
+  { chapter: 'Good to know', target: 'doc-tour', clip: 'done', title: 'That’s the editor', body: 'You can take this tour again any time with the Editor tour button up here. Want to try the tools first? Open the practice page: nothing there is saved.' },
 ]);
 
 /**
@@ -160,4 +160,37 @@ export function placeCard(rect, card, view, gap = 14) {
     return { left: clampX(rect.left + rect.width / 2 - card.width / 2), top: rect.top - gap - card.height, side: 'above' };
   }
   return centre;
+}
+
+// PEER-70: the practice page. A separate editor in a window of its own: nothing typed there is
+// saved, sent anywhere or counted (no live editing, no tracking, no paste events). Each task is
+// ticked from the practice document itself (ProseMirror JSON), so it ticks the moment it is done.
+export const PRACTICE_START = '<p>Practise here. Nothing on this page is saved, tracked or shared.</p><p></p>';
+
+export const PRACTICE_TASKS = Object.freeze([
+  { id: 'heading', label: 'Make a heading', hint: 'Type a title, then pick Heading 1 in the style box, or type / and choose Heading 1.' },
+  { id: 'bold', label: 'Make a word bold', hint: 'Double-click a word, then press Ctrl + B (⌘ + B on a Mac).' },
+  { id: 'list', label: 'Start a bulleted list', hint: 'On an empty line type /bul and press Enter.' },
+  { id: 'check', label: 'Tick a checklist box', hint: 'Type /check, press Enter, write a task, then tick its box.' },
+  { id: 'table', label: 'Insert a table with /', hint: 'On an empty line type /table and press Enter.' },
+  { id: 'link', label: 'Add a link', hint: 'Select some words, press Ctrl + K and type a web address.' },
+]);
+
+/** The ids of the practice tasks done in this document (ProseMirror JSON, doc.toJSON()). */
+export function practiceDone(json) {
+  const done = new Set();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'heading') done.add('heading');
+    if (node.type === 'bulletList' || node.type === 'orderedList') done.add('list');
+    if (node.type === 'taskItem' && node.attrs?.checked === true) done.add('check');
+    if (node.type === 'table') done.add('table');
+    for (const mark of node.marks || []) {
+      if (mark.type === 'bold' && String(node.text || '').trim()) done.add('bold');
+      if (mark.type === 'link' && mark.attrs?.href) done.add('link');
+    }
+    (node.content || []).forEach(walk);
+  };
+  walk(json);
+  return PRACTICE_TASKS.map((t) => t.id).filter((id) => done.has(id));
 }
