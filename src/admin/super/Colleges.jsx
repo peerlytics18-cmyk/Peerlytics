@@ -1,11 +1,13 @@
 // Super admin: colleges, universities and schools, and the admins who run them. PEER-36: edit an
 // institution's name, type and domain, or remove one nothing depends on any more (the backend
-// refuses while it has a running plan, a payment waiting, lecturers, classes or workspaces).
+// refuses while it has a running, upcoming or suspended subscription, an unpaid invoice, lecturers,
+// classes or workspaces). PEER-73: the Subscription column shows its current semester subscription.
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
 import { getAllLecturers, getUsersByIds, subscribeColleges, subscribePendingRequests, subscribeSubscriptions } from '../../firebase/firestoreService';
-import { INSTITUTION_TYPES, emailMatchesDomain, isCovered, normalizeDomain, subscriptionState, toMillis } from '../../utils/billing.js';
-import { STATUS_PILL, collegeFormErrors, reasonError } from '../adminLogic';
+import { INSTITUTION_TYPES, emailMatchesDomain, normalizeDomain, toMillis } from '../../utils/billing.js';
+import { collegeFormErrors, reasonError } from '../adminLogic';
+import { STATUS_PILL, currentSubscription } from '../billingLogic';
 import Icon from '../icons';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useApi, useLive } from '../ui';
 
@@ -33,7 +35,9 @@ export default function Colleges() {
   if (colleges.loading) return <Loading />;
 
   const names = new Map(Object.entries(people.data?.admins || {}).map(([id, u]) => [id, u.name || u.email]));
-  const subOf = new Map((subs.data || []).map((s) => [s.id, s]));
+  const subsOf = new Map();
+  for (const s of subs.data || []) if (s.kind === 'semester') subsOf.set(s.collegeId, [...(subsOf.get(s.collegeId) || []), s]);
+  const currentOf = (collegeId) => currentSubscription(subsOf.get(collegeId) || []);
   const rows = [...(colleges.data || [])].sort((a, b) => a.name.localeCompare(b.name));
 
   const add = async () => {
@@ -129,12 +133,12 @@ export default function Colleges() {
             <div className="tw">
               <table className="table">
                 <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Email domain</th><th scope="col">Admins</th><th scope="col">Plan</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+                  <tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Email domain</th><th scope="col">Admins</th><th scope="col">Subscription</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody>
                   {rows.map((c) => {
-                    const state = subscriptionState(subOf.get(c.id) || null);
-                    const pill = STATUS_PILL[state.status];
+                    const current = currentOf(c.id);
+                    const pill = STATUS_PILL[current?.state.status || 'none'] || STATUS_PILL.none;
                     const admins = (c.adminUids || []).map((uid) => names.get(uid) || uid);
                     return (
                       <tr key={c.id}>
@@ -142,7 +146,7 @@ export default function Colleges() {
                         <td>{typeLabel(c.type)}</td>
                         <td className="mono">{c.emailDomain ? `@${c.emailDomain}` : <span className="s">None</span>}</td>
                         <td>{admins.length ? admins.join(', ') : <span className="s">None yet</span>}</td>
-                        <td><Pill tone={pill.tone}>{pill.label}</Pill></td>
+                        <td><Pill tone={pill.tone}>{pill.label}</Pill>{current?.plan?.name && <span className="s">{current.plan.name}</span>}</td>
                         <td>
                           <div className="acts">
                             <Button size="sm" variant="secondary" onClick={() => { setAppointing({ college: c, email: '', reason: '' }); setErrors({}); }}>Appoint admin</Button>
@@ -168,7 +172,7 @@ export default function Colleges() {
         >
           {reviewing.approve ? (
             <>
-              <p style={{ margin: 0 }}>{reviewing.request.email} becomes its admin and can then choose a plan. Paid features start only when you approve a payment or grant a plan.</p>
+              <p style={{ margin: 0 }}>{reviewing.request.email} becomes its admin. AI checks start only once you issue a semester subscription and its invoice is paid.</p>
               {reviewing.request.emailDomain && !emailMatchesDomain(reviewing.request.email, reviewing.request.emailDomain) && (
                 <Banner tone="warn" title={`This address is not at @${reviewing.request.emailDomain}.`}>Check with the institution that this person speaks for it.</Banner>
               )}
@@ -225,7 +229,7 @@ export default function Colleges() {
       )}
 
       {removing && (() => {
-        const running = isCovered(subscriptionState(subOf.get(removing.college.id) || null));
+        const running = (subsOf.get(removing.college.id) || []).some((sub) => ['running', 'ending', 'scheduled', 'suspended'].includes(currentSubscription([sub]).state.status));
         const lecturers = lecturersOf(removing.college.id);
         const blocked = running || lecturers > 0;
         return (
@@ -236,12 +240,12 @@ export default function Colleges() {
           >
             {blocked ? (
               <Banner tone="warn" title="It can't be removed yet.">
-                {running ? 'It has a running plan: revoke it in Subscriptions first. ' : ''}
+                {running ? 'It has a running, upcoming or suspended subscription: cancel or let it end first. ' : ''}
                 {lecturers > 0 ? `It has ${lecturers} lecturer${lecturers === 1 ? '' : 's'}: change their role in Users first.` : ''}
               </Banner>
             ) : (
               <Banner tone="warn" title="This can't be undone.">
-                Its admins become free accounts and are signed out. Its seats, open invitations, email domain and plan record are deleted. Payments and the audit log are kept. Classes or workspaces still at the institution stop the removal.
+                Its admins become free accounts and are signed out. Its open invitations and email domain are deleted. Subscriptions, invoices and the audit log are kept as records. An unpaid invoice, classes or workspaces still at the institution stop the removal.
               </Banner>
             )}
             <Field label="Reason (written to the audit log)" error={errors.reason}>
@@ -260,7 +264,7 @@ export default function Colleges() {
           onClose={() => setAppointing(null)}
           footer={<><Button variant="secondary" onClick={() => setAppointing(null)}>Cancel</Button><Button onClick={appoint} disabled={busy}>Appoint</Button></>}
         >
-          <p style={{ margin: 0 }}>The person must already have a Peerlytics account. The admin manages seats and payments but never sees student documents or grades.</p>
+          <p style={{ margin: 0 }}>The person must already have a Peerlytics account. The admin sees the subscription, invoices and usage but never student documents or grades.</p>
           <Field label="Their email address" hint={appointing.college.emailDomain ? `Must end in @${appointing.college.emailDomain}.` : undefined} error={errors.email}>
             <input type="email" value={appointing.email} onChange={(e) => setAppointing((a) => ({ ...a, email: e.target.value }))} />
           </Field>

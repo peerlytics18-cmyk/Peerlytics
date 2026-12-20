@@ -1,7 +1,7 @@
 // Request bodies for the billing and college admin routes (routes.js). Strict: unknown fields
 // are rejected.
 import { z } from 'zod';
-import { CHECK_PRICE, INSTITUTION_TYPES, MAX_GRACE_DAYS, MAX_PAYMENT_APPS, PAYMENT_APP_MAX, PAYMENT_METHODS, REFERENCE_PATTERN, monthsBetween, normalizeDomain } from '../../../src/utils/billing.js';
+import { BANK_REF_PATTERN, INSTITUTION_TYPES, WORDS_UNIT, monthsBetween, normalizeDomain } from '../../../src/utils/billing.js';
 
 const reason = z.string().trim().min(3, 'Give a reason.').max(500);
 const optionalReason = z.string().trim().max(500).optional();
@@ -25,36 +25,60 @@ export const removeLecturerBody = z.object({ successorId: successorId.optional()
 // PEER-42: deleting your own account; the word is typed by the person, as in the admin screens.
 export const deleteOwnAccountBody = z.object({ confirm: z.literal('DELETE') }).strict();
 export const handOverBody = z.object({ reason, successorId }).strict();
-export const extendBody = z.object({ reason: optionalReason }).strict();
 
+// PEER-73: a plan is a price and words per student for a semester. Optional: the price of 1,000
+// extra words, the semester's dates and the most students it may have.
+const words = z.number().int().min(0).max(10_000_000);
+const optionalDay = isoDay.nullable().default(null);
 export const planBody = z
   .object({
     name,
-    price: money,
-    days: z.number().int().min(1).max(1_000),
-    seats: z.number().int().min(1).max(10_000),
-    students: z.number().int().min(1).max(1_000_000),
-    aiPerMonth: z.number().int().min(0).max(10_000_000),
-    hidden: z.boolean().default(false),
+    pricePerStudent: money,
+    wordsPerStudent: words.min(WORDS_UNIT / 10, 'Give each student at least 100 words.'),
+    extraPer1000: money.nullable().default(null),
+    semesterStart: optionalDay,
+    semesterEnd: optionalDay,
+    maxStudents: z.number().int().min(1).max(1_000_000).nullable().default(null),
+  })
+  .strict()
+  .refine((p) => Boolean(p.semesterStart) === Boolean(p.semesterEnd), { message: 'Give both semester dates, or neither.', path: ['semesterEnd'] })
+  .refine((p) => !p.semesterStart || p.semesterEnd >= p.semesterStart, { message: 'The semester ends before it starts.', path: ['semesterEnd'] });
+export const archiveBody = z.object({ archived: z.boolean() }).strict();
+
+const dates = {
+  startOn: isoDay,
+  endOn: isoDay,
+};
+const datesInOrder = (b) => b.endOn >= b.startOn && Date.parse(b.endOn) - Date.parse(b.startOn) <= 2 * 366 * 86_400_000;
+const seats = z.number().int().min(1).max(100_000);
+export const subscriptionBody = z
+  .object({ collegeId: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/), planId: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/), seats, ...dates, reason: optionalReason })
+  .strict()
+  .refine(datesInOrder, { message: 'The end must be after the start, within two years.', path: ['endOn'] });
+export const renewBody = z
+  .object({ seats: seats.optional(), ...dates, reason: optionalReason })
+  .strict()
+  .refine(datesInOrder, { message: 'The end must be after the start, within two years.', path: ['endOn'] });
+export const topUpBody = z.object({ words: words.min(1), pricePer1000: money.optional(), reason: optionalReason }).strict();
+export const seatsBody = z.object({ seats, reason: optionalReason }).strict();
+// The bank transfer that pays an invoice. The bank reference is unique (journals.js).
+export const invoicePaymentBody = z
+  .object({
+    amountNu: money,
+    paidOn: isoDay,
+    bankRef: z.string().trim().toUpperCase().regex(BANK_REF_PATTERN, 'Use the journal number or reference from the bank statement.'),
   })
   .strict();
+export const clearLegacyBody = z.object({ confirm: z.literal('DELETE'), reason }).strict();
 
 export const settingsBody = z
   .object({
     accountName: z.string().trim().min(2).max(120),
     accountNumber: z.string().trim().regex(/^[0-9 -]{6,30}$/, 'Use digits, spaces or hyphens.'),
     bank: z.string().trim().min(2).max(120),
-    verificationMessage: z.string().trim().min(3).max(300),
-    checkPrice: z.number().int().min(1).max(100_000).default(CHECK_PRICE), // one AI check without a plan
-    graceDays: z.number().int().min(0).max(MAX_GRACE_DAYS),
+    dueDays: z.number().int().min(0).max(90).default(14), // an invoice is due this many days after it is issued
+    invoiceNote: z.string().trim().max(1_000).default(''), // printed at the bottom of every invoice
     refundPolicy: z.string().trim().min(3).max(2_000),
-    // PEER-36: the apps payers can choose. Checked against on every payment.
-    paymentApps: z
-      .array(z.string().trim().min(2, 'Each app needs a name.').max(PAYMENT_APP_MAX))
-      .min(1, 'Keep at least one app.')
-      .max(MAX_PAYMENT_APPS)
-      .refine((list) => new Set(list.map((a) => a.toLowerCase())).size === list.length, 'Each app can be listed once.')
-      .default([...PAYMENT_METHODS]),
     reason: optionalReason,
   })
   .strict();
@@ -97,14 +121,12 @@ export const pilotBody = z
     name: z.string().trim().min(2).max(200),
     type: z.enum(INSTITUTION_TYPES).default('college'),
     email, // its admin
-    seats: z.number().int().min(1).max(500),
-    students: z.number().int().min(1).max(10_000),
-    aiPerMonth: z.number().int().min(0).max(10_000),
+    seats: z.number().int().min(1).max(10_000), // students
+    wordsPerStudent: words,
     days: z.number().int().min(1).max(365),
   })
   .strict();
 export const removePilotBody = z.object({ reason, everyone: z.boolean().default(false) }).strict();
-export const clearPaymentsBody = z.object({ confirm: z.literal('DELETE'), count: z.number().int().min(1), reason }).strict();
 export const studentInviteBody = z.object({ email, classId: idParam.nullable().optional() }).strict();
 // PEER-54: a list of students from a CSV file, at most 100 at a time.
 export const studentBatchBody = z.object({ students: z.array(studentInviteBody).min(1).max(100) }).strict();
@@ -113,33 +135,9 @@ export const appointBody = z
   .object({ email, reason })
   .strict();
 
-export const grantBody = z
-  .object({
-    collegeId: idParam,
-    planId: idParam,
-    days: z.number().int().min(1).max(1_000),
-    reason,
-  })
-  .strict();
-
 export const suspendBody = z.object({ suspended: z.boolean(), reason }).strict();
 // PEER-35: an admin edits an account's name (email and role change elsewhere).
 export const accountEditBody = z.object({ name }).strict();
-
-export const paymentBody = z
-  .object({
-    planId: idParam,
-    reference: z.string().regex(REFERENCE_PATTERN, 'Use the reference shown on the payment step.'),
-    journalNo: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9-]{6,30}$/, "Use the journal number from your bank app's success screen."),
-    amount: money,
-    method: z.string().trim().min(2).max(PAYMENT_APP_MAX), // the app it was paid with; must be in Payment settings (PEER-36)
-    paidOn: isoDay,
-  })
-  .strict();
 
 // What the college admin's Usage and Activity log filter by (PEER-51).
 export const MAX_USAGE_MONTHS = 12;
@@ -159,7 +157,3 @@ export const activityQuery = z
   .strict()
   .refine((q) => !q.from || !q.to || q.from <= q.to, 'The start date is after the end date.');
 
-// One AI check for one document (singleChecks.js): a plan payment without the plan.
-const fileId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
-export const checkPaymentBody = paymentBody.omit({ planId: true }).extend({ fileId });
-export const checkInfoQuery = z.object({ fileId }).strict();

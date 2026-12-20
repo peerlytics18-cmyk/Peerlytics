@@ -1,49 +1,30 @@
-// Billing rules shared by the website (admin screens) and the backend (billing routes), so the
-// period an approval preview shows is the period the server stores. No Firebase imports: the
-// backend loads this file and node --test runs it directly.
+// Billing rules shared by the website (admin screens) and the backend (billing routes), so what a
+// screen shows is what the server stores. No Firebase imports: the backend loads this file and
+// node --test runs it directly.
+//
+// PEER-73: an institution buys a subscription for a semester: a number of student seats, each with
+// a number of AI-check words. The words of all seats make one pool the whole institution shares.
+// Every bill is an invoice; a super admin records the bank transfer that pays it, and only then
+// does it count (a subscription becomes active, a top-up adds words, more seats add seats).
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const ENDING_SOON_DAYS = 7;
-export const PLAN_MONTH_DAYS = 30; // plans are sold by the month, and AI checks are counted by it
-export const LIMIT_WARNING = 0.8; // warn when this share of a plan's limit is used
-export const MAX_GRACE_DAYS = 30;
-export const EXTEND_DAYS = 30;
+export const LIMIT_WARNING = 0.8; // warn when this share of a pool is used
 // Free accounts: this many workspaces of their own, with this many students in each.
 export const FREE_WORKSPACES = 2;
 export const FREE_PEOPLE = 5;
-// Students in a workspace made by a lecturer with a seat in a running plan.
+// Students in a workspace made by a lecturer at an institution with a running subscription.
 export const PAID_PEOPLE = 10;
 // An assignment: this many groups at most, and this many students in each at most.
 export const MAX_GROUPS = 60;
 export const MAX_GROUP_SIZE = 10;
-// One AI check covers this many words; longer work uses more checks, because the services charge by length.
-export const WORDS_PER_CHECK = 2_000;
-// One AI check for one workspace, bought without a plan (backend/src/billing/singleChecks.js).
-export const CHECK_PRICE = 100; // Nu., until Payment settings say otherwise
-export const CHECK_MAX_WORDS = 10_000;
-export const APPROVAL_TIME = 'about 30 minutes to 1 hour';
+// Words are sold and topped up by the thousand.
+export const WORDS_UNIT = 1_000;
 export const INSTITUTION_TYPES = ['college', 'university', 'school'];
-export const REFERENCE_PATTERN = /^PL-[A-HJ-NP-Z2-9]{4}$/;
-// The app a payment was made with. Every payment goes into the one account set in Payment settings.
-// The default list; a super admin can change it in Payment settings (PEER-36, `paymentApps`).
-export const PAYMENT_METHODS = ['mBoB (Bank of Bhutan)', 'mPAY (BNB)', 'TPay (T Bank)', 'Druk PNB mBanking', 'BDBL mBanking', 'DK Bank', 'Other'];
-export const MAX_PAYMENT_APPS = 15;
-export const PAYMENT_APP_MAX = 60;
-
-/** The apps payers can choose: the list saved in Payment settings, or the default list. */
-export function paymentAppsOf(settings) {
-  const list = Array.isArray(settings?.paymentApps)
-    ? settings.paymentApps.map((a) => String(a || '').trim()).filter(Boolean)
-    : [];
-  return list.length ? [...new Set(list)] : [...PAYMENT_METHODS];
-}
-export const REJECT_REASONS = [
-  'Journal number not found in mBoB statement.',
-  'Amount in statement does not match.',
-  'Reference missing from remarks; please contact support.',
-  'Duplicate of an earlier payment.',
-];
-const REFERENCE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1
+export const SUBSCRIPTION_STATUSES = ['pending', 'active', 'expired', 'suspended', 'cancelled'];
+export const INVOICE_KINDS = ['subscription', 'topup', 'seats'];
+// A bank reference or journal number, as the bank app shows it.
+export const BANK_REF_PATTERN = /^[A-Z0-9-]{4,40}$/;
 
 /** Milliseconds since the epoch from a Date, a number, an ISO string or a Firestore Timestamp. */
 export function toMillis(value) {
@@ -56,56 +37,6 @@ export function toMillis(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-/**
- * The period an approval or a grant starts. A subscription that is still running is extended
- * from its end, so no paid days are lost; otherwise the new period starts now.
- */
-export function nextPeriod({ current = null, days, now = Date.now() }) {
-  const end = current && current.status !== 'revoked' ? toMillis(current.endsAt) : null;
-  const startsAt = end != null && end > now ? end : now;
-  return { startsAt, endsAt: startsAt + days * DAY_MS, extendsCurrent: startsAt !== now };
-}
-
-/**
- * Where a subscription stands now: active, ending (within a week), grace (ended, still inside
- * the grace days), expired, revoked or none. daysLeft counts whole days to the end.
- */
-export function subscriptionState(sub, { graceDays = 0, now = Date.now() } = {}) {
-  if (!sub) return { status: 'none', daysLeft: null };
-  if (sub.status === 'revoked') return { status: 'revoked', daysLeft: null };
-  const end = toMillis(sub.endsAt);
-  if (end == null) return { status: 'none', daysLeft: null };
-  const daysLeft = Math.ceil((end - now) / DAY_MS);
-  if (end > now) return { status: daysLeft <= ENDING_SOON_DAYS ? 'ending' : 'active', daysLeft };
-  if (now < end + graceDays * DAY_MS) return { status: 'grace', daysLeft };
-  return { status: 'expired', daysLeft };
-}
-
-/** "month" for a 30-day plan, "year" for 365 days, otherwise "90 days": what a price is for. */
-export function planLength(days) {
-  if (days === PLAN_MONTH_DAYS) return 'month';
-  return days === 365 ? 'year' : `${days} days`;
-}
-
-/**
- * The plan month `now` is in, as { key, endsAt }. It is counted from the day the plan started and not by
- * the calendar, so a 30-day plan bought mid-month gets its AI checks once. Days left over at the
- * end, and grace days, belong to the last month.
- */
-export function planMonth(sub, now = Date.now()) {
-  const start = toMillis(sub.startsAt);
-  const end = toMillis(sub.endsAt);
-  const length = PLAN_MONTH_DAYS * DAY_MS;
-  const last = Math.max(0, Math.floor((end - start) / length) - 1);
-  const n = Math.min(last, Math.max(0, Math.floor((now - start) / length)));
-  return { key: `${start}-${n}`, endsAt: n === last ? end : start + (n + 1) * length };
-}
-
-/** True while the college's lecturers are covered: active, ending soon or in grace. */
-export function isCovered(state) {
-  return ['active', 'ending', 'grace'].includes(state?.status);
-}
-
 /** 'full' at a plan's limit, 'near' from 80% of it, otherwise null. */
 export function limitLevel(used, limit) {
   if (!(limit > 0)) return null;
@@ -113,12 +44,85 @@ export function limitLevel(used, limit) {
   return used >= limit * LIMIT_WARNING ? 'near' : null;
 }
 
-/** A payment reference such as PL-7KQD. `random` returns numbers in [0, 1). */
-export function makeReference(random = Math.random) {
-  let code = '';
-  for (let i = 0; i < 4; i += 1) code += REFERENCE_ALPHABET[Math.floor(random() * REFERENCE_ALPHABET.length)];
-  return `PL-${code}`;
+/** How many words are in a text: runs of characters between spaces. */
+export function countWords(text) {
+  return String(text ?? '').match(/\S+/g)?.length || 0;
 }
+
+/** Words rounded up to the next thousand: 1 -> 1,000; 3,000 -> 3,000; 3,001 -> 4,000. */
+export function roundUpThousands(words) {
+  const n = Math.max(0, Math.ceil(Number(words) || 0));
+  return Math.ceil(n / WORDS_UNIT) * WORDS_UNIT;
+}
+
+/** "2026-12-20" for a time, in UTC. */
+export const isoDay = (value) => new Date(toMillis(value)).toISOString().slice(0, 10);
+
+/** The start of a day ("2026-12-20") and the end of another, in UTC, as a semester's dates. */
+export function semesterBounds(startOn, endOn) {
+  const startsAt = Date.parse(`${startOn}T00:00:00Z`);
+  const endsAt = Date.parse(`${endOn}T00:00:00Z`) + DAY_MS; // the end day is included
+  return { startsAt, endsAt };
+}
+
+/** What a subscription for this plan and number of seats costs, and the words it brings. */
+export function subscriptionQuote(plan, seats) {
+  const n = Math.max(0, Math.floor(Number(seats) || 0));
+  return {
+    seats: n,
+    amountNu: n * (Number(plan?.pricePerStudent) || 0),
+    words: n * (Number(plan?.wordsPerStudent) || 0),
+  };
+}
+
+/** Extra words for a subscription: rounded up to the thousand, at its plan's price per thousand. */
+export function topUpQuote(plan, words) {
+  const rounded = roundUpThousands(words);
+  return { words: rounded, amountNu: (rounded / WORDS_UNIT) * (Number(plan?.extraPer1000) || 0) };
+}
+
+/** An invoice number such as PL-2026-0007, from the year and its count in that year. */
+export function invoiceNumber(year, n) {
+  return `PL-${year}-${String(n).padStart(4, '0')}`;
+}
+
+/**
+ * Where a subscription stands now:
+ *   pending (not paid yet), scheduled (paid, starts later), running, ending (within a week),
+ *   expired, suspended, cancelled or none. daysLeft counts whole days to the end.
+ * An active one past its end date is expired even before the hourly job writes it down.
+ */
+export function subscriptionState(sub, now = Date.now()) {
+  if (!sub) return { status: 'none', daysLeft: null };
+  if (['pending', 'suspended', 'cancelled', 'expired'].includes(sub.status)) return { status: sub.status, daysLeft: null };
+  if (sub.status !== 'active') return { status: 'none', daysLeft: null }; // only a paid (or pilot) subscription runs
+  const start = toMillis(sub.startsAt);
+  const end = toMillis(sub.endsAt);
+  if (start == null || end == null) return { status: 'none', daysLeft: null };
+  if (now >= end) return { status: 'expired', daysLeft: 0 };
+  const daysLeft = Math.ceil((end - now) / DAY_MS);
+  if (now < start) return { status: 'scheduled', daysLeft };
+  return { status: daysLeft <= ENDING_SOON_DAYS ? 'ending' : 'running', daysLeft };
+}
+
+/** True while AI checks and new assignments are allowed under it. */
+export const isRunning = (sub, now = Date.now()) => ['running', 'ending'].includes(subscriptionState(sub, now).status);
+
+/** The running subscription among an institution's, or null. */
+export function runningOf(subs, now = Date.now()) {
+  return (subs || []).find((s) => isRunning(s, now)) || null;
+}
+
+/** A pool's words: total, used, reserved (being checked now), left, and the share used (0..1). */
+export function poolOf(sub) {
+  const total = Math.max(0, Number(sub?.wordsTotal) || 0);
+  const used = Math.max(0, Number(sub?.wordsUsed) || 0);
+  const reserved = Math.max(0, Number(sub?.wordsReserved) || 0);
+  return { total, used, reserved, left: Math.max(0, total - used - reserved), share: total ? Math.min(1, used / total) : 0 };
+}
+
+/** Do two subscriptions' dates overlap? */
+export const overlaps = (a, b) => toMillis(a.startsAt) < toMillis(b.endsAt) && toMillis(b.startsAt) < toMillis(a.endsAt);
 
 /** "2026-11" for a date, in UTC so the server and the website agree on the month. */
 export function monthKey(value = Date.now()) {

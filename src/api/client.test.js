@@ -151,16 +151,12 @@ test('submitting sends only which file or folder, never its text', async () => {
   const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
   assert.deepEqual(await api.submitWork('g/1', { type: 'file', id: 'f1', text: 'mine' }), { report: { id: 'r1' } });
   await api.recheckWork('g1', 'r1');
-  await api.runAiCheck('g1', 'f1');
-  await api.payAiCheck('g1', 'f1', { journalNo: 'JN1' });
   assert.deepEqual(calls.map((c) => [c.url, JSON.parse(c.init.body)]), [
     ['/api/groups/g%2F1/submission', { type: 'file', id: 'f1' }],
     ['/api/groups/g1/recheck', { reportId: 'r1' }],
-    ['/api/groups/g1/ai-check', { fileId: 'f1' }],
-    ['/api/groups/g1/ai-check/payment', { journalNo: 'JN1', fileId: 'f1' }],
   ]);
-  await api.getAiCheck('g1', 'f 1');
-  assert.equal(calls.at(-1).url, '/api/groups/g1/ai-check?fileId=f%201');
+  // PEER-73: students no longer buy a check of one document.
+  for (const name of ['getAiCheck', 'payAiCheck', 'runAiCheck']) assert.equal(api[name], undefined, name);
 });
 
 test('grantExtension encodes the group id in the path', async () => {
@@ -174,13 +170,18 @@ test('the billing and college calls use the right paths, methods and bodies', as
   const { fetchImpl, calls } = stubFetch({ body: {} });
   const api = createApi(createApiClient({ fetchImpl, getUser: () => user('tok') }));
   await api.setUserRole('u1', 'collegeAdmin', { collegeId: 'cst', reason: 'Head of IT' });
-  await api.approvePayment('p/1');
-  await api.rejectPayment('p1', 'Not in statement');
-  await api.grantSubscription({ collegeId: 'cst', planId: 'p', days: 14, reason: 'Pilot' });
-  await api.extendSubscription('cst');
-  await api.revokeSubscription('cst', 'Refund');
+  await api.createSubscription({ collegeId: 'cst', planId: 'p', seats: 10, startOn: '2027-02-15', endOn: '2027-06-30' });
+  await api.payInvoice('PL-2026-0001', { amountNu: 2500, paidOn: '2026-11-05', bankRef: 'JN1' });
+  await api.topUpSubscription('s/1', { words: 5000 });
+  await api.addSubscriptionSeats('s1', { seats: 5, reason: 'Late joiners' });
+  await api.renewSubscription('s1', { startOn: '2027-07-01', endOn: '2027-12-15' });
+  await api.suspendSubscription('s1', 'Bounced');
+  await api.resumeSubscription('s1', 'Paid');
+  await api.cancelSubscription('s1', 'Not wanted');
+  await api.voidInvoice('PL-2026-0002', 'Wrong seats');
   await api.createPlan({ name: 'X' });
   await api.updatePlan('p1', { name: 'X' });
+  await api.archivePlan('p1', true);
   await api.deletePlan('p1');
   await api.savePaymentSettings({ bank: 'BoB' });
   await api.addCollege({ name: 'CST', emailDomain: 'cst.edu.bt' });
@@ -189,22 +190,24 @@ test('the billing and college calls use the right paths, methods and bodies', as
   await api.getCollegeOverview();
   await api.getCollegeLecturers();
   await api.inviteLecturer('n@cst.edu.bt');
-  await api.assignSeat('le1');
-  await api.removeSeat('le1');
   await api.getCollegeCourses();
   await api.getCollegeUsage({ from: '2026-09', to: '2026-11' });
   await api.getCollegeUsage();
   await api.getCollegeActivity({ from: '2026-11-05', to: '' });
-  await api.submitPayment({ planId: 'p' });
   assert.deepEqual(calls.map((c) => [c.init.method ?? 'GET', c.url]), [
     ['POST', '/api/admin/users/u1/role'],
-    ['POST', '/api/billing/payments/p%2F1/approve'],
-    ['POST', '/api/billing/payments/p1/reject'],
-    ['POST', '/api/billing/subscriptions/grant'],
-    ['POST', '/api/billing/subscriptions/cst/extend'],
-    ['POST', '/api/billing/subscriptions/cst/revoke'],
+    ['POST', '/api/billing/subscriptions'],
+    ['POST', '/api/billing/invoices/PL-2026-0001/pay'],
+    ['POST', '/api/billing/subscriptions/s%2F1/top-up'],
+    ['POST', '/api/billing/subscriptions/s1/seats'],
+    ['POST', '/api/billing/subscriptions/s1/renew'],
+    ['POST', '/api/billing/subscriptions/s1/suspend'],
+    ['POST', '/api/billing/subscriptions/s1/resume'],
+    ['POST', '/api/billing/subscriptions/s1/cancel'],
+    ['POST', '/api/billing/invoices/PL-2026-0002/void'],
     ['POST', '/api/billing/plans'],
     ['PUT', '/api/billing/plans/p1'],
+    ['POST', '/api/billing/plans/p1/archive'],
     ['DELETE', '/api/billing/plans/p1'],
     ['PUT', '/api/billing/settings'],
     ['POST', '/api/billing/colleges'],
@@ -213,17 +216,17 @@ test('the billing and college calls use the right paths, methods and bodies', as
     ['GET', '/api/college/overview'],
     ['GET', '/api/college/lecturers'],
     ['POST', '/api/college/invites'],
-    ['PUT', '/api/college/seats/le1'],
-    ['DELETE', '/api/college/seats/le1'],
     ['GET', '/api/college/courses'],
     ['GET', '/api/college/usage?from=2026-09&to=2026-11'],
     ['GET', '/api/college/usage'],
     ['GET', '/api/college/activity?from=2026-11-05'],
-    ['POST', '/api/college/payments'],
   ]);
   assert.deepEqual(JSON.parse(calls[0].init.body), { role: 'collegeAdmin', collegeId: 'cst', reason: 'Head of IT' });
-  assert.deepEqual(JSON.parse(calls[2].init.body), { reason: 'Not in statement' });
-  assert.deepEqual(JSON.parse(calls[4].init.body), {});
+  assert.deepEqual(JSON.parse(calls[2].init.body), { amountNu: 2500, paidOn: '2026-11-05', bankRef: 'JN1' });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { words: 5000 });
+  assert.deepEqual(JSON.parse(calls[4].init.body), { seats: 5, reason: 'Late joiners' });
+  assert.deepEqual(JSON.parse(calls[9].init.body), { reason: 'Wrong seats' });
+  assert.deepEqual(JSON.parse(calls[12].init.body), { archived: true });
   for (const call of calls) assert.equal(call.init.headers.Authorization, 'Bearer tok');
 });
 
@@ -378,7 +381,7 @@ test('pilot testing calls use the right paths, methods and bodies (PEER-52)', as
   await api.getPilots();
   await api.startPilot({ name: 'CST' });
   await api.removePilot('p1', { reason: 'Finished' });
-  await api.clearPayments({ count: 3, confirm: 'DELETE', reason: 'All tests' });
+  await api.clearLegacyBilling({ reason: 'All tests' });
   await api.getCollegeStudents();
   await api.inviteStudent({ email: 's@x.bt', classId: null });
   await api.removeStudent('s1');
@@ -386,12 +389,13 @@ test('pilot testing calls use the right paths, methods and bodies (PEER-52)', as
     ['GET', '/api/billing/pilots'],
     ['POST', '/api/billing/pilots'],
     ['POST', '/api/billing/pilots/p1/remove'],
-    ['POST', '/api/billing/payments/clear'],
+    ['POST', '/api/billing/legacy/clear'],
     ['GET', '/api/college/students'],
     ['POST', '/api/college/student-invites'],
     ['DELETE', '/api/college/students/s1'],
   ]);
   assert.deepEqual(JSON.parse(calls[2].init.body), { reason: 'Finished', everyone: false });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { confirm: 'DELETE', reason: 'All tests' });
 });
 
 test('PEER-67: the reset email request sends no token; the verify request does', async () => {

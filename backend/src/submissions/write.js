@@ -9,7 +9,7 @@
 import { inbox, notice } from '../notifications/notice.js';
 import { citeStyleOf, normalizeRefs, usedRefs } from '../../../src/utils/citations.js';
 import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.js';
-import { reserveChecks, settleChecks } from '../billing/usage.js';
+import { reserveWords, settleWords, wordsSent } from '../billing/meter.js';
 import { liveSource } from '../collab/liveSource.js';
 import { analyzeSubmission, MIN_LENGTH } from './analyze.js';
 import { readLiveFile } from './liveContent.js';
@@ -88,19 +88,17 @@ export const aiReportOf = (report) => ({
 });
 
 export const aiUsed = (report) => Boolean(report?.aiDetectionAvailable || report?.writingAnalysisAvailable);
-/** A paid check is only used up when it gave both things it sells: the AI likelihood and the writing. */
-export const fullyChecked = (report) => Boolean(report?.aiDetectionAvailable && report?.writingAnalysisAvailable);
 
 /**
- * Take the plan's checks, analyse and count it. Without checks, or when the analysis breaks, the
- * report has no AI part: the work always goes through. A document's paid check (billing/singleChecks.js)
- * is never used here: it only checks, it doesn't hand in.
- * @returns {Promise<{ report: object, checks: number, reason?: string }>}
+ * Reserve the words in the institution's pool, analyse, and count the words each service that
+ * answered was sent (PEER-73). Without words, or when the analysis breaks, the report has no AI
+ * part: the work always goes through.
+ * @returns {Promise<{ report: object, words: number, reason?: string }>}
  */
 export async function analyseCounted({ db, group, input, analyze, budget, nowMs, log }) {
-  const { checks, period, reason } = await reserveChecks({ db, group, text: input.text, budget, now: nowMs });
+  const { words, reservation, reason } = await reserveWords({ db, group, groupId: input.groupId, text: input.text, budget, now: nowMs });
   let report = null;
-  if (checks) {
+  if (words) {
     try {
       ({ report } = await analyze(input, { useAi: true }));
     } catch (err) {
@@ -108,8 +106,9 @@ export async function analyseCounted({ db, group, input, analyze, budget, nowMs,
     }
   }
   report ??= (await analyzeSubmission(input, { useAi: false, reason })).report;
-  await settleChecks({ db, group, checks, period, aiUsed: aiUsed(report), now: nowMs });
-  return { report, checks, reason };
+  const used = wordsSent(input.text) * ((report?.aiDetectionAvailable ? 1 : 0) + (report?.writingAnalysisAvailable ? 1 : 0));
+  await settleWords({ db, reservation, used: words ? used : 0, group, now: nowMs });
+  return { report, words: words ? used : 0, reason };
 }
 
 /** The report as it is stored: no undefined values, and the history only once (versionHistory). */
@@ -121,9 +120,9 @@ export function storedReport(report) {
  * @param {object} input
  * @param {{ id, name, type: 'file'|'folder', files: object[] }} input.item files as stored, with ids
  * @param {{ uid, name, classSection?, auto? }} input.by
- * @param {number} [input.budget] AI checks this submission may still use
+ * @param {number} [input.budget] AI-check words this hand-in may still use
  * @param {object} [input.source] the live documents (collab/liveSource.js)
- * @returns {Promise<{ submitted: true, reportId, report, checks } | { skipped: 'too-short' }>}
+ * @returns {Promise<{ submitted: true, reportId, report, words } | { skipped: 'too-short' }>}
  */
 export async function submitItem({ db, source, ...input }) {
   source ??= liveSource(db);
@@ -172,7 +171,7 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
     pasteEvents,
     tabs,
   };
-  const { report: result, checks } = await analyseCounted({ db, group, input, analyze, budget, nowMs, log });
+  const { report: result, words } = await analyseCounted({ db, group, input, analyze, budget, nowMs, log });
 
   const aiReport = aiReportOf(result);
   const snapshot = {
@@ -266,5 +265,5 @@ async function handIn({ db, source, groupId, group, item, by, budget, analyze = 
       link: { view: 'submitted', groupId: groupRef.id },
     }));
   }
-  return { submitted: true, reportId, report, checks };
+  return { submitted: true, reportId, report, words };
 }

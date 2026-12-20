@@ -25,7 +25,7 @@ function merged(prev, data) {
 
 // Dates and Firestore Timestamps compare as milliseconds.
 const ms = (v) => (typeof v?.toMillis === 'function' ? v.toMillis() : v instanceof Date ? v.getTime() : v);
-const OPS = { 'array-contains': (a, b) => Array.isArray(a) && a.includes(b), '==': (a, b) => a === b, '<=': (a, b) => a != null && a <= b, '>': (a, b) => a != null && a > b };
+const OPS = { 'array-contains': (a, b) => Array.isArray(a) && a.includes(b), '==': (a, b) => a === b, in: (a, b) => Array.isArray(b) && b.includes(a), '<=': (a, b) => a != null && a <= b, '>': (a, b) => a != null && a > b };
 
 export function fakeFirestore(seed = {}) {
   const store = new Map(); // 'groups/g1/files/f1' -> data
@@ -60,7 +60,10 @@ export function fakeFirestore(seed = {}) {
     async update(data) {
       if (!store.has(path)) throw Object.assign(new Error(`No document to update: ${path}`), { code: 5 });
       const next = structuredClone(store.get(path));
-      for (const [k, v] of Object.entries(data)) setPath(next, k, structuredClone(v));
+      for (const [k, v] of Object.entries(data)) {
+        const before = k.split('.').reduce((o, key) => o?.[key], next);
+        setPath(next, k, v?.constructor?.name === 'NumericIncrementTransform' ? (before || 0) + v.operand : structuredClone(v));
+      }
       store.set(path, next);
     },
   });

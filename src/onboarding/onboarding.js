@@ -119,8 +119,7 @@ export const EDITOR_TOUR = Object.freeze([
   { chapter: 'Together', target: 'doc-versions', optional: true, clip: 'versions', title: 'Versions', body: 'Name a version before a big change, and go back to any earlier one if you need to.' },
   { chapter: 'Finish', target: 'doc-preview', optional: true, clip: 'preview', title: 'Merge & Preview', body: 'See the whole document as one page, the way it will be handed in, and what is still missing before you submit.' },
   { chapter: 'Finish', target: 'doc-download', optional: true, clip: 'download', title: 'Download', body: 'Save the whole document as a Word file or a PDF, or print it.' },
-  { chapter: 'Finish', target: 'doc-aicheck', optional: true, clip: 'ai', title: 'AI check', body: 'Check this document’s writing and AI before you hand in. AI detection is a signal, not proof.' },
-  { chapter: 'Finish', target: 'doc-submit', optional: true, clip: 'submit', title: 'Hand in', body: 'When your group is ready, one person submits before the deadline. Your lecturer can read the work only after that.' },
+  { chapter: 'Finish', target: 'doc-submit', optional: true, clip: 'submit', title: 'Hand in', body: 'When your group is ready, one person submits before the deadline. Your lecturer can read the work only after that. It is then checked for writing and AI; AI detection is a signal, not proof.' },
   { chapter: 'Good to know', clip: 'paste', title: 'What is recorded', body: 'Peerlytics counts your writing time, edits and pastes. It never records the keys you press. Pasted text is noted, so write in your own words.' },
   { chapter: 'Good to know', target: 'doc-tour', clip: 'done', title: 'That’s the editor', body: 'You can take this tour again any time with the Editor tour button up here. Want to try the tools first? Open the practice page: nothing there is saved.' },
 ]);

@@ -13,7 +13,7 @@ import SheetsEditor from './SheetsEditor';
 import SlidesEditor from './SlidesEditor';
 import { submitWork } from '../api';
 import { useFlag } from '../flags/FlagsProvider';
-import AiCheckModal, { AI_OFF_TITLE, AiOffNotice } from './AiCheckModal';
+import { AiOffNotice } from './AiOffNotice';
 import {
   getReportByFileId,
   subscribeWorkspace,
@@ -216,8 +216,6 @@ export default function WorkspacePanel({
   canSubmit = false,
   // False in an assignment's group: its lecturer decides who is in it.
   canInvite = true,
-  // Paid AI checks by document id, set by the server: { [fileId]: { status, ... } } or null.
-  paidChecks = null,
   // An individual assignment: one student, who submits their own work.
   individual = false,
   // What the server stored when the group handed in: { status, name, byName, at }.
@@ -276,7 +274,6 @@ export default function WorkspacePanel({
   const [presenceUsers, setPresenceUsers] = useState([]);
   const [docPage, setDocPage] = useState({ current: 1, total: 1 });
   const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [showAiCheck, setShowAiCheck] = useState(false);
   const aiAvailable = useFlag('ai_checks_available');
   const [submitType, setSubmitType] = useState('file'); // 'file' | 'folder'
   const [submitTargetId, setSubmitTargetId] = useState(null);
@@ -832,11 +829,6 @@ export default function WorkspacePanel({
   useEffect(() => () => {
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
   }, []);
-
-  const saveBeforeCheck = async () => {
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    await saveOpenFileNow();
-  };
 
   const handedIn = openFile?.submitted || submission?.status === 'done';
 
@@ -1779,12 +1771,6 @@ export default function WorkspacePanel({
                   {handedIn ? 'Submitted' : submitting ? 'Submitting…' : 'Submit'}
                 </button>
               )}
-              {!readOnly && openFile?.id && (
-                <button type="button" data-tour="doc-aicheck" onClick={() => setShowAiCheck(true)} title={aiAvailable ? 'Check the writing and AI of this document' : AI_OFF_TITLE}
-                  style={{ padding: '4px 10px', fontSize: 12, border: `1px solid ${aiAvailable ? '#1D9E75' : '#d97706'}`, borderRadius: 3, background: 'transparent', color: aiAvailable ? (darkMode ? '#5fd3ab' : '#0F6E56') : (darkMode ? '#fbbf24' : '#92400e'), cursor: 'pointer' }}>
-                  {aiAvailable ? 'AI check' : 'AI check: unavailable'}
-                </button>
-              )}
               {studentDoc && docView !== 'preview' && ['comments', 'versions'].map((what) => (
                 <button key={what} type="button" className="pe-text-btn" data-tour={`doc-${what}`} aria-pressed={side === what} onClick={() => setSide((s) => (s === what ? null : what))}>
                   {what === 'versions' ? 'Versions' : openComments ? `Comments (${openComments})` : 'Comments'}
@@ -2155,18 +2141,6 @@ export default function WorkspacePanel({
             </div>
           </div>
         </div>
-      )}
-
-      {showAiCheck && (
-        <AiCheckModal
-          groupId={groupId}
-          file={openFile}
-          status={paidChecks?.[openFile?.id]?.status}
-          darkMode={darkMode}
-          saveFirst={saveBeforeCheck}
-          pushToast={pushToast}
-          onClose={() => setShowAiCheck(false)}
-        />
       )}
 
       {showSubmitModal && (

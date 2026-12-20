@@ -6,7 +6,8 @@
 export const NOTICE_TYPES = Object.freeze(['handin', 'moved', 'invite', 'payment', 'registration', 'request', 'comment', 'info']);
 
 /** Admin screens a notification may open (src/admin/nav.js). */
-export const NOTICE_ADMIN_SCREENS = Object.freeze(['ca-overview', 'ca-plan', 'sa-queue', 'sa-colleges']);
+// 'sa-queue' is kept for notifications written before PEER-73 (nav.js opens Invoices for it).
+export const NOTICE_ADMIN_SCREENS = Object.freeze(['ca-overview', 'ca-plan', 'ca-usage', 'sa-queue', 'sa-invoices', 'sa-colleges']);
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const id = (v) => (typeof v === 'string' && ID.test(v) ? v : null);

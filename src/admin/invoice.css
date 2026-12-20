@@ -1,0 +1,226 @@
+/* PEER-73: the printed invoice and receipt (Invoice.jsx). It is rendered into <body>, outside
+   .pl-admin, so every rule here starts with .pl-invoice- or .pl-inv-. Paper is always white. */
+.pl-invoice-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  background: rgba(15, 32, 26, 0.55);
+  padding: 24px 16px 48px;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.pl-invoice-tools {
+  max-width: 794px;
+  margin: 0 auto 12px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.pl-invoice-btn,
+.pl-invoice-switch button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 8px 14px;
+  border: 1px solid #cfe3d9;
+  background: #fff;
+  color: #0f201a;
+  cursor: pointer;
+}
+.pl-invoice-btn.primary {
+  background: #13795f;
+  border-color: #13795f;
+  color: #fff;
+}
+.pl-invoice-switch {
+  display: inline-flex;
+  margin-right: auto;
+}
+.pl-invoice-switch button:first-child { border-radius: 8px 0 0 8px; }
+.pl-invoice-switch button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+.pl-invoice-switch button[aria-pressed='true'] { background: #e4f4ec; color: #0b5c47; }
+.pl-invoice-btn:focus-visible,
+.pl-invoice-switch button:focus-visible { outline: 2px solid #13795f; outline-offset: 2px; }
+
+.pl-invoice-sheet {
+  position: relative;
+  max-width: 794px; /* A4 at 96 dpi */
+  min-height: 1000px;
+  margin: 0 auto;
+  background: #fff;
+  color: #1c2b25;
+  padding: 48px 56px 40px;
+  border-radius: 4px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+.pl-invoice-sheet::before {
+  /* the logo's green band along the top of the page */
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 8px;
+  background: linear-gradient(90deg, #8ac987, #5fc0a0);
+}
+.pl-inv-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid #1c2b25;
+}
+.pl-inv-logo { height: 52px; width: auto; }
+.pl-inv-title { text-align: right; }
+.pl-inv-title h1 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: #0b5c47;
+}
+.pl-inv-no { margin: 2px 0 0; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 14px; }
+
+.pl-inv-meta {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 24px;
+  margin: 24px 0 18px;
+}
+.pl-inv-meta h2,
+.pl-inv-box h2 {
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #5b6f67;
+}
+.pl-inv-meta p { margin: 0; }
+.pl-inv-strong { font-weight: 700; font-size: 14px; }
+.pl-inv-dates,
+.pl-inv-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 0;
+}
+.pl-inv-dates dt,
+.pl-inv-kv dt { color: #5b6f67; }
+.pl-inv-dates dd,
+.pl-inv-kv dd { margin: 0; text-align: right; font-weight: 600; }
+.pl-inv-kv dd { text-align: left; }
+.pl-inv-status.s-unpaid { color: #9a5b00; }
+.pl-inv-status.s-paid { color: #0b5c47; }
+.pl-inv-status.s-void { color: #6b6b6b; }
+
+.pl-inv-for {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  background: #f1f8f4;
+  border-left: 3px solid #5fc0a0;
+}
+.pl-inv-lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.pl-inv-lines th,
+.pl-inv-lines td { padding: 9px 8px; text-align: left; vertical-align: top; }
+.pl-inv-lines thead th {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff;
+  background: #1c2b25;
+}
+.pl-inv-lines tbody td { border-bottom: 1px solid #dfe9e4; }
+.pl-inv-lines .r { text-align: right; }
+.pl-inv-lines tfoot th,
+.pl-inv-lines tfoot td { padding-top: 12px; font-size: 14px; }
+.pl-inv-lines tfoot th { font-weight: 600; color: #5b6f67; }
+.pl-inv-total {
+  font-weight: 800;
+  font-size: 18px !important;
+  color: #0b5c47;
+  border-top: 2px solid #1c2b25;
+}
+.pl-inv-unit { display: block; font-size: 11px; color: #5b6f67; }
+.pl-inv-words { margin: 10px 0 0; font-style: italic; }
+.pl-inv-small { margin: 6px 0 0; font-size: 11.5px; color: #5b6f67; }
+
+.pl-inv-box {
+  margin-top: 26px;
+  padding: 14px 16px;
+  border: 1px solid #cfe3d9;
+  border-radius: 6px;
+  background: #fbfdfc;
+}
+.pl-inv-box p { margin: 4px 0 0; }
+.pl-inv-notes { margin-top: 22px; font-size: 12px; color: #34463f; }
+.pl-inv-notes p { margin: 0 0 6px; white-space: pre-line; }
+.pl-inv-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 36px;
+  padding-top: 10px;
+  border-top: 1px solid #dfe9e4;
+  font-size: 11px;
+  color: #5b6f67;
+}
+.pl-invoice-sheet .mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
+
+.pl-stamp {
+  position: absolute;
+  top: 150px;
+  right: 60px;
+  transform: rotate(-14deg);
+  border: 4px double currentColor;
+  border-radius: 8px;
+  padding: 4px 18px;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.1;
+  opacity: 0.75;
+  pointer-events: none;
+}
+.pl-stamp small { display: block; font-size: 12px; letter-spacing: 0.08em; }
+.pl-stamp.paid { color: #13795f; }
+.pl-stamp.void { color: #b42318; }
+
+@media (max-width: 640px) {
+  .pl-invoice-sheet { padding: 32px 20px; min-height: 0; }
+  .pl-inv-meta { grid-template-columns: 1fr; }
+  .pl-stamp { top: 110px; right: 16px; font-size: 24px; }
+}
+
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body.pl-printing-invoice > *:not(.pl-invoice-backdrop) { display: none !important; }
+  body.pl-printing-invoice .pl-invoice-backdrop {
+    position: static;
+    overflow: visible;
+    background: none;
+    padding: 0;
+  }
+  .pl-invoice-tools { display: none !important; }
+  .pl-invoice-sheet {
+    max-width: none;
+    min-height: 0;
+    box-shadow: none;
+    border-radius: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .pl-invoice-sheet::before { display: none; }
+}

@@ -1,4 +1,5 @@
 // PEER-72: one payment per bank journal number, even when two are sent at the same moment.
+// PEER-73: the bank reference that pays an invoice takes the same key.
 //
 //   paymentJournals/{JOURNAL}   { paymentId, collegeId, at }
 //
@@ -36,6 +37,6 @@ export function duplicateJournal(err, fail) {
   throw err;
 }
 
-/** Batch writers that delete the keys of these payment snapshots, when the payments go. */
-export const journalDeletes = (db, paymentDocs) =>
-  paymentDocs.filter((d) => d.get('journalNo')).map((d) => (b) => b.delete(journalRef(db, d.get('journalNo'))));
+/** Batch writers that delete the keys of these payment or paid-invoice snapshots, when they go. */
+const keyOf = (d) => d.get('payment')?.bankRef || d.get('journalNo') || null;
+export const journalDeletes = (db, docs) => docs.filter(keyOf).map((d) => (b) => b.delete(journalRef(db, keyOf(d))));

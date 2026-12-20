@@ -31,7 +31,7 @@
 
       // College admins (docs/firebase-setup.md). The backend gives every collegeAdmin a custom
       // claim with their collegeId, so these read the token only (no extra document reads).
-      // A college admin runs seats, plans and usage for one college and never reads student
+      // A college admin reads one college's subscription, invoices and usage and never reads student
       // documents, reports, submissions or grades.
       function isCollegeAdmin() {
         return signedIn() && request.auth.token.get('role', null) == 'collegeAdmin';
@@ -83,7 +83,7 @@
           'memberNames', 'groupNumber', 'collegeId', 'individual', 'rubric', 'wordGoal', 'anonymousMarking',
           // Handing in and unlocking for lecturers: backend/src/submissions.
           'submittedToLecturers', 'submission', 'recheck',
-          // A document's paid AI check: backend/src/billing/singleChecks.js.
+          // A document's paid AI check, sold until PEER-73: nobody sets these any more.
           'paidChecks', 'openChecks',
           // PEER-59: grades shown to students only after the lecturer releases them (backend/src/grades).
           'gradesReleased', 'gradesReleasedAt', 'gradesReleasedBy'];
@@ -252,8 +252,6 @@
           (request.auth.uid in resource.data.memberIds || request.auth.uid in resource.data.lecturerIds) &&
           ownsOrUnowned(resource.data) &&
           !('assignmentId' in resource.data) &&
-          // Someone paid for an AI check that is not used yet.
-          resource.data.get('openChecks', 0) <= 0 &&
           resource.data.get('locked', false) != true &&
           !deadlinePassed(resource.data);
 
@@ -277,9 +275,7 @@
             keepsOwner() && renameAllowed();
           allow delete: if isStudentMemberOfGroup(groupId) && !groupLocked(groupId) &&
             resource.data.get('submitted', false) != true &&
-            ownsOrUnowned(resource.data) &&
-            // Someone paid for an AI check of this document that is not used yet.
-            !(groupData(groupId).get(['paidChecks', fileId, 'status'], '') in ['pending', 'ready', 'running']);
+            ownsOrUnowned(resource.data);
 
           // Sections of a document (PEER-32): who owns each one decides who may write in its
           // live document, so only the backend (backend/src/sections) changes them.
@@ -576,11 +572,6 @@
         allow read: if isAdmin() || isCollegeAdminOf(collegeId);
         allow write: if false;
 
-        match /seats/{uid} {
-          allow read: if isAdmin() || isCollegeAdminOf(collegeId) || (signedIn() && request.auth.uid == uid);
-          allow write: if false;
-        }
-
         // Licence history (backend/src/admin): setting a licence adds one.
         match /licences/{licenceId} {
           allow read: if isAdmin() || isCollegeAdminOf(collegeId);
@@ -588,21 +579,28 @@
         }
       }
 
-      // Plans: college admins see only the ones on sale (their queries filter hidden == false).
+      // PEER-73: plans are the super admin's. An institution reads its own subscriptions (each
+      // keeps a copy of its plan) and invoices; its admins' queries filter collegeId. Only the
+      // backend writes any of it: pools, statuses, seats and payments included. The seats counted
+      // and the word reservations under a subscription are the backend's alone.
       match /plans/{planId} {
-        allow read: if isAdmin() || (isCollegeAdmin() && resource.data.hidden == false);
+        allow read: if isAdmin();
         allow write: if false;
       }
 
-      // One document per college, keyed by its id.
-      match /subscriptions/{collegeId} {
-        allow read: if isAdmin() || isCollegeAdminOf(collegeId);
+      match /subscriptions/{subscriptionId} {
+        allow read: if isAdmin() || isCollegeAdminOf(resource.data.collegeId);
         allow write: if false;
       }
 
-      // Payments sent for checking. College admins read their own college's (queries filter
-      // collegeId). There are no screenshots: payments are checked by journal number. The
-      // journal-number keys (paymentJournals, PEER-72) have no match here, so clients can't read them.
+      match /invoices/{invoiceNo} {
+        allow read: if isAdmin() || isCollegeAdminOf(resource.data.collegeId);
+        allow write: if false;
+      }
+
+      // Payments of the model before PEER-73 (a super admin deletes them under Payment settings).
+      // The bank-reference keys (paymentJournals, PEER-72) and the invoice counter (counters)
+      // have no match here, so clients can't read them.
       match /payments/{paymentId} {
         allow read: if isAdmin() || isCollegeAdminOf(resource.data.collegeId);
         allow write: if false;

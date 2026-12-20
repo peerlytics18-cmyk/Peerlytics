@@ -3,6 +3,7 @@
 // in the UI; Firestore rules keep clients from writing any of this data themselves.
 // A college admin only ever reaches their own college: its id comes from their token's claim.
 import express from 'express';
+import { z } from 'zod';
 import { sendError, zodDetails } from '../auth/errors.js';
 import { getAdmin } from '../auth/firebaseAdmin.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
@@ -13,30 +14,31 @@ import { siteOf } from '../email/layout.js';
 import {
   accountEditBody,
   activityQuery,
-  clearPaymentsBody,
+  archiveBody,
+  clearLegacyBody,
   collegeEditBody,
   deleteAccountBody,
   deleteOwnAccountBody,
   handOverBody,
   removeLecturerBody,
   appointBody,
-  checkInfoQuery,
-  checkPaymentBody,
   collegeBody,
   emailBody,
-  extendBody,
-  grantBody,
   idParam,
-  paymentBody,
+  invoicePaymentBody,
   pilotBody,
   planBody,
   reasonBody,
   registrationBody,
   removePilotBody,
+  renewBody,
+  seatsBody,
   settingsBody,
   studentInviteBody,
   studentBatchBody,
+  subscriptionBody,
   suspendBody,
+  topUpBody,
   usageQuery,
 } from './schemas.js';
 import { createBillingStore, StoreError } from './store.js';
@@ -102,56 +104,47 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   };
 
   // ── super admin ────────────────────────────────────────────────────────────────────────
-  router.post('/billing/payments/:id/approve', superAdmin, wrap(async (req, res) => {
-    const paymentId = id(req, res);
-    if (!paymentId) return undefined;
-    return res.json(await req.store.approvePayment(paymentId, req.actor));
-  }));
-
-  router.post('/billing/payments/:id/reject', superAdmin, wrap(async (req, res) => {
-    const paymentId = id(req, res);
-    const body = paymentId && parse(reasonBody, req.body, res);
+  // PEER-73: plans, semester subscriptions and the invoices that pay for them.
+  const withId = (schema, run, status = 200) => wrap(async (req, res) => {
+    const key = id(req, res);
+    const body = key && parse(schema, req.body ?? {}, res);
     if (!body) return undefined;
-    return res.json(await req.store.rejectPayment(paymentId, body.reason, req.actor));
-  }));
-
-  router.post('/billing/subscriptions/grant', superAdmin, wrap(async (req, res) => {
-    const body = parse(grantBody, req.body, res);
+    return res.status(status).json(await run(req.store, key, body, req.actor));
+  });
+  const withBody = (schema, run, status = 200) => wrap(async (req, res) => {
+    const body = parse(schema, req.body ?? {}, res);
     if (!body) return undefined;
-    return res.status(201).json(await req.store.grant(body, req.actor));
-  }));
+    return res.status(status).json(await run(req.store, body, req.actor));
+  });
+  const invoiceNo = (req, res) => {
+    const value = String(req.params.no || '');
+    if (/^PL-\d{4}-\d{4,6}$/.test(value)) return value;
+    sendError(res, 404, 'NOT_FOUND');
+    return null;
+  };
 
-  router.post('/billing/subscriptions/:id/extend', superAdmin, wrap(async (req, res) => {
-    const collegeId = id(req, res);
-    const body = collegeId && parse(extendBody, req.body ?? {}, res);
-    if (!body) return undefined;
-    return res.json(await req.store.extend(collegeId, body.reason, req.actor));
-  }));
+  router.post('/billing/plans', superAdmin, withBody(planBody, (st, body, actor) => st.createPlan(body, actor), 201));
+  router.put('/billing/plans/:id', superAdmin, withId(planBody, (st, planId, body, actor) => st.updatePlan(planId, body, actor)));
+  router.post('/billing/plans/:id/archive', superAdmin, withId(archiveBody, (st, planId, body, actor) => st.archivePlan(planId, body.archived, actor)));
+  router.delete('/billing/plans/:id', superAdmin, withId(z.object({}).passthrough(), (st, planId, _b, actor) => st.deletePlan(planId, actor)));
 
-  router.post('/billing/subscriptions/:id/revoke', superAdmin, wrap(async (req, res) => {
-    const collegeId = id(req, res);
-    const body = collegeId && parse(reasonBody, req.body, res);
-    if (!body) return undefined;
-    return res.json(await req.store.revoke(collegeId, body.reason, req.actor));
-  }));
+  router.post('/billing/subscriptions', superAdmin, withBody(subscriptionBody, (st, body, actor) => st.createSubscription(body, actor), 201));
+  router.post('/billing/subscriptions/:id/renew', superAdmin, withId(renewBody, (st, subId, body, actor) => st.renewSubscription(subId, body, actor), 201));
+  router.post('/billing/subscriptions/:id/top-up', superAdmin, withId(topUpBody, (st, subId, body, actor) => st.topUp(subId, body, actor), 201));
+  router.post('/billing/subscriptions/:id/seats', superAdmin, withId(seatsBody, (st, subId, body, actor) => st.addSeats(subId, body, actor), 201));
+  router.post('/billing/subscriptions/:id/suspend', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.suspendSubscription(subId, body.reason, actor)));
+  router.post('/billing/subscriptions/:id/resume', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.resumeSubscription(subId, body.reason, actor)));
+  router.post('/billing/subscriptions/:id/cancel', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.cancelSubscription(subId, body.reason, actor)));
 
-  router.post('/billing/plans', superAdmin, wrap(async (req, res) => {
-    const body = parse(planBody, req.body, res);
-    if (!body) return undefined;
-    return res.status(201).json(await req.store.createPlan(body, req.actor));
+  router.post('/billing/invoices/:no/pay', superAdmin, wrap(async (req, res) => {
+    const no = invoiceNo(req, res);
+    const body = no && parse(invoicePaymentBody, req.body, res);
+    return body ? res.json(await req.store.payInvoice(no, body, req.actor)) : undefined;
   }));
-
-  router.put('/billing/plans/:id', superAdmin, wrap(async (req, res) => {
-    const planId = id(req, res);
-    const body = planId && parse(planBody, req.body, res);
-    if (!body) return undefined;
-    return res.json(await req.store.updatePlan(planId, body, req.actor));
-  }));
-
-  router.delete('/billing/plans/:id', superAdmin, wrap(async (req, res) => {
-    const planId = id(req, res);
-    if (!planId) return undefined;
-    return res.json(await req.store.deletePlan(planId, req.actor));
+  router.post('/billing/invoices/:no/void', superAdmin, wrap(async (req, res) => {
+    const no = invoiceNo(req, res);
+    const body = no && parse(reasonBody, req.body, res);
+    return body ? res.json(await req.store.voidInvoice(no, body.reason, req.actor)) : undefined;
   }));
 
   router.put('/billing/settings', superAdmin, wrap(async (req, res) => {
@@ -220,11 +213,8 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.removePilot(collegeId, body, req.actor));
   }));
 
-  router.post('/billing/payments/clear', superAdmin, wrap(async (req, res) => {
-    const body = parse(clearPaymentsBody, req.body, res);
-    if (!body) return undefined;
-    return res.json(await req.store.clearPayments(body, req.actor));
-  }));
+  // PEER-73: delete the billing records of the model before word pools (all were tests).
+  router.post('/billing/legacy/clear', superAdmin, withBody(clearLegacyBody, (st, body, actor) => st.clearLegacy(body, actor)));
 
   router.post('/billing/users/:id/suspension', superAdmin, wrap(async (req, res) => {
     const uid = id(req, res);
@@ -242,21 +232,6 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   }));
 
   // ── college admin (own college only) ───────────────────────────────────────────────────
-  // A student pays for one AI check of one document (singleChecks.js): GET ...?fileId=
-  const limitChecks = limitPerUser({ max: 10, windowMs: 60_000 });
-  router.get('/groups/:id/ai-check', requireAuth, requireRole('student'), withActor, wrap(async (req, res) => {
-    const groupId = id(req, res);
-    const query = groupId && parse(checkInfoQuery, req.query, res);
-    return query ? res.json(await req.store.checkInfo(req.actor, groupId, query.fileId)) : undefined;
-  }));
-
-  router.post('/groups/:id/ai-check/payment', requireAuth, requireRole('student'), limitChecks, withActor, wrap(async (req, res) => {
-    const groupId = id(req, res);
-    const body = groupId && parse(checkPaymentBody, req.body, res);
-    if (!body) return undefined;
-    return res.status(201).json(await req.store.buyCheck(req.actor, groupId, body));
-  }));
-
   router.get('/college/overview', collegeAdmin, wrap(async (req, res) => {
     res.json(await req.store.overview(req.user.collegeId));
   }));
@@ -383,18 +358,6 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     return res.json(await req.store.handOverFormer(req.user.collegeId, uid, body, req.actor));
   }));
 
-  router.put('/college/seats/:id', collegeAdmin, wrap(async (req, res) => {
-    const uid = id(req, res);
-    if (!uid) return undefined;
-    return res.json(await req.store.assignSeat(req.user.collegeId, uid, req.actor));
-  }));
-
-  router.delete('/college/seats/:id', collegeAdmin, wrap(async (req, res) => {
-    const uid = id(req, res);
-    if (!uid) return undefined;
-    return res.json(await req.store.removeSeat(req.user.collegeId, uid, req.actor));
-  }));
-
   router.get('/college/courses', collegeAdmin, wrap(async (req, res) => {
     res.json(await req.store.courses(req.user.collegeId));
   }));
@@ -404,12 +367,6 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
     if (!query) return undefined;
     const { from = query.month, to = query.month } = query;
     return res.json(await req.store.usage(req.user.collegeId, { from, to }));
-  }));
-
-  router.post('/college/payments', collegeAdmin, wrap(async (req, res) => {
-    const body = parse(paymentBody, req.body, res);
-    if (!body) return undefined;
-    return res.status(201).json(await req.store.submitPayment(req.user.collegeId, req.actor, body));
   }));
 
   return router;

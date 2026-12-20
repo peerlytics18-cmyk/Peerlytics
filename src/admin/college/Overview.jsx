@@ -1,10 +1,9 @@
-// College admin home: days left on the plan, seats, lecturers, classes and students, AI checks,
-// what needs attention, quick actions and the latest activity (PEER-36).
+// College admin home: the semester subscription, student seats, lecturers, classes, AI-check
+// words, what needs attention, quick actions and the latest activity (PEER-36, PEER-73).
 import React from 'react';
 import { collegeApi } from '../../api';
-import { needsAttention, planHeadline, STATUS_PILL } from '../adminLogic';
+import { STATUS_PILL, day, needsAttention, planHeadline, words } from '../billingLogic';
 import { Banner, Button, Card, Empty, ErrorNote, Kpi, Loading, Meter, Page, Pill, formatDate, useApi } from '../ui';
-import { toMillis } from '../../utils/billing.js';
 import Icon from '../icons';
 import { useCollegePlan } from './useCollegePlan';
 
@@ -24,47 +23,42 @@ export default function Overview({ go, user }) {
   if (plan.loading || overview.loading) return <Loading />;
 
   const o = overview.data;
-  const seats = plan.subscription?.seats || 0;
-  const seatsUsed = o?.seatsUsed || 0;
-  const items = needsAttention({
-    state: plan.state,
-    withoutSeat: o?.withoutSeat || [],
-    pendingPayment: plan.pendingPayment,
-    seatsFree: Math.max(0, seats - seatsUsed),
-    usage: o,
-  });
-  const pill = STATUS_PILL[plan.state.status];
-  const headline = planHeadline(plan.state, plan.subscription?.planName);
+  const summary = o?.subscription || null; // the server's view of the running (or latest) subscription
+  const items = needsAttention({ summary, unpaidInvoices: o?.unpaidInvoices || 0 });
+  const status = summary?.status || 'none';
+  const pill = STATUS_PILL[status] || STATUS_PILL.none;
+  const headline = planHeadline(summary);
+  const pool = summary?.pool;
+  const seats = summary?.seats || 0;
+  const counted = summary?.studentsCounted || 0;
   const classList = classes.data?.classes || [];
   const latest = (activity.data?.entries || []).slice(0, 5);
 
   return (
     <Page
       title={plan.college?.name || 'Your institution'}
-      intro="Seats, students and AI checks for your institution. You never see student documents or grades."
+      intro="Your semester subscription, students and AI-check words. You never see student documents or grades."
       actions={<Pill tone={pill.tone}>{pill.label}</Pill>}
     >
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={plan.error || overview.error} />
-        {/* Without a plan, "Needs attention" and the Plan card already say so. */}
-        {plan.subscription && <Banner
-          tone={headline.tone}
-          title={headline.title}
-          action={<Button size="sm" variant={headline.tone === 'ok' ? 'secondary' : 'primary'} onClick={() => go(plan.subscription ? 'ca-plan' : 'ca-renew')}>{headline.action}</Button>}
-        >
-          {headline.text}
-        </Banner>}
+        {/* Without a subscription, "Needs attention" and the Subscription card already say so. */}
+        {summary && (
+          <Banner tone={headline.tone} title={headline.title} action={<Button size="sm" variant="secondary" onClick={() => go('ca-plan')}>Subscription</Button>}>
+            {headline.text}
+          </Banner>
+        )}
         <div className="quick" role="group" aria-label="Quick actions">
           <Button variant="secondary" onClick={() => go('ca-lecturers')}><Icon name="users" size={18} /> Invite or manage lecturers</Button>
           <Button variant="secondary" onClick={() => go('ca-classes')}><Icon name="building" size={18} /> See classes</Button>
-          <Button variant="secondary" onClick={() => go('ca-usage')}><Icon name="chart" size={18} /> AI check usage</Button>
+          <Button variant="secondary" onClick={() => go('ca-usage')}><Icon name="chart" size={18} /> AI-check usage</Button>
           <Button variant="secondary" onClick={() => go('ca-activity')}><Icon name="list" size={18} /> Activity log</Button>
         </div>
         <div className="grid4">
-          <Kpi label="Seats in use" value={seats ? `${seatsUsed} / ${seats}` : seatsUsed} detail={seats ? `${Math.max(0, seats - seatsUsed)} free` : 'No plan yet'} />
-          <Kpi label="Lecturers" value={o?.lecturers ?? 0} detail={o?.withoutSeat?.length ? `${o.withoutSeat.length} without a seat` : 'All have seats'} />
+          <Kpi label="Student seats taken" value={seats ? `${counted} / ${seats}` : counted} detail={seats ? `${Math.max(0, seats - counted)} free` : 'No subscription yet'} />
+          <Kpi label="Lecturers" value={o?.lecturers ?? 0} detail={summary ? 'All can make assignments while it runs' : 'Need a subscription for assignments'} />
           <Kpi label="Classes" value={classes.loading ? '…' : classList.length} detail={classes.loading ? ' ' : `${(classes.data?.students ?? 0).toLocaleString('en-IN')} students in them`} />
-          <Kpi label="AI checks used" value={o?.checks ?? 0} detail={o?.limit ? `of ${o.limit.toLocaleString('en-IN')}, until ${formatDate(o.checksUntil)}` : 'None in your plan'} />
+          <Kpi label="AI-check words left" value={pool ? pool.left.toLocaleString('en-IN') : 0} detail={pool?.total ? `of ${pool.total.toLocaleString('en-IN')} · ${words(o?.wordsThisMonth || 0)} this month` : 'None yet'} />
         </div>
 
         <div className="grid2">
@@ -87,33 +81,21 @@ export default function Overview({ go, user }) {
             )}
           </Card>
 
-          <Card title="Plan" actions={<Button size="sm" variant="secondary" onClick={() => go('ca-plan')}>Open</Button>}>
-            {plan.subscription ? (
+          <Card title="Subscription" actions={<Button size="sm" variant="secondary" onClick={() => go('ca-plan')}>Open</Button>}>
+            {summary ? (
               <div className="stack">
                 <div className="mrow">
-                  <span>{plan.subscription.planName}</span>
-                  <span className="num">Ends {formatDate(toMillis(plan.subscription.endsAt))}</span>
+                  <span>{summary.planName}</span>
+                  <span className="num">{day(summary.startsAt)} to {day(summary.endsAt, { last: true })}</span>
                 </div>
-                <div className="mrow"><span>Seats</span><span className="num">{seatsUsed} of {seats}</span></div>
-                <Meter value={seatsUsed} max={seats} label="Seats in use" />
-                {o?.studentLimit > 0 && (
-                  <>
-                    <div className="mrow"><span>Students this year</span><span className="num">{o.students} of {o.studentLimit}</span></div>
-                    <Meter value={o.students} max={o.studentLimit} label="Students this year" />
-                  </>
-                )}
-                {o?.limit > 0 && (
-                  <>
-                    <div className="mrow"><span>AI checks until {formatDate(o.checksUntil)}</span><span className="num">{o.checks} of {o.limit}</span></div>
-                    <Meter value={o.checks} max={o.limit} label="AI checks this plan month" />
-                  </>
-                )}
+                <div className="mrow"><span>AI-check words</span><span className="num">{pool.used.toLocaleString('en-IN')} of {pool.total.toLocaleString('en-IN')}</span></div>
+                <Meter value={pool.used} max={pool.total} warnAt={0.8} label="AI-check words used" />
+                <div className="mrow"><span>Student seats</span><span className="num">{counted} of {seats}</span></div>
+                <Meter value={counted} max={seats} warnAt={0.8} label="Student seats taken" />
+                {summary.runsOut && <p className="hint" style={{ margin: 0 }}>At this pace about {words(summary.projected)} would be used by the end of the semester.</p>}
               </div>
             ) : (
-              <Empty title="No plan yet">
-                <p>Choose a plan to give your lecturers seats.</p>
-                <Button onClick={() => go('ca-renew')}>Choose a plan</Button>
-              </Empty>
+              <Empty title="No subscription yet">Peerlytics sends an invoice for a semester, priced per student.</Empty>
             )}
           </Card>
         </div>
@@ -135,7 +117,6 @@ export default function Overview({ go, user }) {
                 ))}
               </ul>
             )}
-            {o?.studentLimit > 0 && <p className="hint" style={{ marginBottom: 0 }}>{o.students.toLocaleString('en-IN')} of {o.studentLimit.toLocaleString('en-IN')} students on your plan this year.</p>}
           </Card>
 
           <Card title="Latest activity" actions={<Button size="sm" variant="secondary" onClick={() => go('ca-activity')}>See all</Button>}>
@@ -143,7 +124,7 @@ export default function Overview({ go, user }) {
             {activity.loading ? (
               <Loading />
             ) : latest.length === 0 ? (
-              <Empty title="Nothing yet">Invitations, seats and payments appear here.</Empty>
+              <Empty title="Nothing yet">Invitations, subscriptions and invoices appear here.</Empty>
             ) : (
               <ul className="mini">
                 {latest.map((e) => (

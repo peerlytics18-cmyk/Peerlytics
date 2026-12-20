@@ -8,14 +8,14 @@ export const ADMIN_NAV = {
     { id: 'ca-students', label: 'Students', icon: 'users', pilotOnly: true }, // PEER-52
     { id: 'ca-classes', label: 'Classes', icon: 'building' },
     { id: 'ca-courses', label: 'Modules', icon: 'book' },
-    { id: 'ca-plan', label: 'Plan', icon: 'card' },
+    { id: 'ca-plan', label: 'Subscription', icon: 'card' },
     { id: 'ca-usage', label: 'Usage', icon: 'chart' },
     { id: 'ca-activity', label: 'Activity log', icon: 'list' },
   ],
   superAdmin: [
     { id: 'sa-home', label: 'Overview', icon: 'grid' },
-    { section: 'Payments' },
-    { id: 'sa-queue', label: 'Verify payments', icon: 'inbox', badge: 'pending' },
+    { section: 'Billing' },
+    { id: 'sa-invoices', label: 'Invoices', icon: 'inbox', badge: 'unpaid' },
     { id: 'sa-subs', label: 'Subscriptions', icon: 'card' },
     { id: 'sa-plans', label: 'Plans', icon: 'tag' },
     { id: 'sa-payment', label: 'Payment settings', icon: 'bank' },
@@ -33,11 +33,14 @@ export const ADMIN_NAV = {
 export const ADMIN_HOME = { collegeAdmin: 'ca-overview', superAdmin: 'sa-home' };
 
 // Screens reached from another screen rather than the sidebar, and the item they highlight.
-export const ADMIN_PARENT = { 'ca-renew': 'ca-plan' };
+// PEER-73: old links to Verify payments open Invoices.
+export const ADMIN_PARENT = {};
+const RENAMED = { 'sa-queue': 'sa-invoices', 'ca-renew': 'ca-plan' };
 
 /** The screen to show: the requested one if this role has it, else the role's home. */
-export function resolveAdminView(role, view) {
+export function resolveAdminView(role, asked) {
   const items = ADMIN_NAV[role] || [];
+  const view = RENAMED[asked] || asked;
   if (items.some((i) => i.id === view)) return view;
   if (ADMIN_PARENT[view] && items.some((i) => i.id === ADMIN_PARENT[view])) return view;
   return ADMIN_HOME[role] ?? null;

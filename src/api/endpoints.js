@@ -6,14 +6,19 @@ const seg = encodeURIComponent;
 // What the admin screens may call (src/api/index.js builds billingApi and collegeApi from these).
 // client.test.js checks that each name exists and that every call in src/admin is listed.
 export const BILLING_API_METHODS = [
-  'approvePayment',
-  'rejectPayment',
-  'grantSubscription',
-  'extendSubscription',
-  'revokeSubscription',
   'createPlan',
   'updatePlan',
+  'archivePlan',
   'deletePlan',
+  'createSubscription',
+  'renewSubscription',
+  'topUpSubscription',
+  'addSubscriptionSeats',
+  'suspendSubscription',
+  'resumeSubscription',
+  'cancelSubscription',
+  'payInvoice',
+  'voidInvoice',
   'savePaymentSettings',
   'addCollege',
   'approveCollegeRequest',
@@ -29,7 +34,7 @@ export const BILLING_API_METHODS = [
   'getPilots',
   'startPilot',
   'removePilot',
-  'clearPayments',
+  'clearLegacyBilling',
   'setFeedbackStatus',
   'sendTestEmail',
 ];
@@ -47,13 +52,10 @@ export const COLLEGE_API_METHODS = [
   'editLecturer',
   'deleteLecturer',
   'handOverFormer',
-  'assignSeat',
-  'removeSeat',
   'getCollegeCourses',
   'getCollegeClasses',
   'getCollegeActivity',
   'getCollegeUsage',
-  'submitPayment',
 ];
 
 /** "?from=…&to=…" with only the ends that are set. */
@@ -151,11 +153,6 @@ export function createApi(client) {
      */
     submitWork: (groupId, { type, id }) =>
       client.request(`/api/groups/${seg(groupId)}/submission`, { method: 'POST', body: { type, id } }),
-    /** Student: the paid AI check of one document: price, bank details, status and report. */
-    getAiCheck: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/ai-check?fileId=${encodeURIComponent(fileId)}`),
-    payAiCheck: (groupId, fileId, body) => client.request(`/api/groups/${seg(groupId)}/ai-check/payment`, { method: 'POST', body: { ...body, fileId } }),
-    /** Check the saved document's writing and AI with its paid check. It never hands in. Returns { report }. */
-    runAiCheck: (groupId, fileId) => client.request(`/api/groups/${seg(groupId)}/ai-check`, { method: 'POST', body: { fileId } }),
     /** Lecturer: have the AI check done again, once. Returns the new { report }. */
     recheckWork: (groupId, reportId) => client.request(`/api/groups/${seg(groupId)}/recheck`, { method: 'POST', body: { reportId } }),
 
@@ -198,19 +195,26 @@ export function createApi(client) {
       }),
 
     // ── superAdmin: billing (backend/src/billing/routes.js). Each writes an audit log entry. ──
-    approvePayment: (paymentId) => client.request(`/api/billing/payments/${encodeURIComponent(paymentId)}/approve`, { method: 'POST', body: {} }),
-    rejectPayment: (paymentId, reason) =>
-      client.request(`/api/billing/payments/${encodeURIComponent(paymentId)}/reject`, { method: 'POST', body: { reason } }),
-    grantSubscription: ({ collegeId, planId, days, reason }) =>
-      client.request('/api/billing/subscriptions/grant', { method: 'POST', body: { collegeId, planId, days, reason } }),
-    extendSubscription: (collegeId, reason) =>
-      client.request(`/api/billing/subscriptions/${encodeURIComponent(collegeId)}/extend`, { method: 'POST', body: reason ? { reason } : {} }),
-    revokeSubscription: (collegeId, reason) =>
-      client.request(`/api/billing/subscriptions/${encodeURIComponent(collegeId)}/revoke`, { method: 'POST', body: { reason } }),
+    // PEER-73: plans, semester subscriptions and their invoices.
     createPlan: (plan) => client.request('/api/billing/plans', { method: 'POST', body: plan }),
-    updatePlan: (planId, plan) => client.request(`/api/billing/plans/${encodeURIComponent(planId)}`, { method: 'PUT', body: plan }),
-    /** PEER-37: only a plan nobody paid for or held; otherwise PLAN_IN_USE (hide it instead). */
-    deletePlan: (planId) => client.request(`/api/billing/plans/${encodeURIComponent(planId)}`, { method: 'DELETE' }),
+    updatePlan: (planId, plan) => client.request(`/api/billing/plans/${seg(planId)}`, { method: 'PUT', body: plan }),
+    archivePlan: (planId, archived) => client.request(`/api/billing/plans/${seg(planId)}/archive`, { method: 'POST', body: { archived } }),
+    /** Only a plan no subscription used; otherwise PLAN_IN_USE (archive it instead). */
+    deletePlan: (planId) => client.request(`/api/billing/plans/${seg(planId)}`, { method: 'DELETE' }),
+    /** { collegeId, planId, seats, startOn, endOn, reason? }: a pending subscription and its invoice. */
+    createSubscription: (body) => client.request('/api/billing/subscriptions', { method: 'POST', body }),
+    /** The next semester: { startOn, endOn, seats?, reason? }. */
+    renewSubscription: (id, body) => client.request(`/api/billing/subscriptions/${seg(id)}/renew`, { method: 'POST', body }),
+    topUpSubscription: (id, { words, pricePer1000, reason }) =>
+      client.request(`/api/billing/subscriptions/${seg(id)}/top-up`, { method: 'POST', body: { words, ...(pricePer1000 != null ? { pricePer1000 } : {}), ...(reason ? { reason } : {}) } }),
+    addSubscriptionSeats: (id, { seats, reason }) =>
+      client.request(`/api/billing/subscriptions/${seg(id)}/seats`, { method: 'POST', body: { seats, ...(reason ? { reason } : {}) } }),
+    suspendSubscription: (id, reason) => client.request(`/api/billing/subscriptions/${seg(id)}/suspend`, { method: 'POST', body: { reason } }),
+    resumeSubscription: (id, reason) => client.request(`/api/billing/subscriptions/${seg(id)}/resume`, { method: 'POST', body: { reason } }),
+    cancelSubscription: (id, reason) => client.request(`/api/billing/subscriptions/${seg(id)}/cancel`, { method: 'POST', body: { reason } }),
+    /** Record the bank transfer that pays an invoice: { amountNu, paidOn, bankRef }. */
+    payInvoice: (number, payment) => client.request(`/api/billing/invoices/${seg(number)}/pay`, { method: 'POST', body: payment }),
+    voidInvoice: (number, reason) => client.request(`/api/billing/invoices/${seg(number)}/void`, { method: 'POST', body: { reason } }),
     savePaymentSettings: (settings) => client.request('/api/billing/settings', { method: 'PUT', body: settings }),
     addCollege: ({ name, type, emailDomain }) => client.request('/api/billing/colleges', { method: 'POST', body: { name, type, emailDomain } }),
     approveCollegeRequest: (uid) => client.request(`/api/billing/college-requests/${seg(uid)}/approve`, { method: 'POST', body: {} }),
@@ -232,12 +236,12 @@ export function createApi(client) {
     deleteUser: (uid, { reason, successorId }) =>
       client.request(`/api/billing/users/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason, ...(successorId ? { successorId } : {}) } }),
 
-    /** PEER-52: pilot testing, and deleting payments that were all tests. */
+    /** PEER-52: pilot testing. PEER-73: deleting the billing records of the old model. */
     getPilots: () => client.request('/api/billing/pilots'),
     startPilot: (pilot) => client.request('/api/billing/pilots', { method: 'POST', body: pilot }),
     removePilot: (collegeId, { reason, everyone = false }) =>
       client.request(`/api/billing/pilots/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason, everyone } }),
-    clearPayments: ({ count, confirm, reason }) => client.request('/api/billing/payments/clear', { method: 'POST', body: { count, confirm, reason } }),
+    clearLegacyBilling: ({ reason }) => client.request('/api/billing/legacy/clear', { method: 'POST', body: { confirm: 'DELETE', reason } }),
     // PEER-54
     setFeedbackStatus: (id, status) => client.request(`/api/billing/feedback/${seg(id)}`, { method: 'PATCH', body: { status } }),
     sendTestEmail: () => client.request('/api/billing/test-email', { method: 'POST', body: {} }),
@@ -266,11 +270,8 @@ export function createApi(client) {
     editLecturer: (uid, { name }) => client.request(`/api/college/lecturers/${encodeURIComponent(uid)}`, { method: 'PATCH', body: { name } }),
     deleteLecturer: (uid, { reason, successorId }) =>
       client.request(`/api/college/lecturers/${encodeURIComponent(uid)}/delete`, { method: 'POST', body: { reason, ...(successorId ? { successorId } : {}) } }),
-    assignSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'PUT' }),
-    removeSeat: (uid) => client.request(`/api/college/seats/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
     getCollegeCourses: () => client.request('/api/college/courses'),
     getCollegeUsage: (range) => client.request(`/api/college/usage${rangeQuery(range)}`),
-    submitPayment: (payment) => client.request('/api/college/payments', { method: 'POST', body: payment }),
 
     /** superAdmin, behind licensing_enabled: { colleges } with each one's current licence. */
     listColleges: () => client.request('/api/admin/colleges'),

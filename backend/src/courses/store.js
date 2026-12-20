@@ -8,8 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { MAX_GROUPS, toMillis } from '../../../src/utils/billing.js';
 import { collegeIdsOf } from '../billing/auditColleges.js';
-import { lecturerCovered } from '../billing/coverage.js';
-import { studentPlaces } from '../billing/usage.js';
+import { lecturerCovered, takeStudentSeats } from '../billing/meter.js';
 import { newCode } from './schemas.js';
 import { createGroupWorkspace, moveMember, ownWorkspaceId } from './workspaces.js';
 
@@ -146,7 +145,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     if (toMillis(a.deadline) <= now()) fail(409, 'DEADLINE_PASSED');
     const course = await tx.get(courseRef(a.courseId));
     if (!course.exists) fail(404, 'ASSIGNMENT_NOT_FOUND');
-    const takePlace = a.collegeId ? await studentPlaces(tx, db, { collegeId: a.collegeId, uids: [user.uid], now: now() }) : () => {};
+    const takePlace = a.collegeId ? await takeStudentSeats(tx, db, { collegeId: a.collegeId, uids: [user.uid], now: now() }) : () => {};
     if (!takePlace) fail(409, 'STUDENT_LIMIT');
     const student = { uid: user.uid, name: displayName(user) };
     const ref = col('groups').doc(id);
@@ -658,7 +657,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         if (isLocked(to.data)) fail(409, 'DEADLINE_PASSED');
         if (to.data.memberIds.length >= a.groupSize) fail(409, 'GROUP_FULL');
         // The plan covers so many students; one who is in another assignment already counts.
-        const takePlace = a.collegeId ? await studentPlaces(tx, db, { collegeId: a.collegeId, uids: [user.uid], now: now() }) : () => {};
+        const takePlace = a.collegeId ? await takeStudentSeats(tx, db, { collegeId: a.collegeId, uids: [user.uid], now: now() }) : () => {};
         if (!takePlace) fail(409, 'STUDENT_LIMIT');
         const student = { uid: user.uid, name: displayName(user) };
         await moveMember(tx, db, { student, from: null, to });

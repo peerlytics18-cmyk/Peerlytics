@@ -3,34 +3,17 @@
 // super admin or college admin makes writes an auditLog entry in the same batch or transaction.
 //
 //   colleges/{collegeId}                 { name, emailDomain, adminUids[] }
-//   colleges/{collegeId}/seats/{uid}     a lecturer's college seat
 //   collegeRequests/{uid}                a person asking to register their institution (registrations.js)
 //   lecturerInvites/{email}              an open lecturer invitation (auth/accountSetup.js)
-//   plans/{planId}                       { name, price, days, seats, students, aiPerMonth, hidden }
-//   subscriptions/{collegeId}            the college's current plan period
-//   payments/{paymentId}                 a payment sent for checking, with a plan snapshot (kind 'check': singleChecks.js)
-//   paymentSettings/current              bank details shown on the payment step
-//   usage/{collegeId}/months/{yyyy-mm}   AI checks and submissions (usage.js), students in years/{yyyy}
+//   plans, subscriptions, invoices       semester subscriptions and their word pools (subscriptions.js, PEER-73)
+//   paymentSettings/current              the bank account printed on invoices
+//   usage/{collegeId}/months/{yyyy-mm}   AI-check words and hand-ins (meter.js)
 //   auditLog/{entryId}                   write-once: who, when, what and why
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import {
-  DAY_MS,
-  EXTEND_DAYS,
-  emailMatchesDomain,
-  isCovered,
-  monthKey,
-  monthsBetween,
-  nextPeriod,
-  paymentAppsOf,
-  planMonth,
-  subscriptionState,
-  toMillis,
-} from '../../../src/utils/billing.js';
+import { FieldValue } from 'firebase-admin/firestore';
+import { DAY_MS, emailMatchesDomain, isRunning, monthKey, monthsBetween, poolOf, subscriptionState, toMillis } from '../../../src/utils/billing.js';
 import { applyRole, claimsToRole } from '../auth/roles.js';
 import { resetTwoStep } from '../auth/two-step.js';
-import { graceDays as readGraceDays } from './coverage.js';
-import { singleCheckMethods } from './singleChecks.js';
-import { claimJournal, duplicateJournal } from './journals.js';
+import { subscriptionMethods } from './subscriptions.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
@@ -51,7 +34,6 @@ export class StoreError extends Error {
 const fail = (status, code) => {
   throw new StoreError(status, code);
 };
-const ts = (ms) => Timestamp.fromMillis(ms);
 const IN_CHUNK = 30; // Firestore's limit for 'in' and 'array-contains-any'
 
 function chunks(list, size = IN_CHUNK) {
@@ -60,15 +42,31 @@ function chunks(list, size = IN_CHUNK) {
   return out;
 }
 
-/** Plain data for a subscription doc, with dates as milliseconds (the shared helpers' input). */
-function subData(snap) {
-  if (!snap?.exists) return null;
-  const d = snap.data();
-  return { ...d, startsAt: toMillis(d.startsAt), endsAt: toMillis(d.endsAt) };
-}
-
-function planSnapshot(id, plan) {
-  return { id, name: plan.name, price: plan.price, days: plan.days, seats: plan.seats, students: plan.students, aiPerMonth: plan.aiPerMonth };
+/**
+ * What a college admin sees of a subscription: its state, seats and words, and how many words it
+ * will have used by its end at the pace so far (PEER-73).
+ */
+export function subscriptionSummary(sub, at) {
+  const pool = poolOf(sub);
+  const state = subscriptionState(sub, at);
+  const start = sub.startsAt;
+  const end = sub.endsAt;
+  const days = Math.max(1, (Math.min(at, end) - start) / DAY_MS);
+  const perDay = at > start ? pool.used / days : 0;
+  const projected = at < end ? Math.round(pool.used + perDay * Math.max(0, (end - at) / DAY_MS)) : pool.used;
+  return {
+    id: sub.id,
+    status: state.status,
+    daysLeft: state.daysLeft,
+    planName: sub.plan?.name || '',
+    seats: sub.seats,
+    studentsCounted: Number(sub.studentsCounted) || 0,
+    startsAt: start,
+    endsAt: end,
+    pool,
+    projected,
+    runsOut: pool.total > 0 && projected > pool.total,
+  };
 }
 
 /**
@@ -94,8 +92,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       details,
     };
   }
-
-  const graceDays = () => readGraceDays(db);
 
   async function profile(uid) {
     const snap = await col('users').doc(uid).get();
@@ -186,7 +182,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       writes.push((b) => b.update(klass, { studentCount: FieldValue.increment(-1) }));
       writes.push((b) => b.delete(place.ref));
     }
-    if (who.collegeId) writes.push((b) => b.delete(col('colleges').doc(who.collegeId).collection('seats').doc(uid)));
     if (who.email) writes.push((b) => b.delete(col('lecturerInvites').doc(who.email.toLowerCase())));
     writes.push((b) => b.delete(col('users').doc(uid)));
     writes.push((b) =>
@@ -252,9 +247,13 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     return [...groups.values()];
   }
 
-  async function seatsOf(collegeId) {
-    const snap = await col('colleges').doc(collegeId).collection('seats').get();
-    return new Map(snap.docs.map((d) => [d.id, d.data()]));
+  /** An institution's semester subscriptions, newest first. */
+  async function subscriptionsOf(collegeId) {
+    const snap = await col('subscriptions').where('collegeId', '==', collegeId).get();
+    return snap.docs
+      .filter((d) => d.get('kind') === 'semester')
+      .map((d) => ({ id: d.id, ...d.data(), startsAt: toMillis(d.get('startsAt')), endsAt: toMillis(d.get('endsAt')) }))
+      .sort((a, b) => b.startsAt - a.startsAt);
   }
 
   /** Writes one institution inside a transaction that has only read so far. Its domain must be free. */
@@ -272,229 +271,16 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     tx.create(auditRef(), auditEntry(actor, 'College added', { target: emailDomain ? `${name} · @${emailDomain}` : name, details: { collegeId: ref.id, type } }));
   }
 
-  const checks = singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSuperAdmins, superAdminIds: () => superAdminIds(db) });
 
   return {
     auditEntry,
     ...registrationMethods({ db, auth, mailer, fail, auditRef, auditEntry, notify, makeCollege, tellSuperAdmins, superAdminIds: () => superAdminIds(db) }),
-    ...checks,
+    ...subscriptionMethods({ db, fail, auditRef, auditEntry, now, requireCollege }),
     ...pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCollege, requireCollege, accountByEmail, sendInviteEmail, commitAll, removeAccount }),
 
     /** Write one auditLog entry on its own (role changes in auth/routes.js). */
     async audit(actor, action, opts) {
       await auditRef().set(auditEntry(actor, action, opts));
-    },
-
-    // ── super admin: payments ──────────────────────────────────────────────────────────────
-
-    async approvePayment(paymentId, actor) {
-      const at = now();
-      const payRef = col('payments').doc(paymentId);
-      return db.runTransaction(async (tx) => {
-        const paySnap = await tx.get(payRef);
-        if (!paySnap.exists) fail(404, 'NOT_FOUND');
-        const payment = paySnap.data();
-        if (payment.status !== 'pending') fail(409, 'ALREADY_REVIEWED');
-        if (payment.kind === 'check') {
-          (await checks.reviewCheck(tx, payment, paymentId, { approved: true }))();
-          tx.update(payRef, { status: 'approved', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: actor.uid, reviewerName: actor.name || actor.email || '' });
-          tx.set(auditRef(), auditEntry(actor, 'Payment approved', { target: `${payment.collegeName} · ${payment.journalNo}`, reason: 'Matched in the bank statement', details: { paymentId, amount: payment.amount, groupId: payment.groupId, fileId: payment.fileId } }));
-          await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. "${payment.fileName || payment.groupName}" can now be checked once for writing and AI.`, {
-            actor, link: { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId },
-          });
-          return { status: 'approved' };
-        }
-        const subRef = col('subscriptions').doc(payment.collegeId);
-        const [subSnap, seats] = await Promise.all([tx.get(subRef), tx.get(col('colleges').doc(payment.collegeId).collection('seats'))]);
-        // PEER-72: a smaller plan than the seats in use would leave lecturers on seats nobody paid for.
-        if (seats.size > payment.plan.seats) fail(409, 'TOO_MANY_SEATS');
-        const current = subData(subSnap);
-        const period = nextPeriod({ current, days: payment.plan.days, now: at });
-
-        tx.set(subRef, {
-          collegeId: payment.collegeId,
-          collegeName: payment.collegeName,
-          planId: payment.plan.id,
-          planName: payment.plan.name,
-          seats: payment.plan.seats,
-          students: payment.plan.students,
-          aiPerMonth: payment.plan.aiPerMonth,
-          startsAt: ts(period.extendsCurrent && current?.startsAt ? current.startsAt : period.startsAt),
-          endsAt: ts(period.endsAt),
-          status: 'active',
-          source: 'payment',
-          lastPaymentId: paymentId,
-          revokedAt: null,
-          revokedReason: null,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        tx.update(payRef, {
-          status: 'approved',
-          reviewedAt: FieldValue.serverTimestamp(),
-          reviewedBy: actor.uid,
-          reviewerName: actor.name || actor.email || '',
-          period: { startsAt: ts(period.startsAt), endsAt: ts(period.endsAt) },
-        });
-        tx.set(
-          auditRef(),
-          auditEntry(actor, 'Payment approved', {
-            target: `${payment.collegeName} · ${payment.journalNo}`,
-            reason: 'Matched in the bank statement',
-            details: { paymentId, amount: payment.amount, endsAt: period.endsAt },
-            collegeId: payment.collegeId,
-          })
-        );
-        await notify(tx, payment.payerUid, `approved payment ${payment.journalNo}. ${payment.plan.name} runs until ${new Date(period.endsAt).toISOString().slice(0, 10)}.`, {
-          actor, link: { view: 'admin', screen: 'ca-plan' },
-        });
-        return { status: 'approved', startsAt: period.startsAt, endsAt: period.endsAt };
-      });
-    },
-
-    async rejectPayment(paymentId, reason, actor) {
-      const payRef = col('payments').doc(paymentId);
-      return db.runTransaction(async (tx) => {
-        const paySnap = await tx.get(payRef);
-        if (!paySnap.exists) fail(404, 'NOT_FOUND');
-        const payment = paySnap.data();
-        if (payment.status !== 'pending') fail(409, 'ALREADY_REVIEWED');
-        if (payment.kind === 'check') (await checks.reviewCheck(tx, payment, paymentId, { approved: false, reason }))();
-        tx.update(payRef, {
-          status: 'rejected',
-          reason,
-          reviewedAt: FieldValue.serverTimestamp(),
-          reviewedBy: actor.uid,
-          reviewerName: actor.name || actor.email || '',
-        });
-        tx.set(auditRef(), auditEntry(actor, 'Payment rejected', { target: `${payment.collegeName} · ${payment.journalNo}`, reason, details: { paymentId }, collegeId: payment.collegeId }));
-        await notify(tx, payment.payerUid, `did not approve payment ${payment.journalNo}: ${reason}`, {
-          actor,
-          link: payment.kind === 'check' ? { view: 'workspace', groupId: payment.groupId, fileId: payment.fileId } : { view: 'admin', screen: 'ca-plan' },
-        });
-        return { status: 'rejected' };
-      });
-    },
-
-    // ── super admin: subscriptions ─────────────────────────────────────────────────────────
-
-    async grant({ collegeId, planId, days, reason }, actor) {
-      const at = now();
-      const college = await requireCollege(collegeId);
-      const planSnap = await col('plans').doc(planId).get();
-      if (!planSnap.exists) fail(404, 'PLAN_NOT_FOUND');
-      const plan = planSnapshot(planSnap.id, planSnap.data());
-      const subRef = col('subscriptions').doc(collegeId);
-      return db.runTransaction(async (tx) => {
-        const [subSnap, seats] = await Promise.all([tx.get(subRef), tx.get(col('colleges').doc(collegeId).collection('seats'))]);
-        if (seats.size > plan.seats) fail(409, 'TOO_MANY_SEATS'); // PEER-72
-        const current = subData(subSnap);
-        const period = nextPeriod({ current, days, now: at });
-        tx.set(subRef, {
-          collegeId,
-          collegeName: college.name,
-          planId: plan.id,
-          planName: plan.name,
-          seats: plan.seats,
-          students: plan.students,
-          aiPerMonth: plan.aiPerMonth,
-          startsAt: ts(period.extendsCurrent && current?.startsAt ? current.startsAt : period.startsAt),
-          endsAt: ts(period.endsAt),
-          status: 'active',
-          source: 'grant',
-          revokedAt: null,
-          revokedReason: null,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        tx.set(auditRef(), auditEntry(actor, 'Manual grant', { target: `${college.name} · ${plan.name} · ${days} days`, reason, details: { collegeId, planId, days, endsAt: period.endsAt } }));
-        return { endsAt: period.endsAt };
-      });
-    },
-
-    async extend(collegeId, reason, actor) {
-      const at = now();
-      const subRef = col('subscriptions').doc(collegeId);
-      return db.runTransaction(async (tx) => {
-        const current = subData(await tx.get(subRef));
-        if (!current) fail(404, 'NOT_FOUND');
-        if (current.status === 'revoked') fail(409, 'REVOKED');
-        const endsAt = Math.max(current.endsAt, at) + EXTEND_DAYS * DAY_MS;
-        tx.update(subRef, { endsAt: ts(endsAt), updatedAt: FieldValue.serverTimestamp() });
-        tx.set(auditRef(), auditEntry(actor, `Extended ${EXTEND_DAYS} days`, { target: `${current.collegeName} · ${current.planName}`, reason: reason || `Extended by ${EXTEND_DAYS} days`, details: { collegeId, endsAt } }));
-        return { endsAt };
-      });
-    },
-
-    async revoke(collegeId, reason, actor) {
-      const subRef = col('subscriptions').doc(collegeId);
-      return db.runTransaction(async (tx) => {
-        const current = subData(await tx.get(subRef));
-        if (!current) fail(404, 'NOT_FOUND');
-        if (current.status === 'revoked') fail(409, 'REVOKED');
-        tx.update(subRef, { status: 'revoked', revokedAt: FieldValue.serverTimestamp(), revokedReason: reason, updatedAt: FieldValue.serverTimestamp() });
-        tx.set(auditRef(), auditEntry(actor, 'Subscription revoked', { target: `${current.collegeName} · ${current.planName}`, reason, details: { collegeId } }));
-        return { status: 'revoked' };
-      });
-    },
-
-    // ── super admin: plans and settings ────────────────────────────────────────────────────
-
-    async createPlan(plan, actor) {
-      const ref = col('plans').doc();
-      const batch = db.batch();
-      batch.set(ref, { ...plan, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-      batch.set(auditRef(), auditEntry(actor, 'Plan created', { target: plan.name, details: { planId: ref.id, ...plan } }));
-      await batch.commit();
-      return { id: ref.id };
-    },
-
-    /** Payments keep the plan as it was when they were sent, so a price change only affects new ones. */
-    async updatePlan(planId, plan, actor) {
-      const ref = col('plans').doc(planId);
-      const snap = await ref.get();
-      if (!snap.exists) fail(404, 'NOT_FOUND');
-      const before = snap.data();
-      const changed = Object.keys(plan).filter((k) => before[k] !== plan[k]);
-      const batch = db.batch();
-      batch.update(ref, { ...plan, updatedAt: FieldValue.serverTimestamp() });
-      const action = changed.length === 1 && changed[0] === 'hidden' ? (plan.hidden ? 'Plan hidden' : 'Plan shown') : 'Plan changed';
-      batch.set(auditRef(), auditEntry(actor, action, {
-        target: plan.name,
-        details: { planId, changed, ...(changed.includes('price') ? { priceBefore: before.price, priceAfter: plan.price } : {}) },
-      }));
-      await batch.commit();
-      return { id: planId, changed };
-    },
-
-    /**
-     * PEER-37: a plan made by mistake. Once anyone paid for it or had it, it is hidden instead
-     * (updatePlan), so the payments and subscriptions keep pointing at it.
-     */
-    async deletePlan(planId, actor) {
-      const ref = col('plans').doc(planId);
-      return db.runTransaction(async (tx) => {
-        const [snap, paid, held] = await Promise.all([
-          tx.get(ref),
-          tx.get(col('payments').where('plan.id', '==', planId).limit(1)),
-          tx.get(col('subscriptions').where('planId', '==', planId).limit(1)),
-        ]);
-        if (!snap.exists) fail(404, 'NOT_FOUND');
-        if (!paid.empty || !held.empty) fail(409, 'PLAN_IN_USE');
-        tx.delete(ref);
-        tx.set(auditRef(), auditEntry(actor, 'Plan deleted', { target: snap.get('name'), details: { planId } }));
-        return { id: planId };
-      });
-    },
-
-    async saveSettings({ reason, ...settings }, actor) {
-      const ref = col('paymentSettings').doc('current');
-      const snap = await ref.get();
-      const before = snap.exists ? snap.data() : {};
-      const changed = Object.keys(settings).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k]));
-      const batch = db.batch();
-      batch.set(ref, { ...settings, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name || actor.email || '' });
-      batch.set(auditRef(), auditEntry(actor, 'Payment settings changed', { target: 'Payment settings', reason, details: { changed } }));
-      await batch.commit();
-      return { changed };
     },
 
     // ── super admin: colleges and users ────────────────────────────────────────────────────
@@ -508,7 +294,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     /**
      * Change an institution's name, type or email domain (PEER-36). A new domain is claimed in the
      * same transaction (collegeDomains/{domain}) and the old one is let go. The name is also
-     * changed on its subscription and open invitations; payments keep the name they were paid under.
+     * changed on its subscriptions and open invitations; invoices keep the name they were issued to.
      */
     async updateCollege(collegeId, { name, type, emailDomain, reason = '' }, actor) {
       const ref = col('colleges').doc(collegeId);
@@ -520,11 +306,11 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         const domainChanged = emailDomain !== oldDomain;
         const newDomainRef = domainChanged && emailDomain ? col('collegeDomains').doc(emailDomain) : null;
         const oldDomainRef = domainChanged && oldDomain ? col('collegeDomains').doc(oldDomain) : null;
-        const [held, taken, oldHeld, sub, invites] = await Promise.all([
+        const [held, taken, oldHeld, subs, invites] = await Promise.all([
           newDomainRef ? tx.get(newDomainRef) : null,
           newDomainRef ? tx.get(col('colleges').where('emailDomain', '==', emailDomain).limit(1)) : null,
           oldDomainRef ? tx.get(oldDomainRef) : null,
-          tx.get(col('subscriptions').doc(collegeId)),
+          before.name !== name ? tx.get(col('subscriptions').where('collegeId', '==', collegeId)) : null,
           before.name !== name ? tx.get(col('lecturerInvites').where('collegeId', '==', collegeId)) : null,
         ]);
         if (held?.exists || (taken && !taken.empty)) fail(409, 'DOMAIN_TAKEN');
@@ -536,7 +322,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         if (oldHeld?.exists && oldHeld.get('collegeId') === collegeId) tx.delete(oldDomainRef);
         tx.update(ref, { name, type, emailDomain, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid });
         if (before.name !== name) {
-          if (sub.exists) tx.update(sub.ref, { collegeName: name });
+          for (const d of subs.docs) tx.update(d.ref, { collegeName: name });
           for (const d of invites.docs) tx.update(d.ref, { collegeName: name });
         }
         tx.set(auditRef(), auditEntry(actor, 'Institution edited', {
@@ -552,23 +338,22 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
     /**
      * Remove an institution for good (PEER-36). Refused while it has a running plan, a payment
      * waiting, lecturers, classes or workspaces, so nothing anyone made is lost: move or remove
-     * those first. Its admins become free (student) accounts and are signed out; its seats, open
-     * invitations, domain and subscription record go. Payments and the audit log are kept.
+     * those first. Its admins become free (student) accounts and are signed out; its open invitations
+     * and domain go. Its subscriptions, invoices and the audit log are kept as records (PEER-73).
      */
     async removeCollege(collegeId, { reason }, actor) {
       const college = await requireCollege(collegeId);
-      const [sub, grace, pending, people, classes, groups, seats, invites] = await Promise.all([
-        col('subscriptions').doc(collegeId).get(),
-        graceDays(),
-        col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1).get(),
+      const [subs, unpaid, people, classes, groups, invites] = await Promise.all([
+        subscriptionsOf(collegeId),
+        col('invoices').where('collegeId', '==', collegeId).where('status', '==', 'unpaid').limit(1).get(),
         col('users').where('collegeId', '==', collegeId).get(),
         col('classes').where('collegeId', '==', collegeId).limit(1).get(),
         col('groups').where('collegeId', '==', collegeId).limit(1).get(),
-        col('colleges').doc(collegeId).collection('seats').get(),
         col('lecturerInvites').where('collegeId', '==', collegeId).get(),
       ]);
-      if (isCovered(subscriptionState(subData(sub), { graceDays: grace, now: now() }))) fail(409, 'PLAN_RUNNING');
-      if (!pending.empty) fail(409, 'PAYMENT_PENDING');
+      // A subscription that is running, paid for later or suspended still belongs to it.
+      if (subs.some((s) => ['running', 'ending', 'scheduled', 'suspended'].includes(subscriptionState(s, now()).status))) fail(409, 'PLAN_RUNNING');
+      if (!unpaid.empty) fail(409, 'PAYMENT_PENDING');
       if (people.docs.some((d) => d.get('role') === 'lecturer')) fail(409, 'LECTURERS_REMAIN');
       if (!classes.empty) fail(409, 'CLASSES_REMAIN');
       if (!groups.empty) fail(409, 'WORKSPACES_REMAIN');
@@ -583,19 +368,17 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         }
       }
       const batch = db.batch();
-      for (const d of seats.docs) batch.delete(d.ref);
       for (const d of invites.docs) batch.delete(d.ref);
       if (college.emailDomain) {
         const domainRef = col('collegeDomains').doc(college.emailDomain);
         const held = await domainRef.get();
         if (held.exists && held.get('collegeId') === collegeId) batch.delete(domainRef);
       }
-      if (sub.exists) batch.delete(sub.ref);
       batch.delete(col('colleges').doc(collegeId));
       batch.set(auditRef(), auditEntry(actor, 'Institution removed', {
         target: college.name,
         reason,
-        details: { collegeId, admins: [...admins], seats: seats.size, invites: invites.size },
+        details: { collegeId, admins: [...admins], invites: invites.size },
       }));
       await batch.commit();
       return { id: collegeId, removed: true, adminsMadeStudents: admins.size };
@@ -656,10 +439,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       await auth.updateUser(uid, { displayName: name });
       const batch = db.batch();
       batch.set(col('users').doc(uid), { name }, { merge: true });
-      if (who.collegeId && who.role === 'lecturer') {
-        const seat = col('colleges').doc(who.collegeId).collection('seats').doc(uid);
-        if ((await seat.get()).exists) batch.set(seat, { name }, { merge: true });
-      }
       batch.set(auditRef(), auditEntry(actor, 'Account edited', { target: who.email || uid, details: { uid, from: who.name || null, to: name }, collegeId: who.collegeId }));
       await batch.commit();
       return { uid, name };
@@ -667,7 +446,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
 
     /**
      * Delete an account for good: the person leaves every workspace's member and lecturer
-     * lists, gives back their seat and any open invitation, and their profile and sign-in go.
+     * lists, gives back any open invitation, and their profile and sign-in go.
      * Their handed-in work, reports and grades stay: they belong to the group and the lecturer.
      * Groups made for an assignment keep their students, so the course's places stay right.
      */
@@ -692,9 +471,8 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
 
     async lecturers(collegeId) {
       const college = await requireCollege(collegeId);
-      const [profiles, seats, invitesSnap, { classDocs, courseDocs }] = await Promise.all([
+      const [profiles, invitesSnap, { classDocs, courseDocs }] = await Promise.all([
         collegeLecturerProfiles(college),
-        seatsOf(collegeId),
         col('lecturerInvites').where('collegeId', '==', collegeId).get(),
         collegeTeachingDocs(collegeId),
       ]);
@@ -706,7 +484,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         uid: p.uid,
         name: p.name || p.email || 'Lecturer',
         email: p.email || '',
-        hasSeat: seats.has(p.uid),
         accountSince: toMillis(p.createdAt) ?? null, // PEER-36
         courses: teachingBy(p.uid).courses.length, // modules they teach (PEER-41; was groups)
         // PEER-41: leaving would leave a class or module without its lecturer.
@@ -719,7 +496,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         .map((d) => ({ email: d.id, invitedAt: toMillis(d.get('invitedAt')), emailed: Boolean(d.get('emailed')), emailedAt: toMillis(d.get('emailedAt')) ?? null }))
         .filter((i) => !joined.has(i.email))
         .sort((a, b) => (b.invitedAt || 0) - (a.invitedAt || 0));
-      return { lecturers: rows, invites, seatsUsed: seats.size };
+      return { lecturers: rows, invites };
     },
 
     async invite(collegeId, email, actor) {
@@ -790,7 +567,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       if (!successor && needsSuccessor(uid, teaching)) fail(409, 'HAND_OVER_REQUIRED');
       await commitAll([
         ...handOverWrites(uid, successor, teaching),
-        (b) => b.delete(col('colleges').doc(collegeId).collection('seats').doc(uid)),
         (b) => b.set(auditRef(), auditEntry(actor, 'Lecturer removed', {
           target: `${lecturer.name || lecturer.email} · ${college.name}`,
           details: { uid, collegeId, ...(successor ? { handedTo: successor.uid, handedToName: successor.name, ...teachingCounts(teaching) } : {}) },
@@ -820,42 +596,6 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
         })),
       ]);
       return { uid, handedTo: successor.uid, ...counts };
-    },
-
-    async assignSeat(collegeId, uid, actor) {
-      const college = await requireCollege(collegeId);
-      const lecturer = await profile(uid);
-      if (!lecturer || lecturer.role !== 'lecturer') fail(404, 'LECTURER_NOT_FOUND');
-      if (lecturer.collegeId !== collegeId) fail(403, 'NOT_AT_COLLEGE');
-      const grace = await graceDays();
-      const collegeRef = col('colleges').doc(collegeId);
-      const seatRef = collegeRef.collection('seats').doc(uid);
-      await db.runTransaction(async (tx) => {
-        const [sub, seats, seat] = await Promise.all([
-          tx.get(col('subscriptions').doc(collegeId)),
-          tx.get(collegeRef.collection('seats')),
-          tx.get(seatRef),
-        ]);
-        if (seat.exists) fail(409, 'ALREADY_ASSIGNED');
-        const current = subData(sub);
-        if (!isCovered(subscriptionState(current, { graceDays: grace, now: now() }))) fail(409, 'NO_ACTIVE_PLAN');
-        if (seats.size >= current.seats) fail(409, 'NO_FREE_SEATS');
-        tx.set(seatRef, { uid, name: lecturer.name || '', email: lecturer.email || '', assignedAt: FieldValue.serverTimestamp(), assignedBy: actor.uid });
-        tx.set(auditRef(), auditEntry(actor, 'Seat assigned', { target: `${lecturer.name || lecturer.email} · ${college.name}`, details: { uid, collegeId } }));
-      });
-      return { uid, hasSeat: true };
-    },
-
-    async removeSeat(collegeId, uid, actor) {
-      const college = await requireCollege(collegeId);
-      const seatRef = col('colleges').doc(collegeId).collection('seats').doc(uid);
-      const seat = await seatRef.get();
-      if (!seat.exists) fail(404, 'NOT_FOUND');
-      const batch = db.batch();
-      batch.delete(seatRef);
-      batch.set(auditRef(), auditEntry(actor, 'Seat removed', { target: `${seat.get('name') || seat.get('email') || uid} · ${college.name}`, details: { uid, collegeId } }));
-      await batch.commit();
-      return { uid, hasSeat: false };
     },
 
     /** Courses (workspaces) of the college's lecturers: names and counts only, never content or grades. */
@@ -918,13 +658,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
 
     async courses(collegeId) {
       const college = await requireCollege(collegeId);
-      const [profiles, seats, subSnap, grace] = await Promise.all([
-        collegeLecturerProfiles(college),
-        seatsOf(collegeId),
-        col('subscriptions').doc(collegeId).get(),
-        graceDays(),
-      ]);
-      const covered = isCovered(subscriptionState(subData(subSnap), { graceDays: grace, now: now() }));
+      const [profiles, subs] = await Promise.all([collegeLecturerProfiles(college), subscriptionsOf(collegeId)]);
+      // PEER-73: every lecturer is covered while the institution's subscription runs.
+      const covered = subs.some((s) => isRunning(s, now()));
       const names = new Map(profiles.map((p) => [p.uid, p.name || p.email || 'Lecturer']));
       // PEER-41: the modules lecturers made in their classes, each with its assignments and groups;
       // workspaces that belong to no module are listed apart, so groups never pose as courses.
@@ -957,7 +693,7 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
             groups: grp.length,
             handedIn: grp.filter((g) => (g.get('submittedToLecturers') || []).length > 0 || g.get('submitted') === true).length,
             nextDeadline: next,
-            covered: covered && own.some((id) => seats.has(id)),
+            covered: covered && own.length > 0,
           };
         })
         .sort((a, b) => a.className.localeCompare(b.className) || a.code.localeCompare(b.code) || a.title.localeCompare(b.title));
@@ -971,123 +707,69 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
             lecturers: own.map((id) => names.get(id)),
             students: (g.memberIds || []).length,
             deadline: toMillis(g.deadlineAt) ?? (g.deadline ? Date.parse(g.deadline) || null : null),
-            covered: covered && own.some((id) => seats.has(id)),
+            covered: covered && own.length > 0,
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
       return { modules, workspaces };
     },
 
-    /** AI checks from one month to another (both included; this month when none is given). */
+    /**
+     * PEER-73: AI-check words from one month to another (both included; this month when none is
+     * given), by lecturer and by module, and the pool of the running (else the latest) subscription.
+     */
     async usage(collegeId, { from = monthKey(now()), to = from } = {}) {
       const college = await requireCollege(collegeId);
       const keys = monthsBetween(from, to);
-      const [snaps, profiles, subSnap, year] = await Promise.all([
+      const [snaps, profiles, subs, { courseDocs }] = await Promise.all([
         Promise.all(keys.map((key) => col('usage').doc(collegeId).collection('months').doc(key).get())),
         collegeLecturerProfiles(college),
-        col('subscriptions').doc(collegeId).get(),
-        col('usage').doc(collegeId).collection('years').doc(to.slice(0, 4)).get(),
+        subscriptionsOf(collegeId),
+        collegeTeachingDocs(collegeId),
       ]);
       const byMonth = snaps.map((snap, i) => {
         const d = snap.exists ? snap.data() : {};
-        return {
-          month: keys[i],
-          checks: d.checks || 0,
-          checked: d.checked || 0,
-          unchecked: d.unchecked || 0,
-          byLecturer: Object.fromEntries(Object.entries(d.byLecturer || {}).filter(([, count]) => count > 0)),
-        };
+        return { month: keys[i], words: d.words || 0, checked: d.checked || 0, unchecked: d.unchecked || 0, byLecturer: d.byLecturer || {}, byCourse: d.byCourse || {} };
       });
       const total = (key) => byMonth.reduce((sum, m) => sum + m[key], 0);
-      const counts = new Map();
-      for (const m of byMonth) for (const [uid, count] of Object.entries(m.byLecturer)) counts.set(uid, (counts.get(uid) || 0) + count);
-      const current = subSnap.exists ? planMonth(subSnap.data(), now()) : null;
-      const period = current && (await col('usage').doc(collegeId).collection('periods').doc(current.key).get());
+      const add = (key) => {
+        const counts = new Map();
+        for (const m of byMonth) for (const [id, n] of Object.entries(m[key])) if (n > 0) counts.set(id, (counts.get(id) || 0) + n);
+        return counts;
+      };
       const names = new Map(profiles.map((p) => [p.uid, p.name || p.email || 'Lecturer']));
-      const byLecturer = [...counts]
-        .map(([uid, count]) => ({ uid, name: names.get(uid) || 'Former lecturer', count }))
-        .sort((a, b) => b.count - a.count);
+      const courseNames = new Map(courseDocs.map((d) => [d.id, [d.get('code'), d.get('title')].filter(Boolean).join(' · ') || 'Module']));
+      const byLecturer = [...add('byLecturer')].map(([uid, words]) => ({ uid, name: names.get(uid) || 'Former lecturer', words })).sort((x, y) => y.words - x.words);
+      const byCourse = [...add('byCourse')].map(([id, words]) => ({ id, name: courseNames.get(id) || 'Deleted module', words })).sort((x, y) => y.words - x.words);
+      const at = now();
+      const sub = subs.find((s) => isRunning(s, at)) || subs.find((s) => s.status !== 'cancelled') || null;
       return {
         from,
         to,
-        checks: total('checks'),
+        words: total('words'),
         checked: total('checked'),
         unchecked: total('unchecked'),
-        byMonth,
-        // The limit is for the plan's own month, which rarely starts on the 1st.
-        planMonth: { checks: (period?.exists && period.get('checks')) || 0, endsAt: current?.endsAt ?? null },
-        limit: subSnap.exists ? Number(subSnap.get('aiPerMonth')) || 0 : 0,
-        students: (year.exists && year.get('students')) || 0, // this calendar year
-        studentLimit: subSnap.exists ? Number(subSnap.get('students')) || 0 : 0,
+        byMonth, // with each month's words per lecturer and module, for the Usage filters
         byLecturer,
+        byCourse,
+        subscription: sub ? subscriptionSummary(sub, at) : null,
       };
     },
 
     async overview(collegeId) {
-      const [lect, use, { modules }] = await Promise.all([this.lecturers(collegeId), this.usage(collegeId), this.courses(collegeId)]);
+      const [lect, use, { modules }, unpaid] = await Promise.all([
+        this.lecturers(collegeId),
+        this.usage(collegeId),
+        this.courses(collegeId),
+        col('invoices').where('collegeId', '==', collegeId).where('status', '==', 'unpaid').get(),
+      ]);
       return {
         lecturers: lect.lecturers.length,
-        withoutSeat: lect.lecturers.filter((l) => !l.hasSeat).map((l) => ({ uid: l.uid, name: l.name })),
-        seatsUsed: lect.seatsUsed,
         courses: modules.length,
-        students: use.students,
-        studentLimit: use.studentLimit,
-        checks: use.planMonth.checks,
-        checksUntil: use.planMonth.endsAt,
-        limit: use.limit,
+        wordsThisMonth: use.words,
+        subscription: use.subscription,
+        unpaidInvoices: unpaid.size,
       };
-    },
-
-    async submitPayment(collegeId, payer, body) {
-      const college = await requireCollege(collegeId);
-      const planSnap = await col('plans').doc(body.planId).get();
-      if (!planSnap.exists || planSnap.get('hidden')) fail(404, 'PLAN_NOT_FOUND');
-      const plan = planSnapshot(planSnap.id, planSnap.data());
-      if (body.amount !== plan.price) fail(400, 'AMOUNT_MISMATCH');
-      if (body.paidOn > new Date(now()).toISOString().slice(0, 10)) fail(400, 'DATE_IN_FUTURE');
-
-      const settings = await col('paymentSettings').doc('current').get();
-      if (!paymentAppsOf(settings.exists ? settings.data() : null).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
-
-      // PEER-72: one transaction, so two payments sent at once can't both pass the checks. Both
-      // write the college's document, so the second waits and then sees the first.
-      const ref = col('payments').doc();
-      const collegeRef = col('colleges').doc(collegeId);
-      const admins = await superAdminIds(db);
-      await db
-        .runTransaction(async (tx) => {
-          const [pending, seats, takeJournal] = await Promise.all([
-            tx.get(col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1)),
-            tx.get(collegeRef.collection('seats')),
-            claimJournal(tx, db, body.journalNo, fail),
-            tx.get(collegeRef),
-          ]);
-          if (!pending.empty) fail(409, 'PAYMENT_PENDING');
-          if (seats.size > plan.seats) fail(409, 'TOO_MANY_SEATS'); // a smaller plan: remove seats first
-          takeJournal(ref.id, collegeId);
-          tx.update(collegeRef, { paymentSentAt: FieldValue.serverTimestamp() });
-          tx.set(ref, {
-            collegeId,
-            collegeName: college.name,
-            payerUid: payer.uid,
-            payerName: payer.name || '',
-            payerEmail: payer.email || '',
-            plan,
-            amount: body.amount,
-            journalNo: body.journalNo,
-            reference: body.reference,
-            method: body.method,
-            paidOn: body.paidOn,
-            status: 'pending',
-            submittedAt: FieldValue.serverTimestamp(),
-          });
-          tx.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount }, collegeId }));
-          tellSuperAdmins(tx, admins, `sent payment ${body.journalNo} for ${plan.name} (${college.name}).`, {
-            type: 'request', actor: { uid: payer.uid, name: payer.name || payer.email }, screen: 'sa-queue',
-          });
-        })
-        .catch((err) => duplicateJournal(err, fail));
-      return { id: ref.id, status: 'pending' };
     },
   };
 }

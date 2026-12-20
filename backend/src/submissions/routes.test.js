@@ -25,7 +25,7 @@ before(async () => {
   };
   app.use('/api', createSubmissionRouter({
     getClients: () => ({ auth: fakeAuth({ tokens }), db: fakeFirestore({ 'users/stu': { name: 'Pema' } }) }),
-    createStore: () => ({ submit: run('submit'), recheck: run('recheck'), checkOnly: run('checkOnly') }),
+    createStore: () => ({ submit: run('submit'), recheck: run('recheck') }),
     now: () => clock,
   }));
   await new Promise((resolve) => { server = app.listen(0, resolve); });
@@ -40,7 +40,10 @@ async function post(token, path, body) {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  const text = await res.text();
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { parsed = { text }; }
+  return { status: res.status, body: parsed };
 }
 
 const FILE = { type: 'file', id: 'f1' };
@@ -52,9 +55,7 @@ test('students submit and lecturers re-check, nobody else', async () => {
   for (const who of ['new', 'stu', 'ca', 'sa']) assert.equal((await post(who, 'g1/recheck', { reportId: 'r1' })).status, 403, who);
   assert.deepEqual((await post('stu', 'g1/submission', FILE)).body, { report: { id: 'r1' } });
   assert.equal((await post('lec', 'g1/recheck', { reportId: 'r1' })).status, 200);
-  for (const who of ['new', 'lec', 'ca', 'sa']) assert.equal((await post(who, 'g1/ai-check', DOC)).status, 403, who);
-  assert.equal((await post('stu', 'g1/ai-check', DOC)).status, 200);
-  assert.deepEqual(calls, [['submit', 'stu', 'Pema', 'g1', FILE], ['recheck', 'lec', 'lec', 'g1', 'r1'], ['checkOnly', 'stu', 'Pema', 'g1', DOC]]);
+  assert.deepEqual(calls, [['submit', 'stu', 'Pema', 'g1', FILE], ['recheck', 'lec', 'lec', 'g1', 'r1']]);
 });
 
 test('the text, the report and the grade cannot be sent', async () => {
@@ -64,10 +65,8 @@ test('the text, the report and the grade cannot be sent', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('a paid check is for one document: never a folder, and never with text', async () => {
-  for (const body of [{}, FILE, { type: 'folder', id: 'fo1' }, { ...DOC, text: 'mine' }, { fileId: '../x' }]) {
-    assert.equal((await post('stu', 'g1/ai-check', body)).body.code, 'INVALID_BODY', JSON.stringify(body));
-  }
+test('PEER-73: there is no paid single check any more', async () => {
+  assert.equal((await post('stu', 'g1/ai-check', DOC)).status, 404);
   assert.equal(calls.length, 0);
 });
 

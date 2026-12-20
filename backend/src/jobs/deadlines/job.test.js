@@ -22,7 +22,7 @@ function seed(groupExtra = {}) {
       ...groupExtra,
     },
     'groups/g1/files/f1': { name: 'Report', type: 'document', submitted: false },
-    'subscriptions/cst': { status: 'active', startsAt: new Date(0), endsAt: new Date(DEADLINE + 30 * 86_400_000), students: 10, aiPerMonth: 100 },
+    'subscriptions/cst': { kind: 'semester', collegeId: 'cst', status: 'active', startsAt: new Date(0), endsAt: new Date(DEADLINE + 30 * 86_400_000), seats: 10, wordsTotal: 100_000, wordsUsed: 0, wordsReserved: 0, studentsCounted: 0, plan: { id: 'p', name: 'Plan' } },
     'groups/g1/files/f2': { name: 'Already in', type: 'document', submitted: true },
     'groups/g1/files/f3': { name: 'Empty', type: 'document', submitted: false },
     'documents/f1': { fileId: 'f1', groupId: 'g1', html: `<p>${TEXT}</p>`, text: TEXT },
@@ -130,7 +130,7 @@ describe('runDeadlineSweep', () => {
 
   test('when the plan has ended the work is submitted without the paid analysis', async () => {
     const db = seed();
-    db.store.set('subscriptions/cst', { status: 'active', startsAt: new Date(0), endsAt: new Date(DEADLINE - 1) });
+    db.store.set('subscriptions/cst', { kind: 'semester', collegeId: 'cst', status: 'active', startsAt: new Date(0), endsAt: new Date(DEADLINE - 1), seats: 10, wordsTotal: 100_000, wordsUsed: 0, wordsReserved: 0, studentsCounted: 0, plan: { id: 'p', name: 'Plan' } });
     const { analyze, calls } = fakeAnalyze();
     await runDeadlineSweep({ db, analyze, nowMs: DEADLINE });
     assert.equal(calls.length, 0);
@@ -138,15 +138,15 @@ describe('runDeadlineSweep', () => {
     assert.deepEqual(get(db, 'groups/g1').submittedToLecturers, ['lec1']);
   });
 
-  test('many long files cost no more checks than one submission may use', async () => {
+  test('many long files use no more words than one hand-in may', async () => {
     const db = seed();
-    const long = 'word '.repeat(7_000); // 4 checks each, of 5
+    const long = 'word '.repeat(7_000); // 14,000 words each (two services), of 20,000
     for (const id of ['f1', 'f3']) db.store.set(`documents/${id}`, { fileId: id, groupId: 'g1', text: long });
     const { analyze, calls } = fakeAnalyze();
     const [result] = await runDeadlineSweep({ db, analyze, nowMs: DEADLINE });
     assert.deepEqual(result.submittedFileIds, ['f1', 'f3']);
     assert.equal(calls.length, 1);
-    assert.match(get(db, 'reports/auto_g1_f3').aiUnavailableMessage, /longer than one AI check/);
+    assert.match(get(db, 'reports/auto_g1_f3').aiUnavailableMessage, /longer than one hand-in may check/);
   });
 
   test('a submission a student just started is left to finish; a crashed one is taken over', async () => {

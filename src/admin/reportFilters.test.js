@@ -1,27 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_MS } from '../utils/billing.js';
-import { NO_REPORT_FILTERS, STUDENT_CHECKS, paymentReport, reportChoices, reportPeriod, usageCsvRows, usageMonths, usageView } from './reportFilters.js';
+import { NO_REPORT_FILTERS, invoiceDay, invoiceReport, reportChoices, reportPeriod, usageCsvRows, usageMonths, usageView } from './reportFilters.js';
 
 const NOW = Date.UTC(2026, 10, 15, 12);
 const day = (s) => Date.parse(`${s}T10:00:00Z`);
-const pay = (id, status, sent, extra = {}) => ({
-  id, status, submittedAt: day(sent), amount: 100, collegeId: 'cst', collegeName: 'CST', plan: { id: 'a', name: 'Plan A' }, method: 'mBoB', ...extra,
+const inv = (id, status, issued, extra = {}) => ({
+  id, number: id, status, kind: 'subscription', issuedAt: day(issued), totalNu: 100, dueOn: '2026-12-01',
+  collegeId: 'cst', collegeName: 'CST', planId: 'a', planName: 'Plan A', ...extra,
 });
-const PAYMENTS = [
-  pay('new', 'pending', '2026-11-10'),
-  // Sent in October, approved in November: it counts in November.
-  pay('nov', 'approved', '2026-10-30', { reviewedAt: day('2026-11-02'), amount: 500 }),
-  pay('oct', 'approved', '2026-10-05', { reviewedAt: day('2026-10-06'), collegeId: 'gcit', collegeName: 'GCIT', plan: { id: 'b', name: 'Plan B' }, method: 'mPAY', amount: 900 }),
-  pay('no', 'rejected', '2026-09-05', { reviewedAt: day('2026-09-06') }),
-  pay('check', 'approved', '2026-08-01', { reviewedAt: day('2026-08-01'), collegeId: '', collegeName: 'Document: X', plan: { id: 'single-check', name: 'One AI check' }, amount: 50 }),
-  pay('old', 'approved', '2024-03-01', { reviewedAt: day('2024-03-02'), amount: 70 }),
+const paid = (paidOn, amountNu) => ({ status: 'paid', payment: { paidOn, amountNu, bankRef: 'X1' } });
+const INVOICES = [
+  inv('new', 'unpaid', '2026-11-10'),
+  // Issued in October, paid in November: it counts in November.
+  inv('nov', 'paid', '2026-10-30', { ...paid('2026-11-02', 500), totalNu: 500 }),
+  inv('oct', 'paid', '2026-10-05', { ...paid('2026-10-06', 900), totalNu: 900, collegeId: 'gcit', collegeName: 'GCIT', planId: 'b', planName: 'Plan B', kind: 'topup' }),
+  inv('late', 'unpaid', '2026-09-05', { dueOn: '2026-09-19' }),
+  inv('void', 'void', '2026-08-01', { totalNu: 50 }),
+  inv('old', 'paid', '2024-03-01', paid('2024-03-02', 70)),
 ];
-const SUBS = [
-  { id: 'cst', collegeId: 'cst', collegeName: 'CST', planId: 'a', planName: 'Plan A', status: 'active', endsAt: NOW + 3 * DAY_MS },
-  { id: 'gcit', collegeId: 'gcit', collegeName: 'GCIT', planId: 'b', planName: 'Plan B', status: 'active', endsAt: NOW + 90 * DAY_MS },
-];
-const report = (f) => paymentReport({ payments: PAYMENTS, subs: SUBS, filters: { ...NO_REPORT_FILTERS, ...f }, now: NOW });
+const SUB = (id, college, plan, endsInDays, extra = {}) => ({
+  id, kind: 'semester', status: 'active', collegeId: college, collegeName: college.toUpperCase(), plan: { id: plan, name: `Plan ${plan.toUpperCase()}` },
+  startsAt: NOW - 30 * DAY_MS, endsAt: NOW + endsInDays * DAY_MS, ...extra,
+});
+const SUBS = [SUB('s1', 'cst', 'a', 3), SUB('s2', 'gcit', 'b', 90)];
+const report = (f) => invoiceReport({ invoices: INVOICES, subs: SUBS, filters: { ...NO_REPORT_FILTERS, ...f }, now: NOW });
 const ids = (f) => report(f).rows.map((p) => p.id);
 
 test('periods start on the first of a month, in UTC', () => {
@@ -31,46 +34,51 @@ test('periods start on the first of a month, in UTC', () => {
   assert.match(reportPeriod({ period: 'custom', from: '2026-11-02', to: '2026-11-01' }, NOW).error, /after the end/);
 });
 
-test('reports: approved payments count on the day they were approved, others when sent', () => {
-  assert.deepEqual(ids({}), ['new', 'nov', 'oct', 'no', 'check']);
+test('reports: paid invoices count on the day the money arrived, others when issued (PEER-73)', () => {
+  assert.equal(invoiceDay(INVOICES[1]), Date.parse('2026-11-02T00:00:00Z'));
+  assert.equal(invoiceDay(INVOICES[0]), day('2026-11-10'));
+  assert.deepEqual(ids({}), ['new', 'nov', 'oct', 'late', 'void']);
   assert.deepEqual(ids({ period: 'month' }), ['new', 'nov']);
   assert.deepEqual(ids({ period: 'custom', from: '2026-10-06', to: '2026-11-02' }), ['nov', 'oct']);
   assert.deepEqual(ids({ period: 'custom', from: '2026-11-03', to: '2026-11-02' }), []);
   assert.equal(ids({ period: 'all' }).length, 6);
 });
 
-test('reports: institution, plan and app narrow every number together', () => {
+test('reports: institution, plan and kind narrow every number together; void and pilots never count', () => {
   assert.deepEqual(ids({ college: 'gcit' }), ['oct']);
-  assert.deepEqual(ids({ college: STUDENT_CHECKS }), ['check']);
-  assert.deepEqual(ids({ plan: 'a', method: 'mBoB' }), ['new', 'nov', 'no']);
+  assert.deepEqual(ids({ kind: 'topup' }), ['oct']);
+  assert.deepEqual(ids({ plan: 'a', kind: 'subscription' }), ['new', 'nov', 'late', 'void']);
   const all = report({});
-  assert.deepEqual([all.approvedTotal, all.approvedCount, all.pendingTotal, all.pendingCount, all.active, all.endingSoon], [1450, 3, 100, 1, 2, 1]);
-  assert.deepEqual(all.byPlan.map((p) => [p.name, p.count, p.total]), [['Plan B', 1, 900], ['Plan A', 1, 500], ['One AI check', 1, 50]]);
-  const pilot = { ...SUBS[1], id: 'pilot', collegeId: 'pilot', source: 'pilot' };
-  assert.equal(paymentReport({ subs: [...SUBS, pilot], now: NOW }).active, 2, 'a free pilot is not counted');
+  assert.deepEqual([all.paidTotal, all.paidCount, all.unpaidTotal, all.unpaidCount, all.overdueCount, all.running, all.endingSoon], [1400, 2, 200, 2, 1, 2, 1]);
+  assert.deepEqual(all.byPlan.map((p) => [p.name, p.count, p.total]), [['Plan B', 1, 900], ['Plan A', 1, 500]]);
+  const pilot = SUB('p', 'pilot', 'a', 60, { source: 'pilot' });
+  const old = { id: 'legacy', collegeId: 'x', status: 'active', endsAt: NOW + DAY_MS };
+  assert.equal(invoiceReport({ subs: [...SUBS, pilot, old], now: NOW }).running, 2, 'a free pilot and an old plan are not counted');
   const cst = report({ college: 'cst' });
-  assert.deepEqual([cst.approvedTotal, cst.pendingTotal, cst.active], [500, 100, 1]);
+  assert.deepEqual([cst.paidTotal, cst.unpaidTotal, cst.running], [500, 200, 1]);
   assert.deepEqual(cst.byPlan.map((p) => p.id), ['a']);
+  // The amount recorded as received counts, not the total asked for.
+  const short = invoiceReport({ invoices: [inv('s', 'paid', '2026-11-01', { ...paid('2026-11-03', 80) })], filters: { ...NO_REPORT_FILTERS, period: 'month' }, now: NOW });
+  assert.equal(short.paidTotal, 80);
 });
 
 test('reports: money over time by month, by year past 12 months, and none lost', () => {
   const six = report({}).overTime;
   assert.equal(six.unit, 'month');
-  assert.deepEqual(six.rows.map((r) => [r.key, r.total]), [['2026-06', 0], ['2026-07', 0], ['2026-08', 50], ['2026-09', 0], ['2026-10', 900], ['2026-11', 500]]);
+  assert.deepEqual(six.rows.map((r) => [r.key, r.total]), [['2026-06', 0], ['2026-07', 0], ['2026-08', 0], ['2026-09', 0], ['2026-10', 900], ['2026-11', 500]]);
   const all = report({ period: 'all' });
   assert.equal(all.overTime.unit, 'year');
-  assert.deepEqual(all.overTime.rows, [{ key: '2024', total: 70 }, { key: '2025', total: 0 }, { key: '2026', total: 1450 }]);
-  assert.equal(all.overTime.rows.reduce((n, r) => n + r.total, 0), all.approvedTotal);
+  assert.deepEqual(all.overTime.rows, [{ key: '2024', total: 70 }, { key: '2025', total: 0 }, { key: '2026', total: 1400 }]);
+  assert.equal(all.overTime.rows.reduce((n, r) => n + r.total, 0), all.paidTotal);
   // A period that ends in the future stops at this month; nothing paid at all is this month alone.
   assert.equal(report({ period: 'custom', from: '2026-10-01', to: '2030-01-01' }).overTime.rows.length, 2);
-  assert.deepEqual(paymentReport({ payments: [], filters: { ...NO_REPORT_FILTERS, period: 'all' }, now: NOW }).overTime.rows, [{ key: '2026-11', total: 0 }]);
+  assert.deepEqual(invoiceReport({ invoices: [], filters: { ...NO_REPORT_FILTERS, period: 'all' }, now: NOW }).overTime.rows, [{ key: '2026-11', total: 0 }]);
 });
 
-test('reports: choices come from payments and subscriptions, with the latest name', () => {
-  const c = reportChoices([pay('1', 'pending', '2026-11-01', { plan: { id: 'a', name: 'New name' } }), ...PAYMENTS], [{ id: 'rub', collegeName: 'RUB', planId: 'z', planName: 'Granted' }]);
-  assert.deepEqual(c.colleges.map((x) => x.name), ['CST', 'GCIT', 'RUB', 'Students (one AI check)']);
-  assert.deepEqual(c.plans.map((x) => x.name), ['Granted', 'New name', 'One AI check', 'Plan B']);
-  assert.deepEqual(c.methods, ['mBoB', 'mPAY']);
+test('reports: choices come from invoices and subscriptions, with the latest name', () => {
+  const c = reportChoices([inv('1', 'unpaid', '2026-11-01', { collegeName: 'CST renamed' }), ...INVOICES], [SUB('r', 'rub', 'z', 30)]);
+  assert.deepEqual(c.colleges.map((x) => x.name), ['CST renamed', 'GCIT', 'RUB']);
+  assert.deepEqual(c.plans.map((x) => x.name), ['Plan A', 'Plan B', 'Plan Z']);
 });
 
 test('usage: the months a choice covers', () => {
@@ -80,16 +88,20 @@ test('usage: the months a choice covers', () => {
   assert.deepEqual(usageMonths('year', NOW), { from: '2026-01', to: '2026-11' });
 });
 
-test('usage: one lecturer narrows the total, the months and the CSV', () => {
+test('usage: one lecturer narrows the words, the months and the CSV (PEER-73)', () => {
   const usage = {
-    checks: 8,
-    byLecturer: [{ uid: 'k', name: 'Karma', count: 5 }, { uid: 'p', name: 'Pema', count: 3 }],
-    byMonth: [{ month: '2026-10', checks: 3, byLecturer: { k: 3 } }, { month: '2026-11', checks: 5, byLecturer: { k: 2, p: 3 } }],
+    words: 8_000,
+    byLecturer: [{ uid: 'k', name: 'Karma', words: 5_000 }, { uid: 'p', name: 'Pema', words: 3_000 }],
+    byCourse: [{ id: 'm1', name: 'CTE412', words: 8_000 }],
+    byMonth: [{ month: '2026-10', words: 3_000, byLecturer: { k: 3_000 } }, { month: '2026-11', words: 5_000, byLecturer: { k: 2_000, p: 3_000 } }],
   };
-  assert.deepEqual(usageView(usage).months, [{ month: '2026-10', count: 3 }, { month: '2026-11', count: 5 }]);
+  assert.deepEqual(usageView(usage).months, [{ month: '2026-10', words: 3_000 }, { month: '2026-11', words: 5_000 }]);
   const pema = usageView(usage, 'p');
-  assert.deepEqual([pema.checks, pema.people.length, pema.months[0].count, pema.months[1].count], [3, 1, 0, 3]);
-  assert.deepEqual([usageView(usage, 'gone').checks, usageView(null).checks], [0, 0]);
+  assert.deepEqual([pema.words, pema.people.length, pema.months[0].words, pema.months[1].words], [3_000, 1, 0, 3_000]);
+  assert.deepEqual(pema.courses, usage.byCourse, 'modules are for the whole institution');
+  assert.deepEqual([usageView(usage, 'gone').words, usageView(null).words], [0, 0]);
   assert.deepEqual(usageCsvRows(usage).length, 3);
-  assert.deepEqual(usageCsvRows(usage, 'p'), [{ month: '2026-11', lecturer: 'Pema', checks: 3 }]);
+  assert.deepEqual(usageCsvRows(usage, 'p'), [{ month: '2026-11', lecturer: 'Pema', words: 3_000 }]);
+  // A month the server sent without the split (older data) is simply empty for one lecturer.
+  assert.deepEqual(usageView({ byMonth: [{ month: '2026-09', words: 10 }] }, 'p').months, [{ month: '2026-09', words: 0 }]);
 });

@@ -5,7 +5,7 @@ import { before, beforeEach, describe, test } from 'node:test';
 import { DAY_MS, toMillis } from '../../../src/utils/billing.js';
 import { getAdmin } from '../auth/firebaseAdmin.js';
 import { createBillingStore } from './store.js';
-import { reserveChecks, settleChecks } from './usage.js';
+import { lecturerCovered, releaseStale, reserveWords, RESERVATION_MS, settleWords, takeStudentSeats } from './meter.js';
 
 process.env.FLAG_AI_CHECKS_AVAILABLE = 'true'; // off by default
 
@@ -41,17 +41,8 @@ async function setUp() {
   mails = [];
   store = createBillingStore({ db, auth, now: () => NOW, mailer: { send: async (to, subject) => mails.push({ to, subject }) } });
   await db.doc('colleges/cst').set({ name: 'College of Science and Technology', emailDomain: 'cst.edu.bt', adminUids: ['ca-1'] });
-  await db.doc('plans/college20').set({ name: 'College · 20 seats', price: 25000, days: 365, seats: 2, students: 400, aiPerMonth: 4000, hidden: false });
+  await db.doc('plans/sem').set({ name: 'Semester', pricePerStudent: 250, wordsPerStudent: 3_000, extraPer1000: 60, semesterStart: null, semesterEnd: null, maxStudents: 200, archived: false });
   await db.doc('users/ca-1').set({ name: 'College Admin', email: 'ca@cst.edu.bt', role: 'collegeAdmin', collegeId: 'cst' });
-}
-
-async function pendingPayment(overrides = {}) {
-  const { id } = await store.submitPayment(
-    'cst',
-    { uid: 'ca-1', name: 'College Admin', email: 'ca@cst.edu.bt' },
-    { planId: 'college20', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mBoB (Bank of Bhutan)', paidOn: '2026-11-05', ...overrides }
-  );
-  return id;
 }
 
 before(() => {
@@ -60,103 +51,171 @@ before(() => {
   ({ db, auth } = admin);
 });
 
-describe('payments', () => {
+const SEM = { collegeId: 'cst', planId: 'sem', seats: 100, startOn: '2026-11-01', endOn: '2027-03-31' };
+const NEXT = { startOn: '2027-07-01', endOn: '2027-12-15' };
+const PLAN_BODY = { name: 'Semester', pricePerStudent: 250, wordsPerStudent: 3_000, extraPer1000: 60, semesterStart: null, semesterEnd: null, maxStudents: 200 };
+const subOf = async (id) => (await db.doc(`subscriptions/${id}`).get()).data();
+const invoiceOf = async (no) => (await db.doc(`invoices/${no}`).get()).data();
+const pay = (no, amountNu, bankRef = 'JN84111520', paidOn = '2026-11-05') => store.payInvoice(no, { amountNu, paidOn, bankRef }, actor);
+
+/** A subscription for SEM (or other dates), paid. */
+async function paidSubscription(more = {}, bankRef = 'JN84111520') {
+  const out = await store.createSubscription({ ...SEM, ...more }, actor);
+  await pay(out.invoice, out.amountNu, bankRef);
+  return out;
+}
+
+describe('plans, subscriptions and invoices (PEER-73)', () => {
   beforeEach(setUp);
 
-  test('submit, approve: the subscription starts now and the audit log records both', async () => {
-    const id = await pendingPayment();
-    const out = await store.approvePayment(id, actor);
-    assert.equal(out.startsAt, NOW);
-    assert.equal(out.endsAt, NOW + 365 * DAY_MS);
-    const sub = (await db.doc('subscriptions/cst').get()).data();
-    assert.equal(sub.status, 'active');
-    assert.deepEqual([sub.seats, sub.students, sub.aiPerMonth], [2, 400, 4000]);
-    assert.equal(toMillis(sub.endsAt), NOW + 365 * DAY_MS);
-    const pay = (await db.doc(`payments/${id}`).get()).data();
-    assert.equal(pay.status, 'approved');
-    assert.equal(pay.reviewedBy, 'super-1');
-    assert.deepEqual(await auditActions(), ['Payment sent for checking', 'Payment approved']);
-    const notes = await db.collection('users/ca-1/notifications').get();
-    assert.equal(notes.size, 1);
-    // PEER-38: the kind, who approved it and where it leads.
+  test('created, it waits with its invoice; paid, it is active with its words and the college admin is told', async () => {
+    const out = await store.createSubscription(SEM, actor);
+    assert.deepEqual([out.invoice, out.amountNu, out.words], ['PL-2026-0001', 25_000, 300_000]);
+    const sub = await subOf(out.id);
+    assert.deepEqual([sub.kind, sub.status, sub.seats, sub.wordsTotal, sub.wordsUsed, sub.plan.id, sub.plan.pricePerStudent], ['semester', 'pending', 100, 300_000, 0, 'sem', 250]);
+    assert.deepEqual([toMillis(sub.startsAt), toMillis(sub.endsAt)], [Date.UTC(2026, 10, 1), Date.UTC(2027, 3, 1)]); // the last day is included
+    const invoice = await invoiceOf(out.invoice);
     assert.deepEqual(
-      (({ type, actorUid, link, read }) => ({ type, actorUid, link, read }))(notes.docs[0].data()),
-      { type: 'payment', actorUid: 'super-1', link: { view: 'admin', screen: 'ca-plan' }, read: false }
+      [invoice.kind, invoice.status, invoice.totalNu, invoice.collegeName, invoice.dueOn, invoice.lines.map((l) => [l.qty, l.unitNu, l.amountNu])],
+      ['subscription', 'unpaid', 25_000, 'College of Science and Technology', '2026-11-29', [[100, 250, 25_000]]]
     );
+    assert.deepEqual([invoice.planId, invoice.planName], ['sem', 'Semester'], 'Reports filters invoices by plan');
+    assert.equal((await db.collection('users/ca-1/notifications').get()).size, 0, 'nobody is told before it is paid');
+
+    assert.deepEqual(await pay(out.invoice, 25_000), { status: 'paid', subscription: 'active' });
+    assert.equal((await subOf(out.id)).status, 'active');
+    const paid = await invoiceOf(out.invoice);
+    assert.deepEqual([paid.status, paid.payment.bankRef, paid.payment.amountNu, paid.payment.recordedBy.uid], ['paid', 'JN84111520', 25_000, 'super-1']);
+    assert.equal((await db.doc('paymentJournals/JN84111520').get()).get('paymentId'), out.invoice);
+    assert.deepEqual(await auditActions(), ['Subscription created (waiting for payment)', 'Invoice paid']);
+    const [note] = (await db.collection('users/ca-1/notifications').get()).docs.map((d) => d.data());
+    assert.deepEqual([note.type, note.link], ['payment', { view: 'admin', screen: 'ca-plan' }]);
+    assert.match(note.message, /PL-2026-0001.*active from 2026-11-01 to 2027-03-31/);
+    // Numbers go up within the year.
+    assert.equal((await store.createSubscription({ ...SEM, ...NEXT }, actor)).invoice, 'PL-2026-0002');
   });
 
-  test('a renewal is added to the end of the running period', async () => {
-    await db.doc('subscriptions/cst').set({ collegeId: 'cst', collegeName: 'CST', planName: 'x', status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + 10 * DAY_MS), seats: 2 });
-    const out = await store.approvePayment(await pendingPayment(), actor);
-    assert.equal(out.startsAt, NOW + 10 * DAY_MS);
+  test('paying is refused for a wrong amount, a future date, a used bank reference, a missing invoice, or twice', async () => {
+    const a = await store.createSubscription(SEM, actor);
+    const b = await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    await assert.rejects(pay(a.invoice, 1), { code: 'AMOUNT_MISMATCH' });
+    await assert.rejects(pay(a.invoice, 25_000, 'JN1', '2026-11-16'), { code: 'DATE_IN_FUTURE' });
+    await assert.rejects(pay('PL-2026-0099', 25_000), { code: 'NOT_FOUND' });
+    await pay(a.invoice, 25_000, 'JN1');
+    await assert.rejects(pay(a.invoice, 25_000, 'JN2'), { code: 'ALREADY_REVIEWED' });
+    await assert.rejects(pay(b.invoice, 25_000, 'JN1'), { code: 'DUPLICATE_JOURNAL' });
+    // A journal number used by a payment from before PEER-73 is taken too.
+    await db.doc('payments/old').set({ collegeId: 'other', journalNo: 'JN3', status: 'approved' });
+    await assert.rejects(pay(b.invoice, 25_000, 'JN3'), { code: 'DUPLICATE_JOURNAL' });
+    assert.equal((await invoiceOf(b.invoice)).status, 'unpaid');
+    assert.equal((await subOf(b.id)).status, 'pending');
   });
 
-  test('the payment keeps the price it was sent with, even if the plan changes', async () => {
-    const id = await pendingPayment();
-    await store.updatePlan('college20', { name: 'College · 20 seats', price: 30000, days: 365, seats: 2, students: 400, aiPerMonth: 4000, hidden: false }, actor);
-    assert.equal((await db.doc(`payments/${id}`).get()).get('plan').price, 25000);
-    assert.equal(await store.approvePayment(id, actor).then((o) => o.endsAt), NOW + 365 * DAY_MS);
+  test('two invoices paid with one bank reference at the same moment: one is paid', async () => {
+    const a = await store.createSubscription(SEM, actor);
+    const b = await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    const results = await Promise.allSettled([pay(a.invoice, 25_000), pay(b.invoice, 25_000)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'DUPLICATE_JOURNAL');
+    assert.equal((await db.collection('invoices').where('status', '==', 'paid').get()).size, 1);
   });
 
-  test('reject needs a pending payment and records the reason', async () => {
-    const id = await pendingPayment();
-    await store.rejectPayment(id, 'Amount in statement does not match.', actor);
-    const pay = (await db.doc(`payments/${id}`).get()).data();
-    assert.equal(pay.status, 'rejected');
-    assert.equal(pay.reason, 'Amount in statement does not match.');
-    await assert.rejects(store.approvePayment(id, actor), { code: 'ALREADY_REVIEWED' });
-    assert.equal((await db.doc('subscriptions/cst').get()).exists, false);
+  test('dates that overlap a running subscription are refused; renewing for the next semester is not', async () => {
+    const first = await paidSubscription();
+    const overlap = await store.createSubscription({ ...SEM, startOn: '2027-03-01', endOn: '2027-06-30' }, actor);
+    await assert.rejects(pay(overlap.invoice, 25_000, 'JN2'), { code: 'DATES_OVERLAP' });
+    const next = await store.renewSubscription(first.id, { startOn: '2027-04-01', endOn: '2027-08-31' }, actor);
+    assert.equal(next.amountNu, 25_000, 'the same seats unless others are given');
+    assert.equal((await subOf(next.id)).renewsFrom, first.id);
+    await pay(next.invoice, 25_000, 'JN3');
+    assert.equal((await subOf(next.id)).status, 'active');
+    const fewer = await store.renewSubscription(first.id, { seats: 40, ...NEXT }, actor);
+    assert.equal(fewer.amountNu, 10_000);
+    assert.ok((await auditActions()).includes('Subscription renewed (waiting for payment)'));
   });
 
-  test('submit refuses a wrong amount, a second pending payment and a reused journal', async () => {
-    await assert.rejects(pendingPayment({ amount: 100 }), { code: 'AMOUNT_MISMATCH' });
-    await assert.rejects(pendingPayment({ paidOn: '2027-01-01' }), { code: 'DATE_IN_FUTURE' });
-    const id = await pendingPayment();
-    await assert.rejects(pendingPayment({ journalNo: 'JN99999999' }), { code: 'PAYMENT_PENDING' });
-    await store.rejectPayment(id, 'Duplicate of an earlier payment.', actor);
-    await assert.rejects(pendingPayment(), { code: 'DUPLICATE_JOURNAL' });
+  test('a top-up and more seats are invoiced, and add their words and seats only when paid', async () => {
+    const { id } = await paidSubscription();
+    await db.doc(`subscriptions/${id}`).update({ wordsUsed: 300_000, warned: { near: true, full: true } });
+    const top = await store.topUp(id, { words: 1_500 }, actor);
+    assert.equal(top.totalNu, 120); // rounded up to 2,000 words at Nu. 60 per 1,000
+    assert.deepEqual([(await invoiceOf(top.invoice)).kind, (await invoiceOf(top.invoice)).words], ['topup', 2_000]);
+    assert.equal((await subOf(id)).wordsTotal, 300_000);
+    await pay(top.invoice, 120, 'JN2');
+    let sub = await subOf(id);
+    assert.equal(sub.wordsTotal, 302_000);
+    assert.deepEqual(sub.warned, { near: true, full: false }, 'the 100% warning can come again');
+
+    const more = await store.addSeats(id, { seats: 10 }, actor);
+    assert.equal(more.totalNu, 2_500);
+    await pay(more.invoice, 2_500, 'JN3');
+    sub = await subOf(id);
+    assert.deepEqual([sub.seats, sub.wordsTotal], [110, 332_000]);
+    await assert.rejects(store.addSeats(id, { seats: 91 }, actor), { code: 'TOO_MANY_SEATS' }); // the plan allows 200
+
+    await db.doc(`subscriptions/${id}`).update({ 'plan.extraPer1000': null });
+    await assert.rejects(store.topUp(id, { words: 1_000 }, actor), { code: 'NO_TOPUP_PRICE' });
+    assert.equal((await store.topUp(id, { words: 1_000, pricePer1000: 50 }, actor)).totalNu, 50);
+
+    const pending = await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    await assert.rejects(store.topUp(pending.id, { words: 1_000 }, actor), { code: 'NOT_RUNNING' });
+    await assert.rejects(store.topUp('nope', { words: 1_000 }, actor), { code: 'NOT_FOUND' });
   });
 
-  test('PEER-37: a plan nobody used can be deleted; one that was paid for stays', async () => {
-    const { id } = await store.createPlan({ name: 'Typo plan', price: 1, days: 30, seats: 1, students: 1, aiPerMonth: 0, hidden: true }, actor);
+  test('suspend and resume; cancel or void one nobody paid for', async () => {
+    const { id } = await paidSubscription();
+    await store.suspendSubscription(id, 'Payment bounced', actor);
+    assert.deepEqual([(await subOf(id)).status, (await subOf(id)).suspendedReason], ['suspended', 'Payment bounced']);
+    await assert.rejects(store.suspendSubscription(id, 'Again', actor), { code: 'NOT_ACTIVE' });
+    await store.resumeSubscription(id, 'Paid again', actor);
+    assert.equal((await subOf(id)).status, 'active');
+    await assert.rejects(store.resumeSubscription(id, 'Again', actor), { code: 'NOT_SUSPENDED' });
+
+    const q = await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    await store.cancelSubscription(q.id, 'Changed their mind', actor);
+    assert.deepEqual([(await subOf(q.id)).status, (await invoiceOf(q.invoice)).status], ['cancelled', 'void']);
+    await assert.rejects(store.cancelSubscription(q.id, 'Again', actor), { code: 'NOT_PENDING' });
+    await assert.rejects(pay(q.invoice, 25_000, 'JN9'), { code: 'ALREADY_REVIEWED' });
+
+    const r = await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    await store.voidInvoice(r.invoice, 'Wrong number of students', actor);
+    assert.deepEqual([(await subOf(r.id)).status, (await invoiceOf(r.invoice)).voidReason], ['cancelled', 'Wrong number of students']);
+    await assert.rejects(store.voidInvoice(r.invoice, 'Again', actor), { code: 'ALREADY_REVIEWED' });
+    assert.deepEqual((await auditActions()).filter((a) => !a.startsWith('Subscription created') && a !== 'Invoice paid'), [
+      'Subscription suspended', 'Subscription resumed', 'Subscription cancelled', 'Invoice voided',
+    ]);
+  });
+
+  test('plans: a sold subscription keeps its price; archived plans are not sold; used plans are not deleted', async () => {
+    const out = await store.createSubscription(SEM, actor);
+    await store.updatePlan('sem', { ...PLAN_BODY, pricePerStudent: 300 }, actor);
+    assert.equal((await subOf(out.id)).plan.pricePerStudent, 250);
+    await pay(out.invoice, 25_000);
+    assert.equal((await store.createSubscription({ ...SEM, ...NEXT }, actor)).amountNu, 30_000);
+    await assert.rejects(store.createSubscription({ ...SEM, seats: 201 }, actor), { code: 'TOO_MANY_SEATS' });
+    await assert.rejects(store.deletePlan('sem', actor), { code: 'PLAN_IN_USE' });
+    await store.archivePlan('sem', true, actor);
+    await assert.rejects(store.createSubscription({ ...SEM, ...NEXT }, actor), { code: 'PLAN_ARCHIVED' });
+    await store.archivePlan('sem', false, actor);
+    await assert.rejects(store.createSubscription({ ...SEM, planId: 'nope' }, actor), { code: 'PLAN_NOT_FOUND' });
+    await assert.rejects(store.createSubscription({ ...SEM, collegeId: 'nope' }, actor), { code: 'COLLEGE_NOT_FOUND' });
+
+    const { id } = await store.createPlan({ ...PLAN_BODY, name: 'Typo plan' }, actor);
+    assert.equal((await db.doc(`plans/${id}`).get()).get('archived'), false);
     await store.deletePlan(id, actor);
-    assert.equal((await db.doc(`plans/${id}`).get()).exists, false);
-    await assert.rejects(store.deletePlan(id, actor), { code: 'NOT_FOUND' });
-    await pendingPayment();
-    await assert.rejects(store.deletePlan('college20', actor), { code: 'PLAN_IN_USE' });
-    assert.deepEqual((await auditActions()).filter((a) => a.startsWith('Plan')), ['Plan created', 'Plan deleted']);
+    await assert.rejects(store.deletePlan(id, actor), { code: 'PLAN_NOT_FOUND' });
+    assert.deepEqual((await auditActions()).filter((a) => a.startsWith('Plan')), ['Plan edited', 'Plan archived', 'Plan restored', 'Plan created', 'Plan deleted']);
   });
 
-  test('PEER-38: every super admin is told when a payment comes in', async () => {
-    await db.doc('users/super-1').set({ name: 'Super', role: 'superAdmin' });
-    await db.doc('users/super-2').set({ name: 'Super Two', role: 'superAdmin' });
-    await pendingPayment();
-    for (const uid of ['super-1', 'super-2']) {
-      const [note] = (await db.collection(`users/${uid}/notifications`).get()).docs.map((d) => d.data());
-      assert.deepEqual([note.type, note.actorName, note.link], ['request', 'College Admin', { view: 'admin', screen: 'sa-queue' }]);
-      assert.match(note.message, /JN84111520/);
-    }
-    assert.equal((await db.collection('users/ca-1/notifications').get()).size, 0, 'the payer is not told about their own payment');
-  });
-
-  test('a hidden plan cannot be bought', async () => {
-    await db.doc('plans/college20').update({ hidden: true });
-    await assert.rejects(pendingPayment(), { code: 'PLAN_NOT_FOUND' });
-  });
-});
-
-describe('subscriptions', () => {
-  beforeEach(setUp);
-
-  test('grant, extend and revoke, each with an audit entry', async () => {
-    const granted = await store.grant({ collegeId: 'cst', planId: 'college20', days: 14, reason: 'Pilot' }, actor);
-    assert.equal(granted.endsAt, NOW + 14 * DAY_MS);
-    const extended = await store.extend('cst', undefined, actor);
-    assert.equal(extended.endsAt, NOW + 44 * DAY_MS);
-    await store.revoke('cst', 'Refunded', actor);
-    assert.equal((await db.doc('subscriptions/cst').get()).get('status'), 'revoked');
-    await assert.rejects(store.extend('cst', undefined, actor), { code: 'REVOKED' });
-    assert.deepEqual(await auditActions(), ['Manual grant', 'Extended 30 days', 'Subscription revoked']);
+  test('the college admin sees the running subscription, its words, a projection and unpaid invoices', async () => {
+    const { id } = await paidSubscription();
+    await store.createSubscription({ ...SEM, ...NEXT }, actor);
+    await db.doc(`subscriptions/${id}`).update({ wordsUsed: 150_000, studentsCounted: 80 });
+    const view = await store.overview('cst');
+    assert.equal(view.unpaidInvoices, 1);
+    const s = view.subscription;
+    assert.deepEqual([s.id, s.status, s.planName, s.seats, s.studentsCounted, s.pool.used, s.pool.left], [id, 'running', 'Semester', 100, 80, 150_000, 150_000]);
+    assert.equal(s.runsOut, true, 'half the words in two weeks of a five-month semester');
   });
 });
 
@@ -175,33 +234,6 @@ describe('college admin', () => {
     await db.doc('users/st-1').set({ name: 'S', email: 's@cst.edu.bt', role: 'student' });
     const { lecturers } = await store.lecturers('cst');
     assert.deepEqual(lecturers.map((l) => l.uid), ['le-1']);
-  });
-
-  test('seats need an active plan and stop at the plan limit', async () => {
-    for (const [uid, name] of [['le-1', 'one'], ['le-2', 'two'], ['le-3', 'three']]) await lecturer(uid, `${name}@cst.edu.bt`, { collegeId: 'cst' });
-    await assert.rejects(store.assignSeat('cst', 'le-1', actor), { code: 'NO_ACTIVE_PLAN' });
-    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
-    await store.assignSeat('cst', 'le-1', actor);
-    await store.assignSeat('cst', 'le-2', actor);
-    await assert.rejects(store.assignSeat('cst', 'le-3', actor), { code: 'NO_FREE_SEATS' });
-    await store.removeSeat('cst', 'le-1', actor);
-    await store.assignSeat('cst', 'le-3', actor);
-  });
-
-  test('two admins giving the last seat at once fill it once', async () => {
-    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
-    for (const [uid, name] of [['le-1', 'one'], ['le-2', 'two'], ['le-3', 'three']]) await lecturer(uid, `${name}@cst.edu.bt`, { collegeId: 'cst' });
-    await store.assignSeat('cst', 'le-1', actor);
-    const results = await Promise.allSettled([store.assignSeat('cst', 'le-2', actor), store.assignSeat('cst', 'le-3', actor)]);
-    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
-    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'NO_FREE_SEATS');
-    assert.equal((await db.collection('colleges/cst/seats').get()).size, 2);
-  });
-
-  test('a lecturer from another college cannot get a seat', async () => {
-    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
-    await lecturer('le-9', 'nine@cst.edu.bt'); // right domain, never joined
-    await assert.rejects(store.assignSeat('cst', 'le-9', actor), { code: 'NOT_AT_COLLEGE' });
   });
 
   test('invites only go to the college domain', async () => {
@@ -235,15 +267,12 @@ describe('college admin', () => {
     await account('stud', { role: 'student', collegeId: null });
   });
 
-  test('removing a lecturer takes the seat and the role, and only at their own college', async () => {
-    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
+  test('removing a lecturer takes the role, and only at their own college', async () => {
     await lecturer('le-1', 'one@cst.edu.bt', { collegeId: 'cst' });
-    await store.assignSeat('cst', 'le-1', actor);
     await db.doc('colleges/other').set({ name: 'Other' });
     await assert.rejects(store.removeLecturer('other', 'le-1', actor), { code: 'LECTURER_NOT_FOUND' });
     await store.removeLecturer('cst', 'le-1', actor);
     assert.deepEqual((await auth.getUser('le-1')).customClaims, { role: 'student', collegeId: null });
-    assert.equal((await db.doc('colleges/cst/seats/le-1').get()).exists, false);
     assert.deepEqual((await store.lecturers('cst')).lecturers, []);
   });
 
@@ -268,83 +297,118 @@ describe('college admin', () => {
     assert.equal((await store.lecturers('cst')).lecturers[0].courses, 1, 'modules taught, not groups');
   });
 
-  describe('AI checks', () => {
-    const group = { collegeId: 'cst', lecturerIds: ['le-1'], assignmentId: 'as-1' };
+  describe('word pools (PEER-73)', () => {
+    const group = { collegeId: 'cst', lecturerIds: ['le-1'], assignmentId: 'as-1', courseId: 'm1' };
     const words = (n) => 'word '.repeat(n);
-    const reserve = (text, extra = {}) => reserveChecks({ db, group, text, now: NOW, ...extra });
-    const plan = (data) => db.doc('subscriptions/cst').set({ status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + DAY_MS), students: 2, aiPerMonth: 4, ...data });
+    const reserve = (text, extra = {}) => reserveWords({ db, group, groupId: 'g1', text, now: NOW, ...extra });
+    const pool = (data = {}) => db.doc('subscriptions/s1').set({
+      kind: 'semester', collegeId: 'cst', collegeName: 'CST', plan: { id: 'sem', name: 'Semester' }, status: 'active',
+      startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + 30 * DAY_MS), seats: 2, studentsCounted: 0,
+      wordsTotal: 1_000, wordsUsed: 0, wordsReserved: 0, warned: { near: false, full: false }, ...data,
+    });
+    const s1 = async () => (await db.doc('subscriptions/s1').get()).data();
 
-    test('longer work costs more, and the month stops exactly at the limit', async () => {
+    test('both services are reserved for, the words sent are counted, by month, lecturer and module', async () => {
       await lecturer('le-1', 'one@cst.edu.bt', { collegeId: 'cst' });
-      await plan();
-      assert.equal((await reserve(words(2000))).checks, 1);
-      assert.equal((await reserve(words(2001))).checks, 2);
-      assert.deepEqual(await reserve(words(2001)), { checks: 0, reason: 'AI_LIMIT' });
-      assert.equal((await reserve(words(10))).checks, 1);
+      await pool();
+      const r = await reserve(words(100));
+      assert.equal(r.words, 200);
+      assert.deepEqual([(await s1()).wordsReserved, (await s1()).wordsUsed], [200, 0]);
+      await settleWords({ db, reservation: r.reservation, used: 200, group, now: NOW });
+      assert.deepEqual([(await s1()).wordsReserved, (await s1()).wordsUsed], [0, 200]);
+      assert.equal((await db.doc(`subscriptions/s1/reservations/${r.reservation.id}`).get()).get('status'), 'final');
       const use = await store.usage('cst', { from: '2026-11' });
-      assert.deepEqual([use.checks, use.planMonth.checks, use.limit], [4, 4, 4]);
-      assert.deepEqual(use.byLecturer, [{ uid: 'le-1', name: 'le-1', count: 4 }]);
-      assert.deepEqual(await reserve(words(10), { now: NOW + 20 * DAY_MS }), { checks: 0, reason: 'PLAN_ENDED' });
+      assert.deepEqual([use.words, use.checked, use.unchecked], [200, 1, 0]);
+      assert.deepEqual(use.byLecturer, [{ uid: 'le-1', name: 'le-1', words: 200 }]);
+      assert.deepEqual(use.byCourse.map((c) => [c.id, c.words]), [['m1', 200]]);
+      assert.deepEqual([use.subscription.id, use.subscription.pool.used, use.subscription.pool.left], ['s1', 200, 800]);
     });
 
-    test('requests at the same moment never go over the limit', async () => {
-      await plan();
-      const all = await Promise.all(Array.from({ length: 8 }, () => reserve('a short text')));
-      assert.equal(all.reduce((n, r) => n + r.checks, 0), 4);
+    test('the pool stops exactly at its words, also for requests at the same moment', async () => {
+      await pool();
+      const all = await Promise.all(Array.from({ length: 8 }, () => reserve(words(100))));
+      assert.equal(all.reduce((n, r) => n + r.words, 0), 1_000);
+      assert.deepEqual([...new Set(all.filter((r) => !r.words).map((r) => r.reason))], ['POOL_EMPTY']);
+      assert.equal((await s1()).wordsReserved, 1_000);
     });
 
-    test('checks come back when no service answered', async () => {
-      await plan();
-      await settleChecks({ db, group, ...(await reserve(words(3000))), aiUsed: false, now: NOW });
-      await settleChecks({ db, group, ...(await reserve('a short text')), aiUsed: true, now: NOW });
+    test('words come back when no service answered or a crash left them; only what was sent is counted', async () => {
+      await pool();
+      const none = await reserve(words(100));
+      await settleWords({ db, reservation: none.reservation, used: 0, group, now: NOW });
+      const half = await reserve(words(100));
+      await settleWords({ db, reservation: half.reservation, used: 100, group, now: NOW });
+      const lost = await reserve(words(100));
+      assert.equal(await releaseStale({ db, now: NOW + RESERVATION_MS - 1 }), 0, 'not yet');
+      assert.equal(await releaseStale({ db, now: NOW + RESERVATION_MS + 1 }), 1);
+      await settleWords({ db, reservation: lost.reservation, used: 200, group, now: NOW }); // too late: nothing is counted
+      assert.deepEqual([(await s1()).wordsUsed, (await s1()).wordsReserved], [100, 0]);
       const use = await store.usage('cst', { from: '2026-11' });
-      assert.deepEqual([use.checks, use.planMonth.checks, use.checked, use.unchecked], [1, 1, 1, 1]);
+      assert.deepEqual([use.words, use.checked, use.unchecked], [100, 1, 2]);
     });
 
-    test('usage over several months adds up, and keeps each month and lecturer apart (PEER-51)', async () => {
+    test('none without a running subscription, for a free workspace, an empty text, over the budget, or while the AI is off', async () => {
+      assert.equal((await reserve('a short text')).reason, 'PLAN_ENDED');
+      for (const status of ['pending', 'suspended', 'cancelled', 'expired']) {
+        await pool({ status });
+        assert.equal((await reserve('a short text')).reason, 'PLAN_ENDED', status);
+      }
+      await pool({ startsAt: new Date(NOW + DAY_MS) });
+      assert.equal((await reserve('a short text')).reason, 'PLAN_ENDED', 'not started yet');
+      await pool();
+      assert.equal((await reserve('a short text', { now: NOW + 31 * DAY_MS })).reason, 'PLAN_ENDED', 'ended');
+      assert.equal((await reserve('a short text', { group: { collegeId: null } })).reason, 'NO_PLAN');
+      assert.equal((await reserve('   ')).reason, 'TOO_SHORT');
+      assert.equal((await reserve(words(100), { budget: 150 })).reason, 'TOO_LONG');
+      process.env.FLAG_AI_CHECKS_AVAILABLE = 'false';
+      try {
+        assert.equal((await reserve('a short text')).reason, 'AI_OFF');
+      } finally {
+        process.env.FLAG_AI_CHECKS_AVAILABLE = 'true';
+      }
+      assert.equal((await s1()).wordsReserved, 0);
+    });
+
+    test('students in a workspace the lecturer filled by hand take seats; an assignment counted them when they joined', async () => {
+      await pool();
+      const own = { collegeId: 'cst', lecturerIds: ['le-1'], memberIds: ['s1', 's2', 'le-1'] };
+      assert.ok((await reserve('a short text', { group: own })).words);
+      assert.equal((await reserve('a short text', { group: { ...own, memberIds: ['s1', 's3'] } })).reason, 'STUDENT_LIMIT');
+      assert.ok((await reserve('a short text', { group: { ...own, memberIds: ['s2'] } })).words);
+      assert.ok((await reserve('a short text', { group: { ...group, memberIds: ['s4', 's5'] } })).words);
+      assert.equal((await s1()).studentsCounted, 2);
+    });
+
+    test('joining: nobody is counted without a running subscription; with one, nobody past its seats', async () => {
+      const take = (uids) => db.runTransaction(async (tx) => {
+        const write = await takeStudentSeats(tx, db, { collegeId: 'cst', uids, now: NOW });
+        if (write) write();
+        return Boolean(write);
+      });
+      assert.equal(await take(['a', 'b', 'c']), true);
+      assert.equal((await db.collection('subscriptions').get()).size, 0);
+      await pool();
+      assert.equal(await take(['a', 'b']), true);
+      assert.equal(await take(['c']), false);
+      assert.equal(await take(['a']), true, 'already counted');
+      assert.equal((await s1()).studentsCounted, 2);
+      assert.equal(await lecturerCovered(db, { role: 'lecturer', collegeId: 'cst' }, NOW), true);
+      assert.equal(await lecturerCovered(db, { role: 'student', collegeId: 'cst' }, NOW), false);
+      await pool({ status: 'pending' });
+      assert.equal(await lecturerCovered(db, { role: 'lecturer', collegeId: 'cst' }, NOW), false);
+    });
+
+    test('usage over several months adds up, and keeps each month, lecturer and module apart (PEER-51)', async () => {
       await lecturer('le-1', 'one@cst.edu.bt', { collegeId: 'cst' });
       const month = (key, data) => db.doc(`usage/cst/months/${key}`).set(data);
-      await month('2026-08', { checks: 50, byLecturer: { 'le-1': 50 } });
-      await month('2026-09', { checks: 3, checked: 2, unchecked: 1, byLecturer: { 'le-1': 3, gone: 0 } });
-      await month('2026-11', { checks: 5, checked: 4, byLecturer: { 'le-1': 1, gone: 4 } });
+      await month('2026-08', { words: 5_000, byLecturer: { 'le-1': 5_000 } });
+      await month('2026-09', { words: 300, checked: 2, unchecked: 1, byLecturer: { 'le-1': 300, gone: 0 }, byCourse: { m1: 300 } });
+      await month('2026-11', { words: 500, checked: 4, byLecturer: { 'le-1': 100, gone: 400 } });
       const use = await store.usage('cst', { from: '2026-09', to: '2026-11' });
-      assert.deepEqual([use.checks, use.checked, use.unchecked], [8, 6, 1]);
-      assert.deepEqual(use.byLecturer.map((l) => [l.uid, l.name, l.count]).sort(), [['gone', 'Former lecturer', 4], ['le-1', 'le-1', 4]]);
-      assert.deepEqual(use.byMonth.map((m) => [m.month, m.checks, m.byLecturer]), [
-        ['2026-09', 3, { 'le-1': 3 }],
-        ['2026-10', 0, {}],
-        ['2026-11', 5, { 'le-1': 1, gone: 4 }],
-      ]);
-    });
-
-    test('a 30-day plan has its checks once, also across two calendar months; renewing gives new ones', async () => {
-      const startsAt = new Date(NOW);
-      await plan({ startsAt, endsAt: new Date(NOW + 30 * DAY_MS), aiPerMonth: 1 });
-      assert.equal((await reserve('a short text')).checks, 1);
-      const later = { now: NOW + 25 * DAY_MS }; // December by then
-      assert.equal((await reserve('a short text', later)).reason, 'AI_LIMIT');
-      await plan({ startsAt, endsAt: new Date(NOW + 60 * DAY_MS), aiPerMonth: 1 });
-      assert.equal((await reserve('a short text', later)).reason, 'AI_LIMIT');
-      assert.equal((await reserve('a short text', { now: NOW + 31 * DAY_MS })).checks, 1);
-    });
-
-    test('none without a plan, over the budget, or for a free workspace', async () => {
-      assert.equal((await reserve('a short text')).reason, 'PLAN_ENDED');
-      await plan({ status: 'revoked' });
-      assert.equal((await reserve('a short text')).reason, 'PLAN_ENDED');
-      await plan();
-      assert.equal((await reserve(words(4001), { budget: 2 })).reason, 'TOO_LONG');
-      assert.equal((await reserve('a short text', { group: { collegeId: null } })).checks, 0);
-    });
-
-    test('students in a workspace the lecturer filled by hand take places too', async () => {
-      await plan();
-      const own = { collegeId: 'cst', lecturerIds: ['le-1'], memberIds: ['s1', 's2', 'le-1'] };
-      assert.equal((await reserve('a short text', { group: own })).checks, 1);
-      assert.equal((await reserve('a short text', { group: { ...own, memberIds: ['s1', 's3'] } })).reason, 'STUDENT_LIMIT');
-      assert.equal((await reserve('a short text', { group: { ...own, memberIds: ['s2'] } })).checks, 1);
-      const use = await store.usage('cst', { from: '2026-11' });
-      assert.deepEqual([use.students, use.studentLimit, use.checks], [2, 2, 2]);
+      assert.deepEqual([use.words, use.checked, use.unchecked], [800, 6, 1]);
+      assert.deepEqual(use.byLecturer.map((l) => [l.uid, l.name, l.words]), [['le-1', 'le-1', 400], ['gone', 'Former lecturer', 400]]);
+      assert.deepEqual(use.byCourse.map((c) => [c.id, c.name, c.words]), [['m1', 'Deleted module', 300]]);
+      assert.deepEqual(use.byMonth.map((m) => [m.month, m.words]), [['2026-09', 300], ['2026-10', 0], ['2026-11', 500]]);
     });
   });
 });
@@ -437,119 +501,19 @@ describe('users', () => {
     assert.equal((await db.collection('colleges').where('emailDomain', '==', 'race.edu.bt').get()).size, 1);
   });
 
-  test('settings save and record which fields changed', async () => {
-    const settings = { accountName: 'Peerlytics', accountNumber: '200123456', bank: 'Bank of Bhutan', verificationMessage: 'Within 1 working day', graceDays: 7, refundPolicy: 'Within 7 days.' };
+  test('settings save, record which fields changed, and keep what PEER-74 adds', async () => {
+    const settings = { accountName: 'Peerlytics', accountNumber: '200123456', bank: 'Bank of Bhutan', dueDays: 14, invoiceNote: 'Thank you.', refundPolicy: 'Within 7 days.' };
     const first = await store.saveSettings(settings, actor);
-    assert.equal(first.changed.length, 6); // checkPrice is added by the request schema
-    const second = await store.saveSettings({ ...settings, graceDays: 3, reason: 'Shorter grace' }, actor);
-    assert.deepEqual(second.changed, ['graceDays']);
-    // PEER-36: who changed them last, by name, for the settings screen.
+    assert.equal(first.changed.length, 6);
+    await db.doc('paymentSettings/current').update({ exchangeRate: 84 });
+    const second = await store.saveSettings({ ...settings, dueDays: 7, reason: 'Shorter' }, actor);
+    assert.deepEqual(second.changed, ['dueDays']);
     const saved = (await db.doc('paymentSettings/current').get()).data();
-    assert.equal(saved.updatedBy, actor.uid);
-    assert.equal(saved.updatedByName, actor.name || actor.email || '');
-    // A changed list of apps counts as a change even though arrays never compare equal.
-    const third = await store.saveSettings({ ...settings, graceDays: 3, paymentApps: ['mBoB (Bank of Bhutan)'] }, actor);
-    assert.deepEqual(third.changed, ['paymentApps']);
-    const fourth = await store.saveSettings({ ...settings, graceDays: 3, paymentApps: ['mBoB (Bank of Bhutan)'] }, actor);
-    assert.deepEqual(fourth.changed, []);
-  });
-
-  test('a payment must name an app from Payment settings (PEER-36)', async () => {
-    // Without saved settings the default list applies.
-    await assert.rejects(pendingPayment({ method: 'Cash' }), { code: 'METHOD_NOT_ACCEPTED' });
-    await db.doc('paymentSettings/current').set({ paymentApps: ['ePay (BoB)'] });
-    await assert.rejects(pendingPayment(), { code: 'METHOD_NOT_ACCEPTED' }); // mBoB is no longer listed
-    assert.ok(await pendingPayment({ method: 'ePay (BoB)' }));
-  });
-});
-
-describe('one AI check of one document without a plan', () => {
-  const pema = { uid: 'stu-1', name: 'Pema', email: 'pema@x.test' };
-  const body = (extra = {}) => ({ fileId: 'f1', reference: 'PL-7KQD', journalNo: 'JN55500011', amount: 100, method: 'mBoB (Bank of Bhutan)', paidOn: '2026-11-15', ...extra });
-  const group = async () => (await db.doc('groups/free').get()).data();
-  const check = async (fileId = 'f1') => (await group()).paidChecks?.[fileId];
-
-  beforeEach(async () => {
-    await setUp();
-    process.env.FLAG_AI_CHECKS_AVAILABLE = 'true';
-    await db.doc('paymentSettings/current').set({ bank: 'Bank of Bhutan', accountName: 'Peerlytics', accountNumber: '200123456', refundPolicy: 'Within 7 days.' });
-    await db.doc('groups/free').set({ name: 'Our essay', memberIds: ['stu-1', 'stu-2'], lecturerIds: [], collegeId: null });
-    await db.doc('groups/free/files/f1').set({ name: 'Essay' });
-    await db.doc('groups/free/files/f2').set({ name: 'Notes' });
-  });
-
-  test('buy, approve: only that document gets one check, and no subscription is made', async () => {
-    const before = await store.checkInfo(pema, 'free', 'f1');
-    assert.deepEqual([before.available, before.covered, before.price, before.status, before.fileName, before.account.number], [true, false, 100, 'none', 'Essay', '200123456']);
-    assert.match(before.approvalTime, /30 minutes to 1 hour/);
-
-    const { id } = await store.buyCheck(pema, 'free', body());
-    assert.equal((await check()).status, 'pending');
-    assert.equal((await group()).openChecks, 1);
-    const payment = (await db.doc(`payments/${id}`).get()).data();
-    assert.deepEqual([payment.kind, payment.fileId, payment.fileName, payment.collegeId], ['check', 'f1', 'Essay', '']);
-    await assert.rejects(store.buyCheck({ uid: 'stu-2' }, 'free', body({ journalNo: 'JN55500012' })), { code: 'PAYMENT_PENDING' });
-
-    await store.approvePayment(id, actor);
-    assert.equal((await check()).status, 'ready');
-    assert.equal(await check('f2'), undefined, 'the other document is not checked');
-    assert.equal((await store.checkInfo(pema, 'free', 'f2')).status, 'none');
-    assert.equal((await db.collection('subscriptions').get()).size, 0);
-    await assert.rejects(store.buyCheck(pema, 'free', body({ journalNo: 'JN55500013' })), { code: 'CHECK_EXISTS' });
-    // Another document can have its own.
-    await store.buyCheck(pema, 'free', body({ fileId: 'f2', journalNo: 'JN55500015' }));
-    assert.equal((await group()).openChecks, 2);
-    assert.deepEqual(await auditActions(), ['Payment sent for checking', 'Payment approved', 'Payment sent for checking']);
-    assert.equal((await db.collection('users/stu-1/notifications').get()).size, 1);
-  });
-
-  test('a rejected payment shows why, and another can be sent with a new journal number', async () => {
-    const { id } = await store.buyCheck(pema, 'free', body());
-    await store.rejectPayment(id, 'Journal number not found.', actor);
-    const info = await store.checkInfo(pema, 'free', 'f1');
-    assert.deepEqual([info.status, info.reason], ['rejected', 'Journal number not found.']);
-    assert.equal((await group()).openChecks, 0);
-    await assert.rejects(store.buyCheck(pema, 'free', body()), { code: 'DUPLICATE_JOURNAL' });
-    await store.buyCheck(pema, 'free', body({ journalNo: 'JN55500014' }));
-  });
-
-  test('two members paying at once, or one journal number for two documents, make one payment', async () => {
-    const results = await Promise.allSettled([store.buyCheck(pema, 'free', body()), store.buyCheck(pema, 'free', body({ fileId: 'f2' }))]);
-    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
-    assert.equal((await db.collection('payments').get()).size, 1);
-  });
-
-  test('refused: outsiders, a missing document, a wrong amount, no bank details, a running plan, and while the AI is off', async () => {
-    await assert.rejects(store.buyCheck({ uid: 'other' }, 'free', body()), { code: 'GROUP_NOT_FOUND' });
-    await assert.rejects(store.checkInfo({ uid: 'other' }, 'free', 'f1'), { code: 'GROUP_NOT_FOUND' });
-    await assert.rejects(store.buyCheck(pema, 'free', body({ fileId: 'nope' })), { code: 'ITEM_NOT_FOUND' });
-    await assert.rejects(store.checkInfo(pema, 'free', 'nope'), { code: 'ITEM_NOT_FOUND' });
-    await assert.rejects(store.buyCheck(pema, 'free', body({ amount: 1 })), { code: 'AMOUNT_MISMATCH' });
-    await assert.rejects(store.buyCheck(pema, 'free', body({ method: 'Cash' })), { code: 'METHOD_NOT_ACCEPTED' }); // PEER-36
-    await db.doc('paymentSettings/current').update({ checkPrice: 150 });
-    await assert.rejects(store.buyCheck(pema, 'free', body()), { code: 'AMOUNT_MISMATCH' });
-
-    await db.doc('subscriptions/cst').set({ status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + DAY_MS), students: 5, aiPerMonth: 1 });
-    await db.doc('groups/free').update({ collegeId: 'cst' });
-    await assert.rejects(store.buyCheck(pema, 'free', body({ amount: 150 })), { code: 'PLAN_COVERS' });
-    await db.doc('groups/free').update({ collegeId: null });
-
-    process.env.FLAG_AI_CHECKS_AVAILABLE = 'false';
-    await assert.rejects(store.buyCheck(pema, 'free', body({ amount: 150 })), { code: 'AI_OFF' });
-    assert.equal((await store.checkInfo(pema, 'free', 'f1')).available, false);
-    process.env.FLAG_AI_CHECKS_AVAILABLE = 'true';
-    await db.doc('paymentSettings/current').delete();
-    await assert.rejects(store.buyCheck(pema, 'free', body()), { code: 'PAYMENTS_OFF' });
-    assert.equal((await db.collection('payments').get()).size, 0);
-  });
-
-  test('a deleted workspace or document: the payment cannot be approved, only rejected', async () => {
-    const { id } = await store.buyCheck(pema, 'free', body());
-    await db.doc('groups/free/files/f1').delete();
-    await assert.rejects(store.approvePayment(id, actor), { code: 'WORKSPACE_GONE' });
-    await db.doc('groups/free').delete();
-    await assert.rejects(store.approvePayment(id, actor), { code: 'WORKSPACE_GONE' });
-    assert.equal((await store.rejectPayment(id, 'Workspace deleted, money returned.', actor)).status, 'rejected');
+    assert.deepEqual([saved.dueDays, saved.exchangeRate, saved.updatedBy, saved.updatedByName], [7, 84, actor.uid, actor.name]);
+    assert.deepEqual((await store.saveSettings({ ...settings, dueDays: 7 }, actor)).changed, []);
+    // The due date of a new invoice follows it.
+    const { invoice } = await store.createSubscription({ collegeId: 'cst', planId: 'sem', seats: 1, startOn: '2026-11-01', endOn: '2027-03-31' }, actor);
+    assert.equal((await db.doc(`invoices/${invoice}`).get()).get('dueOn'), '2026-11-22');
   });
 });
 
@@ -568,11 +532,8 @@ describe('accounts (PEER-35)', () => {
     await account('lec-1', 'lecturer', 'cst');
     await account('lec-other', 'lecturer', 'gcit');
     await account('stu-1', 'student');
-    await db.doc('colleges/cst/seats/lec-1').set({ uid: 'lec-1', name: 'lec-1' });
-
     await store.editAccount('lec-1', { name: 'Karma Wangdi' }, collegeAdmin);
     assert.equal((await db.doc('users/lec-1').get()).get('name'), 'Karma Wangdi');
-    assert.equal((await db.doc('colleges/cst/seats/lec-1').get()).get('name'), 'Karma Wangdi');
     assert.equal((await auth.getUser('lec-1')).displayName, 'Karma Wangdi');
 
     for (const uid of ['lec-other', 'stu-1', 'nobody']) {
@@ -581,9 +542,8 @@ describe('accounts (PEER-35)', () => {
     await assert.rejects(store.editAccount('ca-1', { name: 'Me' }, collegeAdmin), { code: 'CANNOT_CHANGE_SELF' });
   });
 
-  test('deleting a lecturer frees the seat and the invite, and leaves workspaces without them', async () => {
+  test('deleting a lecturer frees the invite, and leaves workspaces without them', async () => {
     await account('lec-1', 'lecturer', 'cst');
-    await db.doc('colleges/cst/seats/lec-1').set({ uid: 'lec-1' });
     await db.doc('lecturerInvites/lec-1@cst.edu.bt').set({ collegeId: 'cst' });
     await db.doc('groups/g1').set({ name: 'Team', memberIds: ['stu-1'], lecturerIds: ['lec-1', 'lec-2'], submittedToLecturers: ['lec-1'] });
     await db.doc('reports/r1').set({ groupId: 'g1', userId: 'stu-1' });
@@ -591,7 +551,6 @@ describe('accounts (PEER-35)', () => {
     assert.deepEqual(await store.deleteAccount('lec-1', { reason: 'Left the college' }, collegeAdmin), { uid: 'lec-1', deleted: true });
     await assert.rejects(auth.getUser('lec-1'), { code: 'auth/user-not-found' });
     assert.equal((await db.doc('users/lec-1').get()).exists, false);
-    assert.equal((await db.doc('colleges/cst/seats/lec-1').get()).exists, false);
     assert.equal((await db.doc('lecturerInvites/lec-1@cst.edu.bt').get()).exists, false);
     const g = (await db.doc('groups/g1').get()).data();
     assert.deepEqual([g.lecturerIds, g.submittedToLecturers], [['lec-2'], []]);
@@ -682,16 +641,18 @@ describe('college admin views (PEER-36)', () => {
 describe('editing and removing an institution (PEER-36)', () => {
   beforeEach(setUp);
 
-  test('edit: name, type and domain; the domain moves; names on the plan and invitations follow', async () => {
+  test('edit: name, type and domain; the domain moves; names on subscriptions and invitations follow, invoices keep theirs', async () => {
     await db.doc('collegeDomains/cst.edu.bt').set({ collegeId: 'cst', name: 'CST' });
-    await db.doc('subscriptions/cst').set({ collegeName: 'College of Science and Technology', status: 'active' });
+    for (const id of ['s1', 's2']) await db.doc(`subscriptions/${id}`).set({ kind: 'semester', collegeId: 'cst', collegeName: 'College of Science and Technology', status: 'active' });
+    await db.doc('invoices/PL-2026-0001').set({ collegeId: 'cst', collegeName: 'College of Science and Technology', status: 'paid' });
     await store.invite('cst', 'new@cst.edu.bt', actor);
     const out = await store.updateCollege('cst', { name: 'CST Phuentsholing', type: 'college', emailDomain: 'cst.rub.edu.bt', reason: 'New domain' }, actor);
     assert.deepEqual(out.changed, ['name', 'emailDomain']);
     assert.equal((await db.doc('colleges/cst').get()).get('emailDomain'), 'cst.rub.edu.bt');
     assert.equal((await db.doc('collegeDomains/cst.edu.bt').get()).exists, false);
     assert.equal((await db.doc('collegeDomains/cst.rub.edu.bt').get()).get('collegeId'), 'cst');
-    assert.equal((await db.doc('subscriptions/cst').get()).get('collegeName'), 'CST Phuentsholing');
+    for (const id of ['s1', 's2']) assert.equal((await db.doc(`subscriptions/${id}`).get()).get('collegeName'), 'CST Phuentsholing');
+    assert.equal((await db.doc('invoices/PL-2026-0001').get()).get('collegeName'), 'College of Science and Technology');
     assert.equal((await db.doc('lecturerInvites/new@cst.edu.bt').get()).get('collegeName'), 'CST Phuentsholing');
     // Nothing changed: no write and no audit entry.
     const same = await store.updateCollege('cst', { name: 'CST Phuentsholing', type: 'college', emailDomain: 'cst.rub.edu.bt' }, actor);
@@ -710,12 +671,17 @@ describe('editing and removing an institution (PEER-36)', () => {
 
   test('remove: refused while anything still depends on it', async () => {
     const refuse = (code) => assert.rejects(store.removeCollege('cst', { reason: 'Closed' }, actor), { code });
-    await db.doc('subscriptions/cst').set({ status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + DAY_MS) });
+    const sub = db.doc('subscriptions/s1');
+    await sub.set({ kind: 'semester', collegeId: 'cst', status: 'active', startsAt: new Date(NOW - DAY_MS), endsAt: new Date(NOW + DAY_MS) });
     await refuse('PLAN_RUNNING');
-    await db.doc('subscriptions/cst').update({ status: 'revoked' });
-    await db.doc('payments/p1').set({ collegeId: 'cst', status: 'pending' });
+    await sub.update({ startsAt: new Date(NOW + DAY_MS), endsAt: new Date(NOW + 9 * DAY_MS) }); // paid for, starts later
+    await refuse('PLAN_RUNNING');
+    await sub.update({ status: 'suspended' });
+    await refuse('PLAN_RUNNING');
+    await sub.update({ status: 'cancelled' });
+    await db.doc('invoices/PL-2026-0001').set({ collegeId: 'cst', status: 'unpaid' });
     await refuse('PAYMENT_PENDING');
-    await db.doc('payments/p1').update({ status: 'rejected' });
+    await db.doc('invoices/PL-2026-0001').update({ status: 'void' });
     await db.doc('users/le-1').set({ role: 'lecturer', collegeId: 'cst' });
     await refuse('LECTURERS_REMAIN');
     await db.doc('users/le-1').update({ role: 'student', collegeId: null });
@@ -727,23 +693,21 @@ describe('editing and removing an institution (PEER-36)', () => {
     assert.equal((await db.doc('colleges/cst').get()).exists, true);
   });
 
-  test('remove: the admin becomes a free account; seats, invitations, domain and plan go; payments stay', async () => {
+  test('remove: the admin becomes a free account; invitations and domain go; subscriptions and invoices stay', async () => {
     await auth.createUser({ uid: 'ca-1', email: 'ca@cst.edu.bt' });
     await auth.setCustomUserClaims('ca-1', { role: 'collegeAdmin', collegeId: 'cst' });
     await db.doc('collegeDomains/cst.edu.bt').set({ collegeId: 'cst', name: 'CST' });
-    await db.doc('colleges/cst/seats/old').set({ uid: 'old' });
-    await db.doc('subscriptions/cst').set({ status: 'revoked' });
-    await db.doc('payments/p1').set({ collegeId: 'cst', status: 'approved', amount: 100 });
+    await db.doc('subscriptions/s1').set({ kind: 'semester', collegeId: 'cst', status: 'expired' });
+    await db.doc('invoices/PL-2026-0001').set({ collegeId: 'cst', status: 'paid', totalNu: 100 });
     await store.invite('cst', 'new@cst.edu.bt', actor);
 
     const out = await store.removeCollege('cst', { reason: 'Closed down' }, actor);
     assert.deepEqual(out, { id: 'cst', removed: true, adminsMadeStudents: 1 });
     assert.equal((await db.doc('colleges/cst').get()).exists, false);
-    assert.equal((await db.doc('colleges/cst/seats/old').get()).exists, false);
     assert.equal((await db.doc('collegeDomains/cst.edu.bt').get()).exists, false);
     assert.equal((await db.doc('lecturerInvites/new@cst.edu.bt').get()).exists, false);
-    assert.equal((await db.doc('subscriptions/cst').get()).exists, false);
-    assert.equal((await db.doc('payments/p1').get()).exists, true);
+    assert.equal((await db.doc('subscriptions/s1').get()).exists, true);
+    assert.equal((await db.doc('invoices/PL-2026-0001').get()).exists, true);
     assert.deepEqual((await auth.getUser('ca-1')).customClaims, { role: 'student', collegeId: null });
     assert.equal((await db.doc('users/ca-1').get()).get('role'), 'student');
     const entry = (await db.collection('auditLog').where('action', '==', 'Institution removed').get()).docs[0];
@@ -924,7 +888,7 @@ describe('deleting your own account (PEER-42)', () => {
 
 describe('pilot testing (PEER-52)', () => {
   beforeEach(setUp);
-  const PILOT = { name: 'Pilot College', type: 'college', email: 'head@pilot.bt', seats: 5, students: 50, aiPerMonth: 10, days: 30 };
+  const PILOT = { name: 'Pilot College', type: 'college', email: 'head@pilot.bt', seats: 50, wordsPerStudent: 2_000, days: 30 };
   const exists = async (path) => (await db.doc(path).get()).exists;
   const signedUp = async (uid) => Boolean(await auth.getUser(uid).catch(() => null));
 
@@ -943,7 +907,6 @@ describe('pilot testing (PEER-52)', () => {
     await account('p-stud', 'student');
     await account('p-added', 'student');
     await db.doc(`colleges/${id}/students/p-added`).set({ name: 'p-added', email: 'p-added@pilot.bt' });
-    await db.doc(`colleges/${id}/seats/p-lect`).set({ uid: 'p-lect' });
     await db.doc('classes/pc').set({ name: '1IT', collegeId: id, ownerId: 'p-lect', lecturerIds: ['p-lect'], lecturers: [], studentCount: 1, joinCode: 'AAAA1111', lecturerCode: 'BBBB2222' });
     await db.doc(`classNames/c:${id}|1IT`).set({ classId: 'pc' });
     for (const code of ['AAAA1111', 'BBBB2222', 'CCCC3333']) await db.doc(`joinCodes/${code}`).set({ classId: 'pc' });
@@ -960,18 +923,20 @@ describe('pilot testing (PEER-52)', () => {
     await db.doc('submissions/ps').set({ workspaceId: 'pg' });
     await db.doc('analytics/pg/members/p-stud').set({ edits: 1 });
     await db.doc('groups/own').set({ name: 'My own', ownerId: 'p-stud', memberIds: ['p-stud'], lecturerIds: [] });
-    await db.doc(`usage/${id}/months/2026-11`).set({ checks: 1 });
-    await db.doc('payments/pp').set({ collegeId: id, status: 'approved', amount: 10 });
+    await db.doc(`usage/${id}/months/2026-11`).set({ words: 1 });
+    await db.doc('invoices/PL-2026-0099').set({ collegeId: id, status: 'paid', totalNu: 10, payment: { bankRef: 'PILOTREF1' } });
+    await db.doc('paymentJournals/PILOTREF1').set({ paymentId: 'PL-2026-0099', collegeId: id });
     return id;
   }
   const INSIDE = ['classes/pc', 'classes/pc/members/p-stud', 'studentClasses/p-stud', 'courses/pm', 'courses/pm/announcements/a', 'assignments/pa', 'groups/pg', 'groups/pg/files/pf',
-    'documents/pf', 'collabDocs/group:pg:file:pf', 'reports/pr', 'submissions/ps', 'analytics/pg/members/p-stud', 'joinCodes/AAAA1111', 'joinCodes/BBBB2222', 'joinCodes/CCCC3333', 'payments/pp'];
+    'documents/pf', 'collabDocs/group:pg:file:pf', 'reports/pr', 'submissions/ps', 'analytics/pg/members/p-stud', 'joinCodes/AAAA1111', 'joinCodes/BBBB2222', 'joinCodes/CCCC3333', 'invoices/PL-2026-0099', 'paymentJournals/PILOTREF1'];
 
-  test('starting one makes the institution, its free plan and the admin’s invitation', async () => {
+  test('starting one makes the institution, its free subscription with a word pool and the admin’s invitation', async () => {
     const out = await store.createPilot(PILOT, actor);
     assert.equal(out.emailed, true);
-    const sub = (await db.doc(`subscriptions/${out.id}`).get()).data();
-    assert.deepEqual([sub.source, sub.seats, sub.students, sub.status, toMillis(sub.endsAt)], ['pilot', 5, 50, 'active', NOW + 30 * DAY_MS]);
+    const subs = (await db.collection('subscriptions').where('collegeId', '==', out.id).get()).docs.map((d) => d.data());
+    assert.deepEqual(subs.map((s) => [s.kind, s.source, s.seats, s.wordsTotal, s.status, s.plan.pricePerStudent, toMillis(s.endsAt)]), [['semester', 'pilot', 50, 100_000, 'active', 0, NOW + 30 * DAY_MS]]);
+    assert.equal(await lecturerCovered(db, { role: 'lecturer', collegeId: out.id }, NOW), true);
     const invite = (await db.doc('lecturerInvites/head@pilot.bt').get()).data();
     assert.deepEqual([invite.role, invite.collegeId], ['collegeAdmin', out.id]);
     const { pilots } = await store.pilots();
@@ -1039,7 +1004,9 @@ describe('pilot testing (PEER-52)', () => {
     await db.doc('groups/pg').update({ memberIds: ['p-stud', 'other-stud'] }); // a guest from another institution
     await db.doc('groups/pg2').set({ collegeId: 'cst', memberIds: ['other-stud'] });
     await db.doc('documents/keep').set({ groupId: 'pg2' });
-    await db.doc('payments/keep').set({ collegeId: 'cst', status: 'approved', amount: 10 });
+    await db.doc('invoices/PL-2026-0100').set({ collegeId: 'cst', status: 'paid', totalNu: 10 });
+    const subIds = (await db.collection('subscriptions').where('collegeId', '==', id).get()).docs.map((d) => d.id);
+    assert.equal(subIds.length, 1);
     // PEER-54: feedback from its people goes with them; other feedback stays.
     await db.doc('feedback/f-pilot').set({ uid: 'p-stud', collegeId: id, message: 'x' });
     await db.doc('feedback/f-other').set({ uid: 'other-stud', collegeId: 'cst', message: 'y' });
@@ -1047,12 +1014,12 @@ describe('pilot testing (PEER-52)', () => {
     assert.equal(await exists('feedback/f-pilot'), false);
     assert.equal(await exists('feedback/f-other'), true);
     assert.deepEqual([out.accounts, out.keptAccounts, out.classes, out.payments], [4, 1, 1, 1]);
-    for (const path of [...INSIDE, 'groups/own', `colleges/${id}`, `subscriptions/${id}`, `usage/${id}/months/2026-11`, `colleges/${id}/students/p-added`, `colleges/${id}/seats/p-lect`, `classNames/c:${id}|1IT`, 'lecturerInvites/head@pilot.bt']) {
+    for (const path of [...INSIDE, 'groups/own', `colleges/${id}`, `subscriptions/${subIds[0]}`, `usage/${id}/months/2026-11`, `colleges/${id}/students/p-added`, `classNames/c:${id}|1IT`, 'lecturerInvites/head@pilot.bt']) {
       assert.equal(await exists(path), false, path);
     }
     for (const uid of ['p-admin', 'p-lect', 'p-stud', 'p-added']) assert.deepEqual([uid, await signedUp(uid), await exists(`users/${uid}`)], [uid, false, false]);
     assert.equal(await signedUp('other-stud'), true);
-    for (const path of ['users/other-stud', 'studentClasses/other-stud', 'classes/cc', 'groups/pg2', 'documents/keep', 'payments/keep', 'colleges/cst']) assert.equal(await exists(path), true, path);
+    for (const path of ['users/other-stud', 'studentClasses/other-stud', 'classes/cc', 'groups/pg2', 'documents/keep', 'invoices/PL-2026-0100', 'colleges/cst']) assert.equal(await exists(path), true, path);
     assert.equal((await auditActions()).at(-1), 'Pilot removed');
     await assert.rejects(store.removePilot(id, { reason: 'Again' }, actor), { code: 'COLLEGE_NOT_FOUND' });
     await assert.rejects(store.removePilot('cst', { reason: 'Not one' }, actor), { code: 'NOT_PILOT' });
@@ -1070,69 +1037,29 @@ describe('pilot testing (PEER-52)', () => {
     assert.equal(await exists('groups/own'), true);
   });
 
-  test('test payments go only when the number is still what was shown; waiting ones stay', async () => {
-    for (const [id, status] of [['a', 'approved'], ['b', 'rejected'], ['c', 'pending']]) await db.doc(`payments/${id}`).set({ status, amount: 500 });
-    await assert.rejects(store.clearPayments({ count: 1, reason: 'Tests' }, actor), { code: 'PAYMENTS_CHANGED' });
-    assert.equal(await exists('payments/a'), true);
-    assert.deepEqual(await store.clearPayments({ count: 2, reason: 'Tests' }, actor), { deleted: 2, total: 500 });
-    assert.deepEqual((await db.collection('payments').get()).docs.map((d) => d.id), ['c']);
-    assert.ok((await auditActions()).includes('Test payments deleted'));
-  });
-});
+  test('PEER-73: the old billing records go, and nothing of the new model', async () => {
+    await db.doc('plans/old').set({ name: 'College · 20 seats', price: 25000, days: 365 });
+    await db.doc('subscriptions/cst').set({ status: 'active', planName: 'College · 20 seats' });
+    await db.doc('subscriptions/cst/notes/x').set({ a: 1 });
+    await db.doc('subscriptions/s1').set({ kind: 'semester', collegeId: 'cst', status: 'active' });
+    await db.doc('payments/a').set({ collegeId: 'cst', journalNo: 'JN1', status: 'approved' });
+    await db.doc('paymentJournals/JN1').set({ paymentId: 'a' });
+    await db.doc('paymentJournals/JN2').set({ paymentId: 'PL-2026-0001' });
+    await db.doc('colleges/cst/seats/le-1').set({ uid: 'le-1' });
+    await db.doc('groups/g1/aiChecks/f1').set({ status: 'ready' });
+    await db.doc('usage/cst/periods/p1').set({ checks: 1 });
+    await db.doc('usage/cst/years/2026').set({ students: 1 });
+    await db.doc('usage/cst/months/2026-11').set({ words: 10 });
+    await db.doc('paymentSettings/current').set({ bank: 'Bank of Bhutan', graceDays: 7, checkPrice: 100, paymentApps: ['mBoB'], verificationMessage: 'Soon' });
 
-describe('payments sent at the same moment and smaller plans (PEER-72)', () => {
-  beforeEach(setUp);
-
-  const admin2 = { uid: 'ca-2', name: 'Other Admin', email: 'ca@rub.edu.bt' };
-  const pay = (collegeId, payer, more = {}) =>
-    store.submitPayment(collegeId, payer, { planId: 'college20', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mBoB (Bank of Bhutan)', paidOn: '2026-11-05', ...more });
-  const caOne = { uid: 'ca-1', name: 'College Admin', email: 'ca@cst.edu.bt' };
-  async function lecturerWithSeat(uid) {
-    await db.doc(`users/${uid}`).set({ name: uid, email: `${uid}@cst.edu.bt`, role: 'lecturer', collegeId: 'cst' });
-    await store.assignSeat('cst', uid, actor);
-  }
-
-  test('two payments from one college at once: one waits, the other is refused', async () => {
-    const results = await Promise.allSettled([pay('cst', caOne, { journalNo: 'JN10000001' }), pay('cst', caOne, { journalNo: 'JN10000002' })]);
-    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
-    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'PAYMENT_PENDING');
-    assert.equal((await db.collection('payments').where('collegeId', '==', 'cst').get()).size, 1);
-  });
-
-  test('one journal number from two colleges at once makes one payment, and its key is kept', async () => {
-    await db.doc('colleges/rub').set({ name: 'Royal University', emailDomain: 'rub.edu.bt', adminUids: ['ca-2'] });
-    const results = await Promise.allSettled([pay('cst', caOne), pay('rub', admin2)]);
-    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
-    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'DUPLICATE_JOURNAL');
-    const { id } = results.find((r) => r.status === 'fulfilled').value;
-    assert.equal((await db.doc('paymentJournals/JN84111520').get()).data().paymentId, id);
-  });
-
-  test('a payment sent before PEER-72 (no key) still blocks its journal number', async () => {
-    await db.doc('payments/old').set({ collegeId: 'other', journalNo: 'JN84111520', status: 'approved', amount: 1 });
-    await assert.rejects(pay('cst', caOne), { code: 'DUPLICATE_JOURNAL' });
-  });
-
-  test('clearing test payments frees their journal numbers', async () => {
-    const { id } = await pay('cst', caOne);
-    await store.rejectPayment(id, 'Duplicate of an earlier payment.', actor);
-    await store.clearPayments({ count: 1, reason: 'Tests' }, actor);
-    assert.equal((await db.doc('paymentJournals/JN84111520').get()).exists, false);
-    await pay('cst', caOne);
-  });
-
-  test('a plan with fewer seats than are in use is refused on paying, approving and granting', async () => {
-    await db.doc('plans/small').set({ name: 'Small · 1 seat', price: 9000, days: 365, seats: 1, students: 100, aiPerMonth: 100, hidden: false });
-    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
-    await lecturerWithSeat('le-1');
-    const { id } = await pay('cst', caOne, { planId: 'small', amount: 9000 }); // one seat in use: fits
-    await lecturerWithSeat('le-2'); // a second seat before the approval
-    await assert.rejects(store.approvePayment(id, actor), { code: 'TOO_MANY_SEATS' });
-    assert.equal((await db.doc(`payments/${id}`).get()).data().status, 'pending'); // still waiting; reject it or free a seat
-    await store.rejectPayment(id, 'Too many seats.', actor);
-    await assert.rejects(pay('cst', caOne, { planId: 'small', amount: 9000, journalNo: 'JN20000001' }), { code: 'TOO_MANY_SEATS' });
-    await assert.rejects(store.grant({ collegeId: 'cst', planId: 'small', days: 30, reason: 'Downgrade' }, actor), { code: 'TOO_MANY_SEATS' });
-    await store.removeSeat('cst', 'le-2', actor);
-    await pay('cst', caOne, { planId: 'small', amount: 9000, journalNo: 'JN20000002' });
+    const out = await store.clearLegacy({ reason: 'All tests' }, actor);
+    assert.deepEqual(out, { plans: 1, subscriptions: 1, payments: 1, seats: 1, counters: 2, checks: 1 });
+    for (const path of ['plans/old', 'subscriptions/cst', 'subscriptions/cst/notes/x', 'payments/a', 'paymentJournals/JN1', 'colleges/cst/seats/le-1', 'groups/g1/aiChecks/f1', 'usage/cst/periods/p1', 'usage/cst/years/2026']) {
+      assert.equal(await exists(path), false, path);
+    }
+    for (const path of ['plans/sem', 'subscriptions/s1', 'paymentJournals/JN2', 'usage/cst/months/2026-11', 'colleges/cst']) assert.equal(await exists(path), true, path);
+    const settings = (await db.doc('paymentSettings/current').get()).data();
+    assert.deepEqual(Object.keys(settings), ['bank']);
+    assert.equal((await auditActions()).at(-1), 'Old billing records deleted');
   });
 });

@@ -21,9 +21,8 @@ When a record says "backend only", the rules refuse every client write, and the 
 | Lecturer invites | — | — | C, R, resend, D (`/college/invites`) | R |
 | Institution request | C own (`POST /college-requests`), R own | — | — | R, approve or reject |
 | College | — | — | R own | C, R, U, remove (`/billing/colleges`) |
-| Seats | R own | R own | C, R, U, D (`/college/seats/:id`) | R |
-| Plans | — | — | R (visible ones) | C, R, U; D only a plan nobody paid for or held |
-| Subscriptions, payments, usage | — | — | R own; C payment | R; approve or reject payments; grant, extend or revoke subscriptions |
+| Plans | — | — | — | C, R, U, archive; D only a plan no subscription was sold on |
+| Subscriptions, invoices, usage (PEER-73) | — | — | R own | C subscriptions (each issues an invoice), renew, top up, add seats, suspend, resume, cancel; record payment or void an invoice; R usage |
 | Audit log | — | — | R own college | R |
 
 ## Teaching
