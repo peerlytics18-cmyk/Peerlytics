@@ -293,6 +293,17 @@ export function paymentFormErrors(f, plan, today) {
   return e;
 }
 
+/**
+ * PEER-72: why this plan can't be bought now, or null. A plan with fewer seats than lecturers
+ * already have would leave some on seats nobody paid for; the server refuses it too (TOO_MANY_SEATS).
+ */
+export function planTooSmall(plan, seatsUsed) {
+  const seats = Number(plan?.seats) || 0;
+  if (!(seatsUsed > seats)) return null;
+  const extra = seatsUsed - seats;
+  return `${seatsUsed} lecturers have seats and this plan has ${seats}. Remove ${extra} ${extra === 1 ? 'seat' : 'seats'} on the Lecturers page first.`;
+}
+
 // ── college admin ────────────────────────────────────────────────────────────────────────
 
 /** The "Needs attention" items on the college overview. */

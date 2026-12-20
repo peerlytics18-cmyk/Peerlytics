@@ -138,6 +138,34 @@ export function weeklyDigest({ name, digest: d, when, site = '' }) {
   });
 }
 
+/**
+ * PEER-72: an institution's plan ends within a week, within a day, or has ended
+ * (jobs/planReminders). Sent to its admins once per stage.
+ */
+export function planEnding({ name, collegeName, planName, stage, endsMs, graceDays = 0, timeZone = 'Asia/Thimphu', site = '' }) {
+  const day = new Date(endsMs).toLocaleDateString('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const plan = planName || 'Your plan';
+  const place = collegeName || 'your institution';
+  const ended = stage === 'ended';
+  const heading = ended ? 'Your plan has ended' : stage === 'day' ? 'Your plan ends tomorrow' : 'Your plan ends soon';
+  const graceLine = graceDays > 0
+    ? `Lecturers keep working for ${graceDays} ${graceDays === 1 ? 'day' : 'days'} after the end date. After that they can no longer make assignments, and hand-ins get no AI check.`
+    : 'After the end date lecturers can no longer make assignments, and hand-ins get no AI check.';
+  return renderEmail({
+    subject: ended ? `${plan} for ${place} has ended` : `${plan} for ${place} ends ${stage === 'day' ? 'tomorrow' : `on ${day}`}`,
+    preheader: ended ? `Renew ${plan} to keep lecturers working.` : `Renew before ${day} to keep lecturers working.`,
+    heading,
+    greeting: `Hello ${name || 'there'},`,
+    status: { text: ended ? 'Plan ended' : 'Plan ending', detail: place },
+    paragraphs: [ended ? `${plan} for ${place} ended on ${day}.` : `${plan} for ${place} ends on ${day}.`, graceLine],
+    highlight: { label: ended ? 'Ended' : 'Ends', value: day },
+    after: ['Renewing adds the new days after the current end date, so no paid days are lost. Work already handed in, and every workspace, stays as it is.'],
+    button: { label: 'Renew the plan', url: siteLink(site, '/dashboard') },
+    reason: 'You received this because you are an admin of this institution on Peerlytics.',
+    site,
+  });
+}
+
 // PEER-67: the password-reset and verify-your-email messages. Firebase makes the one-time link
 // (Admin SDK, auth/emailLinks.js) and we send it on this layout. Firebase's own template editor
 // is locked for this project, so these replace its emails; if our mailer fails the browser falls

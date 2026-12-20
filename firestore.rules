@@ -601,7 +601,8 @@
       }
 
       // Payments sent for checking. College admins read their own college's (queries filter
-      // collegeId); the screenshot itself is in Storage (storage.rules).
+      // collegeId). There are no screenshots: payments are checked by journal number. The
+      // journal-number keys (paymentJournals, PEER-72) have no match here, so clients can't read them.
       match /payments/{paymentId} {
         allow read: if isAdmin() || isCollegeAdminOf(resource.data.collegeId);
         allow write: if false;

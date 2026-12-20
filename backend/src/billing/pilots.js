@@ -13,6 +13,7 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { DAY_MS, toMillis } from '../../../src/utils/billing.js';
 import { applyRole, claimsToRole } from '../auth/roles.js';
 import { deleteFeedback } from '../feedback/routes.js';
+import { journalDeletes } from './journals.js';
 
 export const PILOT_PLAN = { id: 'pilot', name: 'Pilot test' };
 const classNameKey = (collegeId, ownerId, name) => `${collegeId ? `c:${collegeId}` : `u:${ownerId}`}|${name}`;
@@ -272,6 +273,7 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
       const counts = { accounts: gone.length, keptAccounts: freed.length, classes: classDocs.length, workspaces: wiped.size, payments: payments.size };
       await commitAll([
         ...[...invites.docs, ...payments.docs].map((d) => (b) => b.delete(d.ref)),
+        ...journalDeletes(db, payments.docs), // PEER-72
         ...(held?.exists && held.get('collegeId') === collegeId ? [(b) => b.delete(domain)] : []),
         (b) => b.delete(col('subscriptions').doc(collegeId)),
         (b) => b.set(auditRef(), auditEntry(actor, 'Pilot removed', { target: college.name, reason, details: { collegeId, everyone, ...counts } })),
@@ -291,6 +293,7 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
       await commitAll([
         (b) => b.set(auditRef(), auditEntry(actor, 'Test payments deleted', { target: `${count} payments · Nu. ${total}`, reason, details: { count, total } })),
         ...docs.map((d) => (b) => b.delete(d.ref)),
+        ...journalDeletes(db, docs), // PEER-72: test journal numbers can be sent again
       ]);
       return { deleted: count, total };
     },
