@@ -17,7 +17,7 @@ const FirstTour = lazy(() => import('../tour/FirstTour'));
 const WelcomeIntro = lazy(() => import('../onboarding/WelcomeIntro'));
 const SpotlightTour = lazy(() => import('../onboarding/SpotlightTour'));
 const GettingStarted = lazy(() => import('../onboarding/GettingStarted'));
-const EditorTips = lazy(() => import('../onboarding/EditorTips'));
+const EditorTourInvite = lazy(() => import('../onboarding/EditorTourInvite'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -30,6 +30,7 @@ import NotificationBell from '../notifications/NotificationBell';
 import FeedbackButton from '../feedback/FeedbackButton';
 import { useFirstTour } from '../tour/useFirstTour';
 import { useOnboarding } from '../onboarding/useOnboarding';
+import { EDITOR_TOUR } from '../onboarding/onboarding';
 import { isAnonymous, maskActivity, maskGroup, maskMembers, maskReport, maskSubmission, namerFor } from '../utils/anonymous';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
@@ -145,6 +146,11 @@ const PeerlyticsDashboard = () => {
   const demoOn = onboarding.enabled && onboarding.isNew;
   const showDemo = tour.show && onboarding.enabled && (tour.forced || onboarding.isNew);
   const finishDemo = () => { tour.done(); setDemoStep('intro'); };
+  // PEER-69: the editor walkthrough. Offered once to every student the
+  // first time they open a document; the Editor tour button starts it again any time.
+  const [editorTour, setEditorTour] = useState(false);
+  const offerEditorTour = onboarding.enabled && !onboarding.editorTipsSeen && !isLecturer;
+  const finishEditorTour = useCallback(() => { setEditorTour(false); onboarding.seeTips(); }, [onboarding]);
   // Shared with every other screen, the editor and the profile settings (hooks/useThemePreference.js).
   const { theme, setTheme, darkMode } = useThemePreference();
   const [gradeOverrides, setGradeOverrides] = useState({});
@@ -2154,6 +2160,7 @@ const PeerlyticsDashboard = () => {
               <WorkspacePanel
                 darkMode={darkMode}
                 onToggleDarkMode={toggleThemeSaved}
+                onStartEditorTour={onboarding.enabled ? () => setEditorTour(true) : undefined}
                 onFileRenamed={(id, name) => setOpenFile((f) => (f?.id === id ? { ...f, name } : f))}
                 currentUser={currentUser}
                 groupId={activeGroupId}
@@ -2386,9 +2393,14 @@ const PeerlyticsDashboard = () => {
           <FirstTour role={isLecturer ? 'lecturer' : 'student'} darkMode={darkMode} onDone={tour.done} />
         </Suspense>
       )}
-      {demoOn && !onboarding.editorTipsSeen && !showDemo && activeTab === 'editor' && openFile && (
+      {offerEditorTour && !editorTour && !showDemo && activeTab === 'editor' && openFile && (
         <Suspense fallback={null}>
-          <EditorTips darkMode={darkMode} onDone={onboarding.seeTips} />
+          <EditorTourInvite darkMode={darkMode} onStart={() => setEditorTour(true)} onLater={onboarding.seeTips} />
+        </Suspense>
+      )}
+      {editorTour && activeTab === 'editor' && openFile && !showDemo && (
+        <Suspense fallback={null}>
+          <SpotlightTour steps={EDITOR_TOUR} label="Editor tour" darkMode={darkMode} onDone={finishEditorTour} />
         </Suspense>
       )}
 

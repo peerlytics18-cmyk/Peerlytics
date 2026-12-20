@@ -1,7 +1,7 @@
 // PEER-57: the tour shows once per role, can be skipped or finished, is remembered on the
 // profile, and Settings shows it again. PEER-64: new students and lecturers (the fixture accounts
 // are made at run time, so they are new) get the animated welcome, the spotlight tour, the
-// getting-started list and the editor tips; the super admin keeps the card tour.
+// getting-started list and (PEER-69) the editor walkthrough; the super admin keeps the card tour.
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 
@@ -44,7 +44,8 @@ test('a new student gets the welcome and the spotlight tour once; Settings shows
   // The spotlight: a "try it" step moves on when the real menu item is clicked.
   const join = page.getByRole('dialog', { name: 'Join your class' });
   await expect(join).toContainText('Try it: Click Modules');
-  await expect(join).toContainText('Step 1 of 7');
+  await expect(join).toContainText('Step 1 of 8');
+  await expect(join.locator('.dc')).toHaveCount(1); // PEER-69: each card has its animation
   await expect(page.locator('.ob-ring')).toBeVisible();
   await page.screenshot({ path: `${OUT}/tour-spotlight.png`, animations: 'disabled' });
   await page.locator('[data-tour="nav-courses"]').click();
@@ -57,8 +58,12 @@ test('a new student gets the welcome and the spotlight tour once; Settings shows
   await page.keyboard.press('ArrowRight');
   await expect(workspaces).toBeVisible();
   for (let i = 0; i < 5; i += 1) await page.locator('.ob-card').getByRole('button', { name: 'Next' }).click();
-  const last = page.getByRole('dialog', { name: 'Settings' });
-  await expect(last).toContainText('Step 7 of 7');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toContainText('Step 7 of 8');
+  await page.locator('.ob-card').getByRole('button', { name: 'Next' }).click();
+  // PEER-69: the tour ends on what to do next.
+  const last = page.getByRole('dialog', { name: 'You’re all set' });
+  await expect(last).toContainText('Step 8 of 8');
+  await page.screenshot({ path: `${OUT}/tour-finish.png`, animations: 'disabled' });
   await last.getByRole('button', { name: 'Finish' }).click();
   await expect(page.locator('.ob-card')).toHaveCount(0);
   await expect.poll(async () => (await db.doc('users/vis-student').get()).get('toursSeen.student')).toBe(true);
@@ -76,16 +81,36 @@ test('a new student gets the welcome and the spotlight tour once; Settings shows
   await expect(list).toContainText('Get into a group (done)');
   await page.screenshot({ path: `${OUT}/tour-checklist.png`, animations: 'disabled' });
 
-  // Opening a document shows the editor tips once and ticks the list.
+  // Opening a document offers the editor walkthrough once (PEER-69) and ticks the list.
   await page.getByText('Visual check workspace').first().click();
   await page.getByText('Report', { exact: true }).first().dblclick().catch(() => {});
   await page.getByText('Project report').first().dblclick();
-  const tips = page.getByRole('complementary', { name: 'Editor tips' });
-  await expect(tips).toContainText('Type / for more', { timeout: 20_000 });
-  await tips.getByRole('button', { name: 'Next tip' }).click();
-  await tips.getByRole('button', { name: 'Next tip' }).click();
-  await tips.getByRole('button', { name: 'Got it' }).click();
-  await expect(tips).toHaveCount(0);
+  const invite = page.getByRole('complementary', { name: 'Editor tour' });
+  await expect(invite).toContainText('New to the editor?', { timeout: 20_000 });
+  await page.screenshot({ path: `${OUT}/tour-editor-invite.png`, animations: 'disabled' });
+  await invite.getByRole('button', { name: 'Start the tour' }).click();
+  await expect(invite).toHaveCount(0);
+  const card = page.locator('.ob-card');
+  await expect(page.getByRole('dialog', { name: 'Your document' })).toContainText('Editor tour · Start');
+  await expect(page.locator('.ob-ring')).toBeVisible();
+  await page.screenshot({ path: `${OUT}/tour-editor-1.png`, animations: 'disabled' });
+  const seen = [];
+  for (let i = 0; i < 40; i += 1) {
+    seen.push(await card.locator('h2').textContent());
+    if (seen.at(-1) === 'Type / for anything') await page.screenshot({ path: `${OUT}/tour-editor-slash.png`, animations: 'disabled' });
+    if (seen.at(-1) === 'Download') await page.screenshot({ path: `${OUT}/tour-editor-download.png`, animations: 'disabled' });
+    if (await card.getByRole('button', { name: 'Finish' }).isVisible()) break;
+    await card.getByRole('button', { name: 'Next' }).click();
+  }
+  for (const title of ['Saved as you type', 'Headings', 'Type / for anything', 'What is recorded', 'That’s the editor']) expect(seen).toContain(title);
+  await expect(card).toContainText('Editor tour button');
+  await card.getByRole('button', { name: 'Finish' }).click();
+  await expect(card).toHaveCount(0);
+  // The button at the top starts it again; Escape closes it.
+  await page.locator('[data-tour="doc-tour"]').click();
+  await expect(page.getByRole('dialog', { name: 'Your document' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
   await expect.poll(async () => (await db.doc('users/vis-student').get()).get('onboarding.editorTipsSeen')).toBe(true);
   await expect.poll(async () => (await db.doc('users/vis-student').get()).get('onboarding.steps') || []).toContain('opened');
   await page.goto('/dashboard?tab=projects');

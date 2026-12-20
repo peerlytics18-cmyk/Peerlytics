@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  EDITOR_TIPS,
+  EDITOR_TOUR,
+  FINISH,
+  pickSteps,
   ONBOARDING_SINCE,
   SPOTLIGHT_STEPS,
   WELCOME,
@@ -34,8 +37,10 @@ test('the demo is for students and lecturers with the flag on; admins keep the c
 
 test('every spotlight step points at a named control and says AI is a signal, not proof', () => {
   for (const role of ['student', 'lecturer']) {
-    const steps = spotlightFor(role);
+    const steps = SPOTLIGHT_STEPS[role];
     assert.ok(steps.length >= 5);
+    // PEER-69: the tour ends on a "what next" card with no control of its own.
+    assert.deepEqual(spotlightFor(role), [...steps, FINISH[role]]);
     for (const s of steps) {
       assert.match(s.target, /^(nav|header)-[a-zA-Z]+$/);
       assert.ok(s.title && s.body);
@@ -85,10 +90,47 @@ test('only true and known values are kept from the saved progress', () => {
   assert.equal(cleanOnboarding({ steps: Array.from({ length: 20 }, (_, i) => `s${i}`) }).steps.length, 10);
 });
 
-test('the editor tips name the slash menu and the shortcuts list', () => {
-  assert.equal(EDITOR_TIPS.length, 3);
-  assert.match(EDITOR_TIPS[0].body, /\//);
-  assert.match(EDITOR_TIPS[1].body, /Ctrl \+ \//);
+// PEER-69: the editor walkthrough.
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const clipNames = [...read('./DemoClip.jsx').matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]);
+const screens = ['../components/WorkspacePanel.jsx', '../components/WorkspaceEditor.jsx', '../editor/EditorToolbar.jsx', '../editor/SectionTabBar.jsx', '../editor/DownloadMenu.jsx']
+  .map(read).join('\n');
+
+test('every editor tour step points at a control that is marked in the document screen', () => {
+  assert.ok(EDITOR_TOUR.length >= 15);
+  for (const s of EDITOR_TOUR) {
+    assert.ok(s.title && s.body && s.chapter, s.title);
+    if (!s.target) continue;
+    const marked = screens.includes(`data-tour="${s.target}"`) || screens.includes(`tour="${s.target}"`)
+      || (s.target.startsWith('doc-') && /data-tour=\{`doc-\$\{what\}`\}/.test(screens) && ['doc-comments', 'doc-versions'].includes(s.target));
+    assert.ok(marked, `${s.target} is not marked with data-tour`);
+  }
+});
+
+test('the editor tour covers every tool, says AI is a signal and what is recorded', () => {
+  const text = EDITOR_TOUR.map((s) => `${s.title} ${s.body}`).join(' ');
+  for (const word of ['/', 'Ctrl + /', 'Sections', 'Cite', 'Comments', 'version', 'Word file', 'PDF', 'submit']) {
+    assert.ok(text.includes(word), word);
+  }
+  assert.match(text, /signal, not proof/);
+  assert.match(text, /never records the keys/);
+  // A section's owner is never said to be its writer.
+  assert.match(text, /Owning a section is not the same as writing it/);
+  assert.match(text, /lecturer never sees these comments/);
+});
+
+test('every step\'s animation exists', () => {
+  const all = [...EDITOR_TOUR, ...SPOTLIGHT_STEPS.student, ...SPOTLIGHT_STEPS.lecturer, FINISH.student, FINISH.lecturer];
+  for (const s of all) assert.ok(clipNames.includes(s.clip), `${s.title}: ${s.clip}`);
+});
+
+test('optional steps are left out when their control is missing; the rest stay', () => {
+  const steps = [{ target: 'a' }, { target: 'b', optional: true }, { target: 'c', optional: true }, { title: 'no target', optional: true }];
+  assert.deepEqual(pickSteps(steps, (t) => t === 'c').map((s) => s.target || s.title), ['a', 'c', 'no target']);
+  // The student's always-there controls are never optional.
+  for (const t of ['doc-title', 'doc-status', 'tb-style', 'tb-bold', 'doc-page']) {
+    assert.equal(EDITOR_TOUR.find((s) => s.target === t).optional, undefined, t);
+  }
 });
 
 test('the step card goes beside the control, else below or above, and stays on screen', () => {

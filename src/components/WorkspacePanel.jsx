@@ -231,6 +231,7 @@ export default function WorkspacePanel({
   onEditorClose,
   // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
   workspaceLabel = '',
+  onStartEditorTour,
   // PEER-43: the assignment's Tasks weight, for the Tasks part of the student's suggested grade.
   tasksWeight = DEFAULT_RUBRIC.tasks,
   // PEER-50: { min, max } words the lecturer asked for, or null.
@@ -1570,7 +1571,7 @@ export default function WorkspacePanel({
               <header className="pe-head">
                 <div className="pe-head-left">
                   <Logo variant="banner" darkMode={darkMode} height={34} width="auto" className="pe-head-logo" />
-                  <div className="pe-head-titles">
+                  <div className="pe-head-titles" data-tour="doc-title">
                     {renaming?.where === 'head' ? (
                       <form className="pe-head-rename" onSubmit={(e) => { e.preventDefault(); renameFile(); }}>
                         <input
@@ -1599,7 +1600,7 @@ export default function WorkspacePanel({
                   </div>
                 </div>
                 <div className="pe-head-right">
-                  <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite">
+                  <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite" data-tour="doc-status">
                     <span className={`pe-dot pe-dot-${docState.tone}`} aria-hidden="true" />
                     {docState.label}
                   </span>
@@ -1614,6 +1615,13 @@ export default function WorkspacePanel({
                       }}
                     >
                       Version history
+                    </button>
+                  )}
+                  {/* PEER-69: the editor walkthrough, any time */}
+                  {isDoc && !readOnly && onStartEditorTour && (
+                    <button type="button" className="pe-head-btn ob-tour-btn" data-tour="doc-tour" onClick={onStartEditorTour} title="A short tour of every tool in the editor">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" /><path d="M12 17h.01" /></svg>
+                      Editor tour
                     </button>
                   )}
                   {onToggleDarkMode && (
@@ -1696,7 +1704,7 @@ export default function WorkspacePanel({
                 </span>
               )}
               {previewAvailable && (
-                <span className="pe-viewswitch" role="group" aria-label="Document view">
+                <span className="pe-viewswitch" role="group" aria-label="Document view" data-tour="doc-preview">
                   <button type="button" aria-pressed={docView === 'write'} onClick={() => setDocView('write')}>
                     {readOnly ? 'Document' : 'Write'}
                   </button>
@@ -1755,6 +1763,7 @@ export default function WorkspacePanel({
               {!readOnly && canSubmit && (
                 <button
                   type="button"
+                  data-tour="doc-submit"
                   disabled={handedIn || submitting}
                   title={submission?.status === 'done' ? `${submission.byName} submitted "${submission.name || 'the work'}"` : undefined}
                   onClick={() => { setSubmitType('file'); setSubmitTargetId(selectedFolder?.id ?? null); setShowSubmitModal(true); }}
@@ -1771,13 +1780,13 @@ export default function WorkspacePanel({
                 </button>
               )}
               {!readOnly && openFile?.id && (
-                <button type="button" onClick={() => setShowAiCheck(true)} title={aiAvailable ? 'Check the writing and AI of this document' : AI_OFF_TITLE}
+                <button type="button" data-tour="doc-aicheck" onClick={() => setShowAiCheck(true)} title={aiAvailable ? 'Check the writing and AI of this document' : AI_OFF_TITLE}
                   style={{ padding: '4px 10px', fontSize: 12, border: `1px solid ${aiAvailable ? '#1D9E75' : '#d97706'}`, borderRadius: 3, background: 'transparent', color: aiAvailable ? (darkMode ? '#5fd3ab' : '#0F6E56') : (darkMode ? '#fbbf24' : '#92400e'), cursor: 'pointer' }}>
                   {aiAvailable ? 'AI check' : 'AI check: unavailable'}
                 </button>
               )}
               {studentDoc && docView !== 'preview' && ['comments', 'versions'].map((what) => (
-                <button key={what} type="button" className="pe-text-btn" aria-pressed={side === what} onClick={() => setSide((s) => (s === what ? null : what))}>
+                <button key={what} type="button" className="pe-text-btn" data-tour={`doc-${what}`} aria-pressed={side === what} onClick={() => setSide((s) => (s === what ? null : what))}>
                   {what === 'versions' ? 'Versions' : openComments ? `Comments (${openComments})` : 'Comments'}
                 </button>
               ))}
@@ -1789,7 +1798,7 @@ export default function WorkspacePanel({
               )}
               {/* Live collaborators (Google Docs style) */}
               {!readOnly && openFile && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexWrap: 'wrap' }}>
+                <div data-tour="doc-people" style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 10, color: '#5f6368', fontWeight: 600 }}>Editing:</span>
                   <div
                     title={`${userName} (you)`}
