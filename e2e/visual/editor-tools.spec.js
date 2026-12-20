@@ -1,6 +1,7 @@
 // APA, cover page, contents, find and replace, and picture tools (PEER-48) on the emulators.
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { pickDownload } from './downloads.mjs';
 
 const PASSWORD = 'visual-check-only';
 const OUT = `visual-shots/${process.env.SHOT_DIR || 'latest'}`;
@@ -78,12 +79,12 @@ test('APA, cover page, contents, find and replace, and pictures', async ({ page,
   await preview.getByRole('link', { name: 'Introduction' }).click();
   expect(page.url()).toBe(address);
   await shot(page, 'preview');
-  await preview.getByRole('button', { name: 'Print / Save as PDF' }).click();
+  await pickDownload(preview, page, 'pdf');
   const html = await page.locator('iframe[title="Print preview"]').getAttribute('srcdoc');
   const paper = await context.newPage();
   await paper.setContent(html);
   writeFileSync(`${OUT}/tools-printed.pdf`, await paper.pdf({ preferCSSPageSize: true, printBackground: true }));
-  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download Word' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), pickDownload(preview, page, 'word')]);
   await download.saveAs(`${OUT}/tools.docx`);
   // On a phone and in dark mode, nothing is wider than the screen.
   await preview.getByRole('button', { name: /Back to writing/ }).click();

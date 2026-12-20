@@ -2,6 +2,7 @@
 // saved, comes back after a reload, shows in Merge & Preview and reaches the printed pages.
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { pickDownload } from './downloads.mjs';
 
 const PASSWORD = 'visual-check-only';
 const OUT = `visual-shots/${process.env.SHOT_DIR || 'latest'}`;
@@ -85,7 +86,7 @@ test('fonts, spacing, margins, header, footer and page numbers', async ({ page, 
   const preview = page.getByLabel('Merge and preview');
   await expect(preview.getByLabel('Header')).toHaveText('CTE101 "Report" <1>');
   await shot(page, 'preview');
-  await preview.getByRole('button', { name: 'Print / Save as PDF' }).click();
+  await pickDownload(preview, page, 'pdf');
   const html = await page.locator('iframe[title="Print preview"]').getAttribute('srcdoc');
   const paper = await context.newPage();
   await paper.setContent(html);

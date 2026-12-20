@@ -1,6 +1,7 @@
 // Citations, footnotes and equations (PEER-49) on the emulators.
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { pickDownload } from './downloads.mjs';
 
 const PASSWORD = 'visual-check-only';
 const OUT = `visual-shots/${process.env.SHOT_DIR || 'latest'}`;
@@ -80,12 +81,12 @@ test('cite a source, add a footnote and an equation', async ({ page, context }) 
   await preview.getByRole('link', { name: /Dorji & Lhamo, 2023/ }).click();
   expect(page.url()).toBe(address);
   await shot(page, 'preview');
-  await preview.getByRole('button', { name: 'Print / Save as PDF' }).click();
+  await pickDownload(preview, page, 'pdf');
   const html = await page.locator('iframe[title="Print preview"]').getAttribute('srcdoc');
   const paper = await context.newPage();
   await paper.setContent(html);
   writeFileSync(`${OUT}/refs-printed.pdf`, await paper.pdf({ preferCSSPageSize: true, printBackground: true }));
-  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download Word' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), pickDownload(preview, page, 'word')]);
   await download.saveAs(`${OUT}/refs.docx`);
 
   // Saved: everything is there after a reload. Backspace takes the whole equation.

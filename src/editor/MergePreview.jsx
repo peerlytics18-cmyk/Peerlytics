@@ -4,7 +4,7 @@
 // (src/collab/sectionsExport.js), shown only through the sanitiser.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
-import { buildPrintHtml, printPage } from '../utils/printDocument';
+import DownloadMenu from './DownloadMenu';
 import { finishHtml, followInside } from './finish';
 import { hasMath, loadMath } from './math';
 import { HeaderFooter, pageVars } from './PageFrame';
@@ -16,10 +16,9 @@ import { goalProgress } from '../utils/wordGoal';
  * html: the merged document, or null while sections load. sections: useSections' list (may be
  * empty). tabs: the export's per-section word counts. words: the total for a single body.
  */
-export default function MergePreview({ title, subtitle, html, sections = [], tabs = [], words = 0, uid, onBack, onWord, wordBusy = false, canExport = false, pageSetup = null, refs = null, wordGoal = null, onError }) {
+export default function MergePreview({ title, html, sections = [], tabs = [], words = 0, uid, onBack, onDownload, downloading = null, dark = false, canExport = false, pageSetup = null, refs = null, wordGoal = null }) {
   const pageRef = useRef(null);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
-  const [printing, setPrinting] = useState(false);
   const clean = useMemo(() => (html == null ? null : sanitizeHtml(html)), [html]);
   const needsMath = hasMath(clean);
   const [mathReady, setMathReady] = useState(false);
@@ -44,18 +43,6 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const print = async () => {
-    if (clean == null) return;
-    setPrinting(true);
-    try {
-      await printPage(buildPrintHtml({ title, subtitle, html: clean, pageSetup: setup, refs }));
-    } catch {
-      onError?.('The print window could not open. Try again.');
-    } finally {
-      setPrinting(false);
-    }
-  };
-
   return (
     <div className="pe-preview" aria-label="Merge and preview">
       <div className="pe-preview-bar">
@@ -68,12 +55,8 @@ export default function MergePreview({ title, subtitle, html, sections = [], tab
         </span>
         {canExport && (
           <span className="pe-preview-actions">
-            <button type="button" className="pe-head-btn" onClick={onWord} disabled={wordBusy || clean == null}>
-              {wordBusy ? 'Preparing…' : 'Download Word'}
-            </button>
-            <button type="button" className="pe-head-btn is-active" onClick={print} disabled={printing || clean == null}>
-              {printing ? 'Opening…' : 'Print / Save as PDF'}
-            </button>
+            {/* PEER-68: the same menu as the document bar, on the same merged document */}
+            <DownloadMenu onPick={onDownload} busy={downloading} disabled={clean == null} dark={dark} />
           </span>
         )}
       </div>
