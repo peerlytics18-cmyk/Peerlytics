@@ -18,6 +18,7 @@ const WelcomeIntro = lazy(() => import('../onboarding/WelcomeIntro'));
 const SpotlightTour = lazy(() => import('../onboarding/SpotlightTour'));
 const GettingStarted = lazy(() => import('../onboarding/GettingStarted'));
 const EditorTourInvite = lazy(() => import('../onboarding/EditorTourInvite'));
+const PracticeEditor = lazy(() => import('../onboarding/PracticeEditor'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -149,6 +150,7 @@ const PeerlyticsDashboard = () => {
   // PEER-69: the editor walkthrough. Offered once to every student the
   // first time they open a document; the Editor tour button starts it again any time.
   const [editorTour, setEditorTour] = useState(false);
+  const [practice, setPractice] = useState(false); // PEER-70: the practice page
   const offerEditorTour = onboarding.enabled && !onboarding.editorTipsSeen && !isLecturer;
   const finishEditorTour = useCallback(() => { setEditorTour(false); onboarding.seeTips(); }, [onboarding]);
   // Shared with every other screen, the editor and the profile settings (hooks/useThemePreference.js).
@@ -2393,14 +2395,19 @@ const PeerlyticsDashboard = () => {
           <FirstTour role={isLecturer ? 'lecturer' : 'student'} darkMode={darkMode} onDone={tour.done} />
         </Suspense>
       )}
-      {offerEditorTour && !editorTour && !showDemo && activeTab === 'editor' && openFile && (
+      {offerEditorTour && !editorTour && !practice && !showDemo && activeTab === 'editor' && openFile && (
         <Suspense fallback={null}>
-          <EditorTourInvite darkMode={darkMode} onStart={() => setEditorTour(true)} onLater={onboarding.seeTips} />
+          <EditorTourInvite darkMode={darkMode} onStart={() => setEditorTour(true)} onLater={onboarding.seeTips} onPractice={() => { onboarding.seeTips(); setPractice(true); }} />
         </Suspense>
       )}
       {editorTour && activeTab === 'editor' && openFile && !showDemo && (
         <Suspense fallback={null}>
-          <SpotlightTour steps={EDITOR_TOUR} label="Editor tour" darkMode={darkMode} onDone={finishEditorTour} />
+          <SpotlightTour steps={EDITOR_TOUR} label="Editor tour" darkMode={darkMode} onDone={finishEditorTour} lastAction={{ label: 'Open the practice page', run: () => setPractice(true) }} />
+        </Suspense>
+      )}
+      {practice && (
+        <Suspense fallback={null}>
+          <PracticeEditor darkMode={darkMode} onClose={() => setPractice(false)} />
         </Suspense>
       )}
 

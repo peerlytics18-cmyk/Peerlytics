@@ -104,8 +104,52 @@ test('a new student gets the welcome and the spotlight tour once; Settings shows
   }
   for (const title of ['Saved as you type', 'Headings', 'Type / for anything', 'What is recorded', 'That’s the editor']) expect(seen).toContain(title);
   await expect(card).toContainText('Editor tour button');
-  await card.getByRole('button', { name: 'Finish' }).click();
+  // PEER-70: the last card opens the practice page; every task ticks as it is done.
+  await card.getByRole('button', { name: 'Open the practice page' }).click();
   await expect(card).toHaveCount(0);
+  const practice = page.getByRole('dialog', { name: 'Practice page' });
+  await expect(practice).toContainText('Nothing on this page is saved');
+  const tasks = practice.getByRole('complementary', { name: 'Practice tasks' });
+  await expect(tasks).toContainText('0 of 6');
+  const sheet = practice.getByRole('textbox', { name: 'Practice page' });
+  // Select the first word with the keyboard: bold it, then make it a link.
+  await sheet.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+Control+ArrowRight');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+Control+ArrowRight');
+  await page.keyboard.press('Control+k');
+  await page.locator('#pe-link-input').fill('https://example.org');
+  await page.keyboard.press('Enter');
+  await sheet.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('/h1');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('My title');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/bul');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('A point');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/check');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('A task');
+  await practice.locator('li[data-type="taskItem"] input[type="checkbox"]').first().check();
+  await sheet.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await expect(tasks).toContainText('6 of 6');
+  await expect(tasks).toContainText('Well done');
+  await page.screenshot({ path: `${OUT}/tour-practice.png`, animations: 'disabled' });
+  await tasks.getByRole('button', { name: 'Back to my document' }).click();
+  await expect(practice).toHaveCount(0);
+  // Nothing from the practice page reached the real document.
+  await expect(page.getByRole('textbox', { name: 'Document' })).not.toContainText('My title');
   // The button at the top starts it again; Escape closes it.
   await page.locator('[data-tour="doc-tour"]').click();
   await expect(page.getByRole('dialog', { name: 'Your document' })).toBeVisible();
