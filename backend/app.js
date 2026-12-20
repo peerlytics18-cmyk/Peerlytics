@@ -10,6 +10,7 @@ import { createBillingRouter } from './src/billing/routes.js';
 import { sendError } from './src/auth/errors.js';
 import { getAdmin } from './src/auth/firebaseAdmin.js';
 import { createAuthRouter } from './src/auth/routes.js';
+import { createEmailLinkRouter } from './src/auth/emailLinks.js';
 import { createCourseRouter } from './src/courses/routes.js';
 import { createExtensionRouter } from './src/jobs/deadlines/extensions.js';
 import { createSubmissionRouter } from './src/submissions/routes.js';
@@ -41,6 +42,7 @@ export function createApp({ config, metrics = createMetrics(), getClients = getA
   app.use('/api', createHealthRouter());
 
   app.use('/api', createAuthRouter({ getClients }));
+  app.use('/api', createEmailLinkRouter({ getClients }));
   app.use('/api', createAccountRouter({ getClients }));
   app.use('/api', createWorkspaceRouter({ getClients }));
   app.use('/api', createNotificationRouter({ getClients }));

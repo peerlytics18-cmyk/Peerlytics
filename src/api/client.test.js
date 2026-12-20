@@ -393,3 +393,16 @@ test('pilot testing calls use the right paths, methods and bodies (PEER-52)', as
   ]);
   assert.deepEqual(JSON.parse(calls[2].init.body), { reason: 'Finished', everyone: false });
 });
+
+test('PEER-67: the reset email request sends no token; the verify request does', async () => {
+  const { fetchImpl, calls } = stubFetch({ body: { handled: true } });
+  const api = createApi(createApiClient({ baseUrl: 'http://api', fetchImpl, getUser: () => user('tok') }));
+  assert.deepEqual(await api.requestResetEmail('a@b.co', 'https://site/login'), { handled: true });
+  assert.equal(calls[0].url, 'http://api/api/auth/password-reset');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { email: 'a@b.co', continueUrl: 'https://site/login' });
+  await api.requestVerifyEmail();
+  assert.equal(calls[1].url, 'http://api/api/auth/send-verification');
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(calls[1].init.body), {});
+});
