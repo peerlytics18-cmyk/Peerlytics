@@ -4,6 +4,13 @@
 //   subscriptions/{id}/students/{uid}        one per student counted against the seats
 //   subscriptions/{id}/reservations/{id}     { words, status: reserved | final | released, groupId, expiresAtMs }
 //   usage/{collegeId}/months/{yyyy-mm}       { words, checked, unchecked, byLecturer: { uid: words }, byCourse: { id: words } }
+//   aiUsage/{id}        PEER-74, write-once: one per analysis that billed something, with the
+//                       Pangram words, OpenAI tokens and the cost at the prices and dated rate of
+//                       that moment (aiPricing/current); kind 'adjustment' for a super admin's change
+//   aiSpend/{yyyy-mm}   PEER-74: the month's totals, compared with the monthly cap before a paid call
+//
+// When the pool has words for one service but not both, only the writing analysis runs (OpenAI)
+// and the AI detector is skipped (PEER-74).
 //
 // Words are reserved in a transaction before a paid service is called, then finalised with the
 // words really sent, or released when nothing answered. A reservation left behind by a crash is
@@ -13,6 +20,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { limitWords } from '../../services/providerSupport.js';
 import { maxWords } from '../../services/analysisProviders.js';
 import { countWords, isRunning, monthKey, poolOf } from '../../../src/utils/billing.js';
+import { capState, costOf, usedAnything } from '../../../src/utils/aiCost.js';
 import { getFlag } from '../flags/index.js';
 
 // The text goes to two paid services: the AI detector and the writing analysis.
@@ -22,6 +30,15 @@ export const RESERVATION_MS = 15 * 60_000;
 const subscriptions = (db) => db.collection('subscriptions');
 const monthRef = (db, collegeId, now) => db.collection('usage').doc(collegeId).collection('months').doc(monthKey(now));
 const withData = (snap) => ({ id: snap.id, ref: snap.ref, ...snap.data() });
+export const pricingRef = (db) => db.collection('aiPricing').doc('current');
+export const spendRef = (db, month) => db.collection('aiSpend').doc(month);
+
+/** Has this month's spending reached the cap a super admin set? No prices or cap: never. */
+export async function capReached(db, now) {
+  const [pricing, spend] = await Promise.all([pricingRef(db).get(), spendRef(db, monthKey(now)).get()]);
+  if (!pricing.exists) return false;
+  return capState(spend.exists ? spend.get('usd') : 0, pricing.get('monthlyCapUsd')).level === 'reached';
+}
 
 /** The words of a text that the services are sent: no more than ANALYSIS_MAX_WORDS. */
 export function wordsSent(text) {
@@ -75,8 +92,8 @@ async function seatWriter(tx, sub, uids, now) {
  * Reserve the words of one text, if the subscription allows it.
  * @param {{ db, group: object, groupId?: string, text: string, budget?: number, now: number }} input
  *   budget: how many words this hand-in may still use (the deadline job hands in many files)
- * @returns {Promise<{ words: number, reservation?: { subscriptionId, id, collegeId }, reason?: string }>}
- *   words 0: don't call the paid services.
+ * @returns {Promise<{ words: number, detection?: boolean, reservation?: { subscriptionId, id, collegeId }, reason?: string }>}
+ *   words 0: don't call the paid services. detection false: words for the writing analysis only.
  */
 export async function reserveWords({ db, group, groupId = null, text, budget = Infinity, now }) {
   const no = (reason) => ({ words: 0, reason });
@@ -86,10 +103,14 @@ export async function reserveWords({ db, group, groupId = null, text, budget = I
   if (!words) return no('TOO_SHORT');
   if (words > budget) return no('TOO_LONG');
   try {
+    if (await capReached(db, now)) return no('SPEND_CAP');
     return await db.runTransaction(async (tx) => {
       const sub = await runningSubscription(db, group.collegeId, now, tx);
       if (!sub) return no('PLAN_ENDED');
-      if (poolOf(sub).left < words) return no('POOL_EMPTY');
+      const left = poolOf(sub).left;
+      const oneService = words / SERVICES_PER_CHECK;
+      if (left < oneService) return no('POOL_EMPTY');
+      const take = left < words ? oneService : words;
       // An assignment's students were counted when they joined. In a workspace a lecturer made and
       // filled by hand, they are counted here.
       const uids = group.assignmentId ? [] : (group.memberIds || []).filter((uid) => !(group.lecturerIds || []).includes(uid));
@@ -97,9 +118,9 @@ export async function reserveWords({ db, group, groupId = null, text, budget = I
       if (!takeSeats) return no('STUDENT_LIMIT');
       const ref = sub.ref.collection('reservations').doc();
       takeSeats();
-      tx.update(sub.ref, { wordsReserved: FieldValue.increment(words) });
-      tx.set(ref, { words, status: 'reserved', groupId, at: new Date(now), expiresAtMs: now + RESERVATION_MS });
-      return { words, reservation: { subscriptionId: sub.id, id: ref.id, collegeId: group.collegeId } };
+      tx.update(sub.ref, { wordsReserved: FieldValue.increment(take) });
+      tx.set(ref, { words: take, status: 'reserved', groupId, at: new Date(now), expiresAtMs: now + RESERVATION_MS });
+      return { words: take, detection: take === words, reservation: { subscriptionId: sub.id, id: ref.id, collegeId: group.collegeId } };
     });
   } catch (err) {
     console.warn('[meter] no AI check, the subscription could not be read:', err.message);
@@ -110,9 +131,12 @@ export async function reserveWords({ db, group, groupId = null, text, budget = I
 /**
  * After the analysis: count the words really sent (at most the reserved ones) and give the rest
  * back. `used` 0 releases the reservation. Never throws: the work is handed in either way.
- * @param {{ db, reservation, used: number, group?: object, now: number }} input
+ * PEER-74: `usage` is what the services billed; when anything was billed or counted, a usage
+ * record is written with its cost, and the month's spending goes up.
+ * @param {{ db, reservation, used: number, group?: object, now: number, usage?: object,
+ *           fileId?: string, groupId?: string, detection?: boolean }} input
  */
-export async function settleWords({ db, reservation, used, group = {}, now }) {
+export async function settleWords({ db, reservation, used, group = {}, now, usage = {}, fileId = null, groupId = null, detection = true }) {
   if (!reservation) return;
   const subRef = db.collection('subscriptions').doc(reservation.subscriptionId);
   const ref = subRef.collection('reservations').doc(reservation.id);
@@ -140,9 +164,61 @@ export async function settleWords({ db, reservation, used, group = {}, now }) {
       },
       { merge: true }
     );
+    if (counted || usedAnything(usage)) {
+      await recordUsage(db, { reservation, counted, usage, group, now, fileId, groupId, detection, lecturerId });
+    }
   } catch (err) {
     console.warn('[meter] could not settle a reservation:', err.message);
   }
+}
+
+/** One write-once usage record and the month's spending, in one batch. */
+async function recordUsage(db, { reservation, counted, usage, group, now, fileId, groupId, detection, lecturerId }) {
+  const pricing = await pricingRef(db).get();
+  const cost = costOf(usage, pricing.exists ? pricing.data() : null);
+  const month = monthKey(now);
+  const n = (v) => Math.max(0, Math.round(Number(v) || 0));
+  const inc = (v) => FieldValue.increment(v);
+  const [pangramWords, openaiInputTokens, openaiOutputTokens] = [n(usage.pangramWords), n(usage.openaiInputTokens), n(usage.openaiOutputTokens)];
+  const batch = db.batch();
+  batch.set(db.collection('aiUsage').doc(), {
+    kind: 'check',
+    at: new Date(now),
+    month,
+    collegeId: reservation.collegeId,
+    subscriptionId: reservation.subscriptionId,
+    reservationId: reservation.id,
+    groupId: groupId ?? null,
+    fileId: fileId ?? null,
+    courseId: group.courseId ?? null,
+    assignmentId: group.assignmentId ?? null,
+    lecturerId: lecturerId ?? null,
+    words: counted,
+    detection,
+    pangramWords,
+    openaiInputTokens,
+    openaiOutputTokens,
+    ...cost,
+  });
+  const usd = cost.usd ?? 0;
+  batch.set(
+    spendRef(db, month),
+    {
+      month,
+      usd: inc(usd),
+      pangramUsd: inc(cost.pangramUsd ?? 0),
+      openaiUsd: inc(cost.openaiUsd ?? 0),
+      checks: inc(1),
+      words: inc(counted),
+      pangramWords: inc(pangramWords),
+      openaiInputTokens: inc(openaiInputTokens),
+      openaiOutputTokens: inc(openaiOutputTokens),
+      ...(cost.usd == null ? { unpriced: inc(1) } : {}),
+      byCollege: { [reservation.collegeId]: { usd: inc(usd), words: inc(counted), checks: inc(1) } },
+    },
+    { merge: true }
+  );
+  await batch.commit();
 }
 
 /** The hourly job: give back the words of reservations that a crash left behind. Returns how many. */

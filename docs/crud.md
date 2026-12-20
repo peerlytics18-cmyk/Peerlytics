@@ -23,6 +23,7 @@ When a record says "backend only", the rules refuse every client write, and the 
 | College | — | — | R own | C, R, U, remove (`/billing/colleges`) |
 | Plans | — | — | — | C, R, U, archive; D only a plan no subscription was sold on |
 | Subscriptions, invoices, usage (PEER-73) | — | — | R own | C subscriptions (each issues an invoice), renew, top up, add seats, suspend, resume, cancel; record payment or void an invoice; R usage |
+| AI prices, spending and usage records (PEER-74) | — | R own words (`/lecturer/ai-words`) | — | U prices, rate and limit; record the providers' bills; adjust a pool's words; R everything |
 | Audit log | — | — | R own college | R |
 
 ## Teaching

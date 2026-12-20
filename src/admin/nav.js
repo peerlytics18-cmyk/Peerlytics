@@ -18,6 +18,7 @@ export const ADMIN_NAV = {
     { id: 'sa-invoices', label: 'Invoices', icon: 'inbox', badge: 'unpaid' },
     { id: 'sa-subs', label: 'Subscriptions', icon: 'card' },
     { id: 'sa-plans', label: 'Plans', icon: 'tag' },
+    { id: 'sa-costs', label: 'AI costs', icon: 'chart' }, // PEER-74
     { id: 'sa-payment', label: 'Payment settings', icon: 'bank' },
     { section: 'Platform' },
     { id: 'sa-colleges', label: 'Institutions', icon: 'building', badge: 'requests' },

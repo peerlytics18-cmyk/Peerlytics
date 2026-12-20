@@ -96,18 +96,19 @@ export const aiUsed = (report) => Boolean(report?.aiDetectionAvailable || report
  * @returns {Promise<{ report: object, words: number, reason?: string }>}
  */
 export async function analyseCounted({ db, group, input, analyze, budget, nowMs, log }) {
-  const { words, reservation, reason } = await reserveWords({ db, group, groupId: input.groupId, text: input.text, budget, now: nowMs });
+  const { words, reservation, reason, detection = true } = await reserveWords({ db, group, groupId: input.groupId, text: input.text, budget, now: nowMs });
   let report = null;
+  let usage = {};
   if (words) {
     try {
-      ({ report } = await analyze(input, { useAi: true }));
+      ({ report, usage = {} } = await analyze(input, { useAi: true, detection }));
     } catch (err) {
       log(`[submissions] analysis failed for ${input.groupId}/${input.fileId}, submitting without it: ${err.message}`);
     }
   }
   report ??= (await analyzeSubmission(input, { useAi: false, reason })).report;
   const used = wordsSent(input.text) * ((report?.aiDetectionAvailable ? 1 : 0) + (report?.writingAnalysisAvailable ? 1 : 0));
-  await settleWords({ db, reservation, used: words ? used : 0, group, now: nowMs });
+  await settleWords({ db, reservation, used: words ? used : 0, group, now: nowMs, usage, fileId: input.fileId, groupId: input.groupId, detection });
   return { report, words: words ? used : 0, reason };
 }
 

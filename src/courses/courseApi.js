@@ -3,6 +3,7 @@
 //
 //   listClasses()  createClass({ name })  useCode(code)  updateClass(id, { joinEnabled | newCodes })
 //   deleteClass(id)  listClassMembers(id)  removeClassMember(id, uid)  leaveClass(id) (a student, PEER-43)
+//   getMyAiWords() -> AiWords (PEER-74, lecturers)
 //   listMyCourses()  createCourse({ classId, code, title, description })  getCourse(id)
 //   postAnnouncement(courseId, { body })  editAnnouncement(courseId, id, { body })  deleteAnnouncement(courseId, id)
 //   updateCourse(id, { code?, title?, description? })  deleteCourse(id)   (only without assignments)
@@ -23,11 +24,14 @@
 //   Member        { uid, name, role }
 //   Grade         { id, studentName, assignmentTitle, grade }   grade 0-10, or null if not graded
 //                 students also get released: false while the lecturer hasn't released the grade (PEER-59)
+//   AiWords       { subscription: { startsAt, endsAt, pool: { total, used, left, share } } | null, words, checks,
+//                   byCourse: [{ courseId, words, checks }] }
 //   Overview      { assignment: { id, title, deadline, individual }, groups: [{ id, name, individual, handedIn,
 //                   handedInToYou, released, students: [{ uid, name, started, edits, minutes, tasksAssigned, tasksDone, graded }] }] }
 
 export const COURSE_API_METHODS = Object.freeze([
   'listClasses',
+  'getMyAiWords',
   'createClass',
   'useCode',
   'updateClass',

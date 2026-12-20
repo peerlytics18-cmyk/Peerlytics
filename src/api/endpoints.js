@@ -35,6 +35,10 @@ export const BILLING_API_METHODS = [
   'startPilot',
   'removePilot',
   'clearLegacyBilling',
+  // PEER-74
+  'adjustSubscriptionWords',
+  'saveAiPricing',
+  'setProviderBilled',
   'setFeedbackStatus',
   'sendTestEmail',
 ];
@@ -125,6 +129,8 @@ export function createApi(client) {
     removeClassMember: (id, uid) => client.request(`/api/classes/${seg(id)}/members/${seg(uid)}`, { method: 'DELETE' }),
     leaveClass: (id) => client.request(`/api/classes/${seg(id)}/leave`, { method: 'POST', body: {} }),
     listMyCourses: async () => (await client.request('/api/courses')).courses,
+    /** PEER-74: a lecturer's own AI-check words this semester. */
+    getMyAiWords: () => client.request('/api/lecturer/ai-words'),
     createCourse: (body) => client.request('/api/courses', { method: 'POST', body }),
     getCourse: (id) => client.request(`/api/courses/${seg(id)}`),
     postAnnouncement: (id, body) => client.request(`/api/courses/${seg(id)}/announcements`, { method: 'POST', body }),
@@ -241,6 +247,11 @@ export function createApi(client) {
     startPilot: (pilot) => client.request('/api/billing/pilots', { method: 'POST', body: pilot }),
     removePilot: (collegeId, { reason, everyone = false }) =>
       client.request(`/api/billing/pilots/${encodeURIComponent(collegeId)}/remove`, { method: 'POST', body: { reason, everyone } }),
+    // PEER-74: AI costs. words > 0 gives words back to a pool, < 0 takes them away.
+    adjustSubscriptionWords: (id, { words, reason }) => client.request(`/api/billing/subscriptions/${seg(id)}/adjust`, { method: 'POST', body: { words, reason } }),
+    saveAiPricing: (pricing) => client.request('/api/billing/ai-pricing', { method: 'PUT', body: pricing }),
+    setProviderBilled: (month, { pangramUsd, openaiUsd, note = '' }) =>
+      client.request(`/api/billing/ai-spend/${seg(month)}/billed`, { method: 'PUT', body: { pangramUsd, openaiUsd, note } }),
     clearLegacyBilling: ({ reason }) => client.request('/api/billing/legacy/clear', { method: 'POST', body: { confirm: 'DELETE', reason } }),
     // PEER-54
     setFeedbackStatus: (id, status) => client.request(`/api/billing/feedback/${seg(id)}`, { method: 'PATCH', body: { status } }),

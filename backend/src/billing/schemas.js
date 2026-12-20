@@ -69,6 +69,23 @@ export const invoicePaymentBody = z
     bankRef: z.string().trim().toUpperCase().regex(BANK_REF_PATTERN, 'Use the journal number or reference from the bank statement.'),
   })
   .strict();
+// PEER-74: provider prices, the dated exchange rate and the monthly cap, all typed by a super admin.
+const usd = z.number().finite().min(0).max(1_000_000);
+export const aiPricingBody = z
+  .object({
+    pangramUsdPer1000Words: usd,
+    openaiInputUsdPer1M: usd,
+    openaiOutputUsdPer1M: usd,
+    usdToNu: z.number().finite().gt(0).max(100_000),
+    rateOn: isoDay,
+    monthlyCapUsd: usd.nullable(),
+  })
+  .strict();
+export const providerBilledBody = z.object({ pangramUsd: usd, openaiUsd: usd, note: z.string().trim().max(500).default('') }).strict();
+export const monthParam = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
+export const adjustWordsBody = z
+  .object({ words: z.number().int().min(-10_000_000).max(10_000_000).refine((n) => n !== 0, 'Use a number of words other than 0.'), reason })
+  .strict();
 export const clearLegacyBody = z.object({ confirm: z.literal('DELETE'), reason }).strict();
 
 export const settingsBody = z

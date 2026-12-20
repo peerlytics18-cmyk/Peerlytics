@@ -17,17 +17,25 @@ const DISABLED = { available: false, reason: 'disabled' };
 
 const status = (r) => (r.available ? 'ok' : r.reason || 'unavailable');
 
-/** Returns the `ai` object buildSubmissionReport expects. */
-export async function runAnalysis(text) {
+/**
+ * Returns the `ai` object buildSubmissionReport expects, with `usage` (what the paid services
+ * billed, PEER-74) beside it. detection false: the pool had words for one service only, so the AI
+ * detector is skipped and only the writing analysis runs (the report says why).
+ */
+export async function runAnalysis(text, { detection = true } = {}) {
   const [provider, detectionOn] = await Promise.all([getFlag('ai_provider'), getFlag('ai_detection_enabled')]);
-  return provider === 'openai' ? runNew(text, detectionOn) : runLegacy(text, detectionOn);
+  const skip = detectionOn && !detection ? POOL_LOW : null;
+  return provider === 'openai' ? runNew(text, detectionOn, skip) : runLegacy(text, detectionOn, skip);
 }
 
-async function runNew(fullText, detectionOn) {
+const POOL_LOW = { available: false, reason: 'pool-low' };
+const noUsage = () => ({ pangramWords: 0, openaiInputTokens: 0, openaiOutputTokens: 0 });
+
+async function runNew(fullText, detectionOn, skip) {
   const limit = maxWords();
   const { text, truncated } = limitWords(fullText, limit);
   const [detection, writing, grammar] = await Promise.all([
-    detectionOn ? detectAIWithPangram(text) : DISABLED,
+    skip || (detectionOn ? detectAIWithPangram(text) : DISABLED),
     reviewWritingWithOpenAI(text),
     checkGrammarWithLanguageTool(text),
   ]);
@@ -51,12 +59,17 @@ async function runNew(fullText, detectionOn) {
       ...(truncated && { analysedWords: limit }),
       providers: { aiDetector: status(detection), writing: status(writing), grammar: status(grammar) },
     },
+    usage: {
+      pangramWords: detection.available ? Number(detection.words) || 0 : 0,
+      openaiInputTokens: Number(writing.usage?.inputTokens) || 0,
+      openaiOutputTokens: Number(writing.usage?.outputTokens) || 0,
+    },
   };
 }
 
-async function runLegacy(text, detectionOn) {
+async function runLegacy(text, detectionOn, skip) {
   const [detection, writing] = await Promise.all([
-    detectionOn ? detectAIWithHuggingFace(text) : DISABLED,
+    skip || (detectionOn ? detectAIWithHuggingFace(text) : DISABLED),
     checkGrammarWithVWT(text),
   ]);
   return {
@@ -73,5 +86,6 @@ async function runLegacy(text, detectionOn) {
       feedbackSuggestions: writing.available ? writing.feedback : [],
       providers: { aiDetector: status(detection), vwt: status(writing) },
     },
+    usage: noUsage(), // Hugging Face and Virtual Writing Tutor are not priced here
   };
 }

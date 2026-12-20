@@ -11,13 +11,15 @@ const stripHtml = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').t
 
 /**
  * @param {object} body
- * @param {{ useAi?: boolean, reason?: string }} options useAi false: no paid service is called, the
- *   report only has the paste and version facts. reason says why (billing/usage.js).
+ * @param {{ useAi?: boolean, reason?: string, detection?: boolean }} options useAi false: no paid
+ *   service is called, the report only has the paste and version facts. reason says why
+ *   (billing/meter.js). detection false: only the writing analysis runs (PEER-74, pool low).
+ * @returns {Promise<{ report: object, usage: object }>} usage: what the paid services billed
  * Throws an error with status 400 for content under 10 characters.
  */
 export async function analyzeSubmission(
   { text, html = '', userId, fileId, groupId, fileName, versions = [], pasteEvents = [], difficulty = 1, studentName, tabs },
-  { useAi = true, reason } = {}
+  { useAi = true, reason, detection = true } = {}
 ) {
   const plainText = (text || '').trim() || stripHtml(html || '');
   if (plainText.length < MIN_LENGTH) {
@@ -25,7 +27,9 @@ export async function analyzeSubmission(
   }
 
   // One service failing never blocks the submission.
-  const ai = useAi ? await runAnalysis(plainText) : { aiAvailable: false, reason };
+  const { usage = { pangramWords: 0, openaiInputTokens: 0, openaiOutputTokens: 0 }, ...ai } = useAi
+    ? await runAnalysis(plainText, { detection })
+    : { aiAvailable: false, reason };
 
   const pastedChars = pasteEvents.reduce((sum, p) => sum + String(p.contentSnippet || '').length, 0);
   const pastePct = Math.min(100, Math.round((pastedChars / plainText.length) * 100));
@@ -53,5 +57,5 @@ export async function analyzeSubmission(
   // Document tab titles (step 2.3) stay on the report.
   const keptTabs = reportTabs(tabs);
   if (keptTabs) report.tabs = keptTabs;
-  return { report };
+  return { report, usage };
 }

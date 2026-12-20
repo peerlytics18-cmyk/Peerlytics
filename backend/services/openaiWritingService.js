@@ -1,8 +1,9 @@
 // Writing quality and feedback with OpenAI. It never judges whether AI wrote the text: that is
 // Pangram's job (pangramService.js). Returns
 //   { available, writingScore (0-100), clarity, structure, content (0-100), summary,
-//     strengths[], improvements[], model }
-// or { available: false, reason }; it never throws.
+//     strengths[], improvements[], model, usage }
+// or { available: false, reason, usage? }; it never throws. usage { inputTokens, outputTokens } is
+// what OpenAI billed (PEER-74), also when its answer could not be used.
 import axios from 'axios';
 import { clampPct, compileSchema, failureReason, isMissingKey, withOneRetry } from './providerSupport.js';
 
@@ -67,7 +68,8 @@ export async function reviewWritingWithOpenAI(text, { retryMs } = {}) {
     } catch {
       /* cut off, refused or not JSON */
     }
-    if (!isFeedback(review)) return { available: false, reason: 'bad-response' };
+    const usage = { inputTokens: Number(data?.usage?.prompt_tokens) || 0, outputTokens: Number(data?.usage?.completion_tokens) || 0 };
+    if (!isFeedback(review)) return { available: false, reason: 'bad-response', usage };
     const { clarity, structure, content } = review;
     return {
       available: true,
@@ -79,6 +81,7 @@ export async function reviewWritingWithOpenAI(text, { retryMs } = {}) {
       strengths: tidy(review.strengths),
       improvements: tidy(review.improvements),
       model: data.model || model,
+      usage,
     };
   } catch (err) {
     const reason = failureReason(err);

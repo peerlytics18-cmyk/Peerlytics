@@ -47,3 +47,17 @@ test('PEER-37: the lecturer home counts students once and lists the soonest dead
   assert.deepEqual(ids(summary.deadlines), ['b']);
   assert.deepEqual(lecturerSummary(), { classes: [], students: 0, waiting: 0, deadlines: [] });
 });
+
+test('PEER-74: a lecturer\'s AI-check words with module codes, and the pool', async () => {
+  const { aiWordsSummary } = await import('./courseList.js');
+  assert.equal(aiWordsSummary(null), null);
+  assert.deepEqual(aiWordsSummary({ subscription: null, words: 0 }), { running: false });
+  const out = aiWordsSummary(
+    { subscription: { pool: { total: 10_000, used: 8_500, left: 1_500, share: 0.85 } }, words: 600, checks: 3, byCourse: [{ courseId: 'm1', words: 400 }, { courseId: null, words: 200 }] },
+    [{ id: 'm1', code: 'CTE101', title: 'Writing' }]
+  );
+  assert.deepEqual(out, {
+    running: true, words: 600, checks: 3, left: 1_500, total: 10_000, percent: 85, low: true,
+    modules: [{ id: 'm1', name: 'CTE101', words: 400 }, { id: 'none', name: 'Workspaces', words: 200 }],
+  });
+});

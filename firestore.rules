@@ -616,6 +616,24 @@
         allow write: if false;
       }
 
+      // PEER-74: what the paid AI services cost. Prices, the month totals and the write-once usage
+      // records are the super admin's to read; only the backend writes them. Lecturers read their
+      // own words through GET /api/lecturer/ai-words.
+      match /aiPricing/{docId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
+      match /aiSpend/{month} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
+      match /aiUsage/{recordId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
       // Yjs state of each live document. Only the collab server (Admin SDK) reads or writes it;
       // clients get the document through the collab server, which checks membership itself.
       match /collabDocs/{docName} {
