@@ -18,7 +18,7 @@
 .ob-points li:nth-child(3) { animation-delay: 0.75s; }
 .ob-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(29, 158, 117, 0.14); color: var(--ob-brand-ink); font-size: 12px; font-weight: 800; }
 .ob-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-.ob-btn { appearance: none; border: 1px solid var(--ob-line); background: transparent; color: var(--ob-ink); border-radius: 9px; padding: 9px 16px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform 0.15s, background 0.15s; }
+.ob-btn { white-space: nowrap; appearance: none; border: 1px solid var(--ob-line); background: transparent; color: var(--ob-ink); border-radius: 9px; padding: 9px 16px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform 0.15s, background 0.15s; }
 .ob-btn:hover { background: rgba(29, 158, 117, 0.08); }
 .ob-btn:active { transform: scale(0.97); }
 .ob-btn.is-main { background: linear-gradient(135deg, #1D9E75, #0F6E56); border-color: transparent; color: #fff; }
@@ -94,6 +94,17 @@
   .ob-practice-head { flex-wrap: wrap; }
 }
 
+/* PEER-71: the ? help menu in the dashboard header */
+.ob-help { position: relative; display: inline-flex; }
+.ob-help-btn { font-size: 17px; font-weight: 800; line-height: 1; }
+.ob-help-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 300; width: 290px; padding: 6px; border: 1px solid var(--ob-line); border-radius: 12px; background: var(--ob-card); color: var(--ob-ink); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.2); animation: ob-rise 0.18s ease-out both; text-align: left; }
+.ob-help-title { margin: 4px 8px 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ob-brand-ink); }
+.ob-help-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ob-help-item:hover, .ob-help-item:focus { background: rgba(29, 158, 117, 0.1); outline: none; }
+.ob-help-item:focus-visible { outline: 3px solid #f5b83d; outline-offset: -1px; }
+.ob-help-label { font-size: 13px; font-weight: 700; }
+.ob-help-hint { font-size: 12px; color: var(--ob-sub); }
+
 /* ---- Getting started ---- */
 .ob-check { margin: 0 0 24px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--ob-line); background: var(--ob-card); color: var(--ob-ink); position: relative; overflow: hidden; animation: ob-rise 0.4s ease-out both; }
 .ob-check-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
@@ -130,7 +141,7 @@
 @keyframes ob-fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(220px) rotate(540deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-root *, .ob-root *::before, .ob-root, .ob-welcome, .ob-welcome-card, .ob-card, .ob-check, .ob-tip, .ob-invite, .ob-step, .ob-practice, .ob-practice-win, .ob-progress > span, .ob-ring, .ob-block, .ob-points li, .ob-mark-core, .ob-tick, .ob-bar > span {
+  .ob-root *, .ob-root *::before, .ob-root, .ob-welcome, .ob-welcome-card, .ob-card, .ob-check, .ob-tip, .ob-invite, .ob-step, .ob-practice, .ob-practice-win, .ob-help-menu, .ob-progress > span, .ob-ring, .ob-block, .ob-points li, .ob-mark-core, .ob-tick, .ob-bar > span {
     animation: none !important; transition: none !important; opacity: 1;
   }
   .ob-mark-ring, .ob-confetti { display: none; }

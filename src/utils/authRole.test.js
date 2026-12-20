@@ -32,7 +32,7 @@ test('buildSessionUser never invents a role for an account without one', () => {
     language: null,
     weeklyDigest: true,
     createdAtMs: null,
-    onboarding: { checklistDone: false, editorTipsSeen: false, steps: [] },
+    onboarding: { checklistDone: false, editorTipsSeen: false, welcomeSeen: false, markingSeen: false, steps: [] },
     toursSeen: { student: false, lecturer: false, collegeAdmin: false, superAdmin: false },
     emailVerified: false,
     hasPassword: false,
@@ -51,7 +51,7 @@ test('PEER-64: the account creation time and the demo progress come with the use
     profile: { onboarding: { checklistDone: true, editorTipsSeen: 'yes', steps: ['class', 7] } },
   });
   assert.equal(user.createdAtMs, Date.UTC(2026, 11, 19, 10));
-  assert.deepEqual(user.onboarding, { checklistDone: true, editorTipsSeen: false, steps: ['class'] });
+  assert.deepEqual(user.onboarding, { checklistDone: true, editorTipsSeen: false, welcomeSeen: false, markingSeen: false, steps: ['class'] });
 });
 
 test('the saved theme and language come with the user; anything else is ignored', () => {

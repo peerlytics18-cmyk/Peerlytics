@@ -729,6 +729,8 @@ export async function markOnboarding(uid, patch = {}) {
   const onboarding = {};
   if (patch.checklistDone === true) onboarding.checklistDone = true;
   if (patch.editorTipsSeen === true) onboarding.editorTipsSeen = true;
+  if (patch.welcomeSeen === true) onboarding.welcomeSeen = true; // PEER-71
+  if (patch.markingSeen === true) onboarding.markingSeen = true;
   if (Array.isArray(patch.steps)) onboarding.steps = patch.steps.filter((s) => typeof s === 'string').slice(0, 10);
   if (!Object.keys(onboarding).length) return;
   await setDoc(doc(db(), 'users', uid), { onboarding }, { merge: true });
