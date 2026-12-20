@@ -14,8 +14,16 @@ import './onboarding.css';
 
 const PAD = 6;
 
+// A step's target is a data-tour name, or "css:<selector>" for a screen's own heading or field
+// (PEER-71). The first match is used.
+export const selectorOf = (name) => (String(name).startsWith('css:') ? String(name).slice(4) : `[data-tour="${name}"]`);
+const find = (name) => {
+  if (!name || typeof document === 'undefined') return null;
+  try { return document.querySelector(selectorOf(name)); } catch { return null; }
+};
+
 function findTarget(name) {
-  const el = !name || typeof document === 'undefined' ? null : document.querySelector(`[data-tour="${name}"]`);
+  const el = find(name);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const visible = r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
@@ -24,7 +32,7 @@ function findTarget(name) {
 
 // On the page at all (it may need scrolling into view), for pickSteps.
 const onPage = (name) => {
-  const el = document.querySelector(`[data-tour="${name}"]`);
+  const el = find(name);
   if (!el) return false;
   const r = el.getBoundingClientRect();
   return r.width > 0 && r.height > 0;
@@ -56,7 +64,7 @@ export default function SpotlightTour({ role, steps: given, label = 'Welcome tou
   // Follow the control: it can move when the window changes or a screen opens.
   useEffect(() => {
     if (!step) return undefined;
-    const found = findTarget(step.target) || (step.target && document.querySelector(`[data-tour="${step.target}"]`) ? { el: document.querySelector(`[data-tour="${step.target}"]`) } : null);
+    const found = findTarget(step.target) || (find(step.target) ? { el: find(step.target) } : null);
     found?.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     const measure = () => {
       const t = findTarget(step.target);
@@ -89,7 +97,7 @@ export default function SpotlightTour({ role, steps: given, label = 'Welcome tou
     if (!step?.tryIt) return undefined;
     const from = at;
     const onClick = (e) => {
-      if (!e.target?.closest?.(`[data-tour="${step.target}"]`)) return;
+      if (!e.target?.closest?.(selectorOf(step.target))) return;
       window.setTimeout(() => { if (atRef.current === from) next(); }, 300);
     };
     document.addEventListener('click', onClick, true);
@@ -138,7 +146,7 @@ export default function SpotlightTour({ role, steps: given, label = 'Welcome tou
         { left: rect.right, top: rect.top, width: Math.max(0, view.width - rect.right), height: rect.height },
       ]
     : [{ left: 0, top: 0, width: view.width, height: view.height }];
-  const many = steps.length > 9;
+  const many = steps.length > 8;
   const percent = Math.round(((at + 1) / steps.length) * 100);
 
   return createPortal(

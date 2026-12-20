@@ -19,6 +19,9 @@ const SpotlightTour = lazy(() => import('../onboarding/SpotlightTour'));
 const GettingStarted = lazy(() => import('../onboarding/GettingStarted'));
 const EditorTourInvite = lazy(() => import('../onboarding/EditorTourInvite'));
 const PracticeEditor = lazy(() => import('../onboarding/PracticeEditor'));
+// PEER-71: the ? menu, screen tours and the lecturer's marking tour.
+const HelpMenu = lazy(() => import('../onboarding/HelpMenu'));
+const TourInvite = lazy(() => import('../onboarding/TourInvite'));
 const SettingsPanel = lazy(() => import('../settings/SettingsPanel'));
 const ContributionReview = lazy(() => import('../review/ContributionReview'));
 const SubmittedText = lazy(() => import('../review/SubmittedText'));
@@ -31,7 +34,7 @@ import NotificationBell from '../notifications/NotificationBell';
 import FeedbackButton from '../feedback/FeedbackButton';
 import { useFirstTour } from '../tour/useFirstTour';
 import { useOnboarding } from '../onboarding/useOnboarding';
-import { EDITOR_TOUR } from '../onboarding/onboarding';
+import { EDITOR_TOUR, MARKING_TOUR, screenTour, shouldWelcome } from '../onboarding/onboarding';
 import { isAnonymous, maskActivity, maskGroup, maskMembers, maskReport, maskSubmission, namerFor } from '../utils/anonymous';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
@@ -145,8 +148,12 @@ const PeerlyticsDashboard = () => {
   const onboarding = useOnboarding(currentUser, isLecturer ? 'lecturer' : 'student');
   const [demoStep, setDemoStep] = useState('intro'); // 'intro' | 'spotlight'
   const demoOn = onboarding.enabled && onboarding.isNew;
-  const showDemo = tour.show && onboarding.enabled && (tour.forced || onboarding.isNew);
-  const finishDemo = () => { tour.done(); setDemoStep('intro'); };
+  // PEER-71: the welcome tour also comes once to students and lecturers whose account is older
+  // than ONBOARDING_SINCE (welcomeSeen). A new account that already finished it counts as seen.
+  const showDemo = Boolean(currentUser?.uid) && shouldWelcome({ enabled: onboarding.enabled, forced: tour.forced, welcomeSeen: onboarding.welcomeSeen, isNew: onboarding.isNew, tourSeen: !tour.show });
+  const finishDemo = () => { tour.done(); onboarding.seeWelcome(); setDemoStep('intro'); };
+  // PEER-71: a tour started from the ? menu or the marking invitation: { id, steps, label, onDone }.
+  const [helpTour, setHelpTour] = useState(null);
   // PEER-69: the editor walkthrough. Offered once to every student the
   // first time they open a document; the Editor tour button starts it again any time.
   const [editorTour, setEditorTour] = useState(false);
@@ -197,6 +204,15 @@ const PeerlyticsDashboard = () => {
   }, [currentUser?.uid, currentUser?.theme, currentUser?.language, setTheme, setLanguage]);
   // Someone who came with a class code (join link or sign-up) lands on Modules to use it.
   const [activeTab, setActiveTab] = useState(() => (readPendingJoinCode() ? 'courses' : 'projects'));
+  // PEER-71: what the ? menu offers here. Only tours with something behind them are listed.
+  const startMarkingTour = () => { onboarding.seeMarking(); setHelpTour({ id: `marking-${Date.now()}`, steps: MARKING_TOUR, label: 'Marking tour' }); };
+  const thisScreen = activeTab === 'editor' ? [] : screenTour(activeTab, isLecturer ? 'lecturer' : 'student');
+  const helpItems = [
+    ...(thisScreen.length ? [{ id: 'screen', label: 'Tour of this screen', hint: `${thisScreen[0].title}: what each part does`, run: () => setHelpTour({ id: `screen-${activeTab}-${Date.now()}`, steps: thisScreen, label: 'Screen tour' }) }] : []),
+    ...(isLecturer ? [{ id: 'marking', label: 'Marking tour', hint: 'From a hand-in to releasing grades', run: startMarkingTour }] : []),
+    { id: 'practice', label: 'Editor practice page', hint: 'Try the editor’s tools; nothing is saved', run: () => setPractice(true) },
+    { id: 'welcome', label: 'Welcome tour', hint: 'The first-time tour again', run: () => { setDemoStep('intro'); tour.again(); } },
+  ];
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [availableGroups, setAvailableGroups] = useState([]);
   const [groupCreateName, setGroupCreateName] = useState('');
@@ -998,6 +1014,12 @@ const PeerlyticsDashboard = () => {
         <div className="pl-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           {/* PEER-44: theme and language live in Profile settings only (the avatar), not here too. */}
 
+          {/* PEER-71: help and tours for the screen that is open */}
+          {onboarding.enabled && currentUser?.uid && (
+            <Suspense fallback={null}>
+              <HelpMenu darkMode={darkMode} items={helpItems} />
+            </Suspense>
+          )}
           {/* Notifications (PEER-38) */}
           {currentUser?.uid && <span data-tour="header-bell" style={{ display: 'inline-flex' }}><NotificationBell uid={currentUser.uid} darkMode={darkMode} onOpen={openNotice} onSettings={() => setSettingsTab('notifications')} /></span>}
           {/* PEER-54: feedback to the Peerlytics team */}
@@ -2408,6 +2430,24 @@ const PeerlyticsDashboard = () => {
       {practice && (
         <Suspense fallback={null}>
           <PracticeEditor darkMode={darkMode} onClose={() => setPractice(false)} />
+        </Suspense>
+      )}
+      {helpTour && !showDemo && (
+        <Suspense fallback={null}>
+          <SpotlightTour key={helpTour.id} steps={helpTour.steps} label={helpTour.label} darkMode={darkMode} onDone={() => { helpTour.onDone?.(); setHelpTour(null); }} />
+        </Suspense>
+      )}
+      {isLecturer && onboarding.enabled && !onboarding.markingSeen && activeTab === 'storage' && !showDemo && !helpTour && (
+        <Suspense fallback={null}>
+          <TourInvite
+            label="Marking tour"
+            clip="grade"
+            title="New to marking?"
+            body="A short tour from a hand-in to releasing grades: the AI Report, who wrote what, the suggested grade, anonymous marking and your final say."
+            darkMode={darkMode}
+            onStart={startMarkingTour}
+            onLater={onboarding.seeMarking}
+          />
         </Suspense>
       )}
 

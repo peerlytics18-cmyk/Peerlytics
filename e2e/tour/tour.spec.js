@@ -197,6 +197,64 @@ test('a new lecturer skips the welcome and hides the getting-started list', asyn
   await expect(tour).toHaveCount(0);
 });
 
+// PEER-71: the ? menu gives a tour of the screen that is open and the practice page.
+test('the ? menu: a tour of this screen, and the practice page', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, 'student@visual.test');
+  await expect(page.getByRole('button', { name: 'Workspaces' }).first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('dialog', { name: 'Welcome to Peerlytics' })).toHaveCount(0); // seen in the first test
+  await page.locator('[data-tour="nav-calendar"]').click();
+  await page.getByRole('button', { name: 'Help and tours' }).click();
+  const menu = page.getByRole('menu', { name: 'Help and tours' });
+  await expect(menu.getByRole('menuitem')).toHaveText([/Tour of this screen/, /Editor practice page/, /Welcome tour/]);
+  await page.screenshot({ path: `${OUT}/tour-help-menu.png`, animations: 'disabled' });
+  await menu.getByRole('menuitem', { name: /Tour of this screen/ }).click();
+  const card = page.locator('.ob-card');
+  await expect(page.getByRole('dialog', { name: 'Calendar' })).toContainText('Screen tour');
+  for (let i = 0; i < 10 && !(await card.getByRole('button', { name: 'Finish' }).isVisible()); i += 1) {
+    await card.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(card).toContainText('Reminders');
+  await card.getByRole('button', { name: 'Finish' }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'Help and tours' }).click();
+  await menu.getByRole('menuitem', { name: /Editor practice page/ }).click();
+  const practice = page.getByRole('dialog', { name: 'Practice page' });
+  await expect(practice).toBeVisible();
+  await practice.getByRole('button', { name: 'Close' }).click();
+  await expect(practice).toHaveCount(0);
+});
+
+test('a lecturer is offered the marking tour once, on Submitted Work', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, 'lecturer@college.test');
+  await expect(page.getByRole('button', { name: 'Workspaces' }).first()).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-tour="nav-storage"]').click();
+  const invite = page.getByRole('complementary', { name: 'Marking tour' });
+  await expect(invite).toContainText('New to marking?');
+  await invite.getByRole('button', { name: 'Start the tour' }).click();
+  const card = page.locator('.ob-card');
+  await expect(page.getByRole('dialog', { name: 'Submitted Work' })).toContainText('Marking tour');
+  await page.screenshot({ path: `${OUT}/tour-marking.png`, animations: 'disabled' });
+  const seen = [];
+  for (let i = 0; i < 15; i += 1) {
+    seen.push(await card.locator('h2').textContent());
+    if (await card.getByRole('button', { name: 'Finish' }).isVisible()) break;
+    await card.getByRole('button', { name: 'Next' }).click();
+  }
+  for (const title of ['The AI Report', 'Who wrote what', 'The suggested grade', 'Anonymous marking', 'That’s marking']) expect(seen).toContain(title);
+  await card.getByRole('button', { name: 'Finish' }).click();
+  await expect.poll(async () => (await db.doc('users/vis-lecturer').get()).get('onboarding.markingSeen')).toBe(true);
+  await page.goto('/dashboard?tab=storage');
+  await expect(page.locator('.pl-content h1')).toHaveText('Submitted Work', { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(invite).toHaveCount(0);
+  // The ? menu still has it.
+  await page.getByRole('button', { name: 'Help and tours' }).click();
+  await expect(page.getByRole('menuitem', { name: /Marking tour/ })).toBeVisible();
+});
+
 test('a super admin skips the tour, and it stays away', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await signIn(page, 'sadmin@visual.test');
