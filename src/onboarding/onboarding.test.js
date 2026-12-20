@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   EDITOR_TOUR,
+  PRACTICE_START,
+  PRACTICE_TASKS,
+  practiceDone,
   FINISH,
   pickSteps,
   ONBOARDING_SINCE,
@@ -157,4 +160,36 @@ test('the step card goes beside the control, else below or above, and stays on s
   const tiny = placeCard(null, { width: 320, height: 200 }, { width: 300, height: 180 });
   assert.equal(tiny.left, 12);
   assert.equal(tiny.top, 12);
+});
+
+// PEER-70: the practice page.
+test('practice tasks tick from the practice document itself', () => {
+  const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+  const p = (...content) => ({ type: 'paragraph', content });
+  assert.deepEqual(practiceDone({ type: 'doc', content: [p(text('nothing yet'))] }), []);
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 1 }, content: [text('Title')] },
+      p(text('a '), text('bold', [{ type: 'bold' }]), text(' and '), text('link', [{ type: 'link', attrs: { href: 'https://example.org' } }])),
+      { type: 'bulletList', content: [{ type: 'listItem', content: [p(text('point'))] }] },
+      { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: true }, content: [p(text('task'))] }] },
+      { type: 'table', content: [] },
+    ],
+  };
+  assert.deepEqual(practiceDone(doc), PRACTICE_TASKS.map((t) => t.id));
+  // An unticked box, bold spaces or an empty link don't count.
+  const almost = { type: 'doc', content: [
+    { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [p(text('task'))] }] },
+    p(text('  ', [{ type: 'bold' }]), text('x', [{ type: 'link', attrs: { href: '' } }])),
+  ] };
+  assert.deepEqual(practiceDone(almost), []);
+});
+
+test('the practice page says nothing is saved and every task says how', () => {
+  assert.match(PRACTICE_START, /Nothing on this page is saved, tracked or shared/);
+  for (const t of PRACTICE_TASKS) assert.ok(t.label && t.hint, t.id);
+  const page = read('./PracticeEditor.jsx');
+  // No saving, live editing or tracking on the practice page.
+  assert.doesNotMatch(page, /firestoreService|services\/api|collab|onPasteLarge|onTypingStart|localStorage/);
 });

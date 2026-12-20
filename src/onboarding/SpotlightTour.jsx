@@ -30,7 +30,8 @@ const onPage = (name) => {
   return r.width > 0 && r.height > 0;
 };
 
-export default function SpotlightTour({ role, steps: given, label = 'Welcome tour', darkMode = false, onDone }) {
+/** lastAction: { label, run } shows one more button on the last card (PEER-70: the practice page). */
+export default function SpotlightTour({ role, steps: given, label = 'Welcome tour', darkMode = false, onDone, lastAction = null }) {
   const [steps] = useState(() => pickSteps(given || spotlightFor(role), onPage));
   const [at, setAt] = useState(0);
   const [hole, setHole] = useState(null); // the highlighted box, padded, or null
@@ -182,6 +183,9 @@ export default function SpotlightTour({ role, steps: given, label = 'Welcome tou
           <div className="ob-buttons">
             {at > 0 ? <button type="button" className="ob-btn" onClick={back}>Back</button>
               : <button type="button" className="ob-btn" onClick={() => done.current()}>Skip the tour</button>}
+            {last && lastAction && (
+              <button type="button" className="ob-btn" onClick={() => { done.current(); lastAction.run(); }}>{lastAction.label}</button>
+            )}
             <button type="button" className="ob-btn is-main" ref={nextBtn} onClick={next}>{last ? 'Finish' : 'Next'}</button>
           </div>
         </div>
