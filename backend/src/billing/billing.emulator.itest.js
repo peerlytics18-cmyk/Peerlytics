@@ -324,6 +324,97 @@ describe('college admin', () => {
       assert.deepEqual([use.subscription.id, use.subscription.pool.used, use.subscription.pool.left], ['s1', 200, 800]);
     });
 
+    // ── PEER-74: what the services cost ──────────────────────────────────────────────────
+    const PRICES = { pangramUsdPer1000Words: 0.5, openaiInputUsdPer1M: 0.25, openaiOutputUsdPer1M: 2, usdToNu: 86.5, rateOn: '2026-11-01', monthlyCapUsd: 10 };
+    const records = async () => (await db.collection('aiUsage').get()).docs.map((d) => d.data());
+
+    test('PEER-74: a settled check writes one usage record with its cost, and the month adds up', async () => {
+      await pool();
+      await store.saveAiPricing(PRICES, actor);
+      const r = await reserve(words(100));
+      const usage = { pangramWords: 100, openaiInputTokens: 4_000, openaiOutputTokens: 500 };
+      await settleWords({ db, reservation: r.reservation, used: 200, group, now: NOW, usage, fileId: 'f1', groupId: 'g1' });
+      const [rec] = await records();
+      assert.deepEqual(
+        [rec.kind, rec.month, rec.collegeId, rec.subscriptionId, rec.lecturerId, rec.courseId, rec.assignmentId, rec.fileId, rec.words, rec.detection],
+        ['check', '2026-11', 'cst', 's1', 'le-1', 'm1', 'as-1', 'f1', 200, true]
+      );
+      // 0.1 × 0.5 = 0.05 for Pangram; 0.001 + 0.001 for OpenAI; at the rate of its day.
+      assert.deepEqual([rec.pangramUsd, rec.openaiUsd, rec.usd, rec.nu, rec.usdToNu, rec.rateOn], [0.05, 0.002, 0.052, 4.5, 86.5, '2026-11-01']);
+      const spend = (await db.doc('aiSpend/2026-11').get()).data();
+      assert.deepEqual([spend.usd, spend.checks, spend.words, spend.pangramWords, spend.byCollege.cst.usd], [0.052, 1, 200, 100, 0.052]);
+      // A later price change never changes what was recorded.
+      await store.saveAiPricing({ ...PRICES, pangramUsdPer1000Words: 5 }, actor);
+      assert.equal((await records())[0].pangramUsd, 0.05);
+      assert.deepEqual((await auditActions()).filter((a) => a === 'AI prices saved').length, 2);
+    });
+
+    test('PEER-74: tokens billed for an answer that was not used are recorded, without counting pool words', async () => {
+      await pool();
+      const r = await reserve(words(100));
+      await settleWords({ db, reservation: r.reservation, used: 0, group, now: NOW, usage: { openaiInputTokens: 900, openaiOutputTokens: 40 } });
+      const [rec] = await records();
+      assert.deepEqual([rec.words, rec.openaiInputTokens, rec.usd], [0, 900, null], 'no prices yet: no cost is guessed');
+      assert.equal((await db.doc('aiSpend/2026-11').get()).get('unpriced'), 1);
+      assert.equal((await s1()).wordsUsed, 0);
+    });
+
+    test('PEER-74: at the monthly cap no paid call is made; without a cap nothing stops', async () => {
+      await pool();
+      assert.equal((await reserve(words(10))).words, 20, 'no prices: no cap');
+      await store.saveAiPricing(PRICES, actor);
+      await db.doc('aiSpend/2026-11').set({ usd: 9.99 });
+      assert.ok((await reserve(words(10))).words > 0, 'just under the cap');
+      await db.doc('aiSpend/2026-11').set({ usd: 10 });
+      assert.equal((await reserve(words(10))).reason, 'SPEND_CAP');
+      assert.ok((await reserve(words(10), { now: Date.UTC(2026, 11, 1, 1) })).words > 0, 'a new month starts again');
+      await store.saveAiPricing({ ...PRICES, monthlyCapUsd: null }, actor);
+      assert.ok((await reserve(words(10))).words > 0);
+    });
+
+    test('PEER-74: a pool with words for one service only runs the writing analysis alone', async () => {
+      await pool({ wordsUsed: 880 }); // 120 left: 100 words need 200 for both, 100 for one
+      const r = await reserve(words(100));
+      assert.deepEqual([r.words, r.detection], [100, false]);
+      assert.equal((await reserve(words(100))).reason, 'POOL_EMPTY', '20 left is not enough for one');
+      await pool();
+      assert.equal((await reserve(words(100))).detection, true);
+    });
+
+    test('PEER-74: a super admin gives words back or takes them away, never below what is used', async () => {
+      await pool({ wordsUsed: 900, warned: { near: true, full: false } });
+      assert.deepEqual(await store.adjustWords('s1', { words: 1_000, reason: 'A check failed twice' }, actor), { wordsTotal: 2_000 });
+      assert.deepEqual([(await s1()).wordsTotal, (await s1()).warned.near], [2_000, false], 'the 80% warning can come again');
+      await assert.rejects(store.adjustWords('s1', { words: -1_200, reason: 'Too much' }, actor), { code: 'BELOW_USED' });
+      await store.adjustWords('s1', { words: -1_100, reason: 'Given by mistake' }, actor);
+      assert.equal((await s1()).wordsTotal, 900);
+      await assert.rejects(store.adjustWords('nope', { words: 5, reason: 'x y z' }, actor), { code: 'NOT_FOUND' });
+      const adj = (await records()).filter((r) => r.kind === 'adjustment').map((r) => [r.words, r.reason, r.byName]).sort((a, b) => a[0] - b[0]);
+      assert.deepEqual(adj, [[-1_100, 'Given by mistake', 'Super One'], [1_000, 'A check failed twice', 'Super One']]);
+      assert.ok((await auditActions()).includes('Words given back'));
+      assert.ok((await auditActions()).includes('Words taken away'));
+    });
+
+    test('PEER-74: what Pangram and OpenAI really billed is kept beside our estimate, never for a future month', async () => {
+      await db.doc('aiSpend/2026-11').set({ usd: 1.5 });
+      await store.setProviderBilled('2026-11', { pangramUsd: 1.2, openaiUsd: 0.4, note: 'From the November bills' }, actor);
+      const spend = (await db.doc('aiSpend/2026-11').get()).data();
+      assert.deepEqual([spend.usd, spend.billed.pangramUsd, spend.billed.openaiUsd, spend.billed.byName], [1.5, 1.2, 0.4, 'Super One']);
+      await assert.rejects(store.setProviderBilled('2026-12', { pangramUsd: 1, openaiUsd: 1, note: '' }, actor), { code: 'FUTURE_MONTH' });
+    });
+
+    test("PEER-74: a lecturer sees their own words this semester, by module, and the pool's fill", async () => {
+      await pool();
+      const mine = await reserve(words(100));
+      await settleWords({ db, reservation: mine.reservation, used: 200, group, now: NOW, usage: { openaiInputTokens: 10 } });
+      const theirs = await reserve(words(50), { group: { ...group, lecturerIds: ['le-2'], courseId: 'm2' } });
+      await settleWords({ db, reservation: theirs.reservation, used: 100, group: { ...group, lecturerIds: ['le-2'], courseId: 'm2' }, now: NOW, usage: { openaiInputTokens: 10 } });
+      const out = await store.lecturerWords({ uid: 'le-1', collegeId: 'cst' });
+      assert.deepEqual([out.words, out.checks, out.byCourse], [200, 1, [{ courseId: 'm1', words: 200, checks: 1 }]]);
+      assert.deepEqual([out.subscription.pool.used, out.subscription.pool.left], [300, 700]);
+      assert.deepEqual(await store.lecturerWords({ uid: 'le-1', collegeId: 'other' }), { subscription: null, words: 0, checks: 0, byCourse: [] });
+    });
+
     test('the pool stops exactly at its words, also for requests at the same moment', async () => {
       await pool();
       const all = await Promise.all(Array.from({ length: 8 }, () => reserve(words(100))));

@@ -14,6 +14,10 @@ import { siteOf } from '../email/layout.js';
 import {
   accountEditBody,
   activityQuery,
+  adjustWordsBody,
+  aiPricingBody,
+  monthParam,
+  providerBilledBody,
   archiveBody,
   clearLegacyBody,
   collegeEditBody,
@@ -135,6 +139,21 @@ export function createBillingRouter({ getClients = getAdmin, makeStore } = {}) {
   router.post('/billing/subscriptions/:id/suspend', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.suspendSubscription(subId, body.reason, actor)));
   router.post('/billing/subscriptions/:id/resume', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.resumeSubscription(subId, body.reason, actor)));
   router.post('/billing/subscriptions/:id/cancel', superAdmin, withId(reasonBody, (st, subId, body, actor) => st.cancelSubscription(subId, body.reason, actor)));
+
+  // PEER-74: AI costs, reconciliation and word adjustments.
+  router.post('/billing/subscriptions/:id/adjust', superAdmin, withId(adjustWordsBody, (st, subId, body, actor) => st.adjustWords(subId, body, actor)));
+  router.put('/billing/ai-pricing', superAdmin, withBody(aiPricingBody, (st, body, actor) => st.saveAiPricing(body, actor)));
+  router.put('/billing/ai-spend/:month/billed', superAdmin, wrap(async (req, res) => {
+    const month = monthParam.safeParse(req.params.month);
+    if (!month.success) return sendError(res, 404, 'NOT_FOUND');
+    const body = parse(providerBilledBody, req.body ?? {}, res);
+    return body ? res.json(await req.store.setProviderBilled(month.data, body, req.actor)) : undefined;
+  }));
+  // A lecturer's own AI-check words this semester (their institution comes from the token).
+  router.get('/lecturer/ai-words', requireAuth, requireRole('lecturer'), withActor, wrap(async (req, res) => {
+    if (!req.user.collegeId) return res.json({ subscription: null, words: 0, checks: 0, byCourse: [] });
+    return res.json(await req.store.lecturerWords({ uid: req.user.uid, collegeId: req.user.collegeId }));
+  }));
 
   router.post('/billing/invoices/:no/pay', superAdmin, wrap(async (req, res) => {
     const no = invoiceNo(req, res);

@@ -1095,6 +1095,18 @@ export const subscribeUnpaidInvoices = (callback) =>
 export const subscribeCollegeInvoices = (collegeId, callback) =>
   listen(query(collection(db(), 'invoices'), where('collegeId', '==', collegeId)), callback, 'subscribeCollegeInvoices');
 
+/** PEER-74: the prices, dated exchange rate and monthly cap (super admin). */
+export const subscribeAiPricing = (callback) => listen(doc(db(), 'aiPricing', 'current'), callback, 'subscribeAiPricing');
+
+/** PEER-74: one month's AI spending and what the providers billed (super admin). */
+export const subscribeAiSpend = (month, callback) => listen(doc(db(), 'aiSpend', month), callback, 'subscribeAiSpend');
+
+/** PEER-74: one month's usage records and adjustments, read once (super admin). */
+export async function getAiUsage(month) {
+  const snap = await getDocs(query(collection(db(), 'aiUsage'), where('month', '==', month), limit(5000)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
 /** Every invoice, read once for Reports and its CSV. */
 export async function getAllInvoices() {
   const snap = await getDocs(query(collection(db(), 'invoices'), orderBy('issuedAt', 'desc')));

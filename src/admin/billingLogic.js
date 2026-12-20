@@ -449,3 +449,139 @@ export function invoiceView(invoice, settings = {}) {
     refundPolicy: settings?.refundPolicy || '',
   };
 }
+
+// ── AI costs and reconciliation (PEER-74) ────────────────────────────────────────────────
+
+const decimal = (v, min, max) => !blank(v) && Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max;
+const rounded = (n, places = 6) => Math.round((Number(n) || 0) * 10 ** places) / 10 ** places;
+
+export const NEW_PRICING = { pangramUsdPer1000Words: '', openaiInputUsdPer1M: '', openaiOutputUsdPer1M: '', usdToNu: '', rateOn: '', monthlyCapUsd: '' };
+
+export const pricingToForm = (p) =>
+  p
+    ? {
+      pangramUsdPer1000Words: String(p.pangramUsdPer1000Words ?? ''),
+      openaiInputUsdPer1M: String(p.openaiInputUsdPer1M ?? ''),
+      openaiOutputUsdPer1M: String(p.openaiOutputUsdPer1M ?? ''),
+      usdToNu: String(p.usdToNu ?? ''),
+      rateOn: p.rateOn || '',
+      monthlyCapUsd: p.monthlyCapUsd == null ? '' : String(p.monthlyCapUsd),
+    }
+    : { ...NEW_PRICING };
+
+/** Errors for the prices, the exchange rate with its day, and the cap (empty: no cap). `today` is "YYYY-MM-DD". */
+export function pricingFormErrors(f, today) {
+  const e = {};
+  const price = 'Use a price in US dollars, 0 or more (decimals are fine).';
+  if (!decimal(f.pangramUsdPer1000Words, 0, 1_000_000)) e.pangramUsdPer1000Words = price;
+  if (!decimal(f.openaiInputUsdPer1M, 0, 1_000_000)) e.openaiInputUsdPer1M = price;
+  if (!decimal(f.openaiOutputUsdPer1M, 0, 1_000_000)) e.openaiOutputUsdPer1M = price;
+  if (!decimal(f.usdToNu, 0.0001, 100_000) || Number(f.usdToNu) <= 0) e.usdToNu = 'Enter how many ngultrum one US dollar is.';
+  if (!DAY_PATTERN.test(String(f.rateOn || ''))) e.rateOn = 'Enter the day the rate is from.';
+  else if (f.rateOn > today) e.rateOn = 'The rate cannot be from a future day.';
+  if (!blank(f.monthlyCapUsd) && !decimal(f.monthlyCapUsd, 0, 1_000_000)) e.monthlyCapUsd = 'Use 0 or more US dollars, or leave it empty for no limit.';
+  return e;
+}
+
+export const pricingPayload = (f) => ({
+  pangramUsdPer1000Words: Number(f.pangramUsdPer1000Words),
+  openaiInputUsdPer1M: Number(f.openaiInputUsdPer1M),
+  openaiOutputUsdPer1M: Number(f.openaiOutputUsdPer1M),
+  usdToNu: Number(f.usdToNu),
+  rateOn: f.rateOn,
+  monthlyCapUsd: blank(f.monthlyCapUsd) ? null : Number(f.monthlyCapUsd),
+});
+
+/** Errors for giving words back (+) or taking them away (−). Never below what is used or being checked. */
+export function adjustErrors(f, sub) {
+  const e = {};
+  const n = Number(f.words);
+  if (blank(f.words) || !Number.isInteger(n) || n === 0 || Math.abs(n) > 10_000_000) e.words = 'Use a whole number of words, for example 5000 or -2000.';
+  else if (sub) {
+    const pool = poolOf(sub);
+    if (pool.total + n < pool.used + pool.reserved) e.words = `At most ${(pool.total - pool.used - pool.reserved).toLocaleString('en-IN')} words can be taken away: the rest are used or being checked.`;
+  }
+  if (String(f.reason || '').trim().length < 3) e.reason = 'Give a reason (at least 3 characters).';
+  return e;
+}
+
+export const providerBilledErrors = (f) => {
+  const e = {};
+  if (!decimal(f.pangramUsd, 0, 1_000_000)) e.pangramUsd = 'Use the amount on Pangram’s bill, in US dollars.';
+  if (!decimal(f.openaiUsd, 0, 1_000_000)) e.openaiUsd = 'Use the amount on OpenAI’s bill, in US dollars.';
+  if (String(f.note || '').length > 500) e.note = 'Keep it to 500 characters.';
+  return e;
+};
+
+/**
+ * The AI costs screen for one month: our estimate against the providers' bills, and per
+ * institution the checks, words, cost and the money received that month (paid invoices).
+ */
+export function costMonthView({ month, spend = null, records = [], invoices = [], pricing = null }) {
+  const checks = records.filter((r) => r.kind === 'check');
+  const adjustments = records.filter((r) => r.kind === 'adjustment').sort((a, b) => (toMillis(b.at) ?? 0) - (toMillis(a.at) ?? 0));
+  const ours = { pangramUsd: rounded(spend?.pangramUsd), openaiUsd: rounded(spend?.openaiUsd), usd: rounded(spend?.usd) };
+  const billed = spend?.billed || null;
+  const providers = [
+    { id: 'pangram', label: 'Pangram (AI detection)', ours: ours.pangramUsd, billed: billed?.pangramUsd ?? null },
+    { id: 'openai', label: 'OpenAI (writing analysis)', ours: ours.openaiUsd, billed: billed?.openaiUsd ?? null },
+  ].map((p) => ({ ...p, difference: p.billed == null ? null : rounded(p.billed - p.ours) }));
+  const rate = Number(pricing?.usdToNu) || null;
+  const colleges = new Map();
+  const row = (id, name) => colleges.get(id) || { collegeId: id, name: name || id, checks: 0, words: 0, usd: 0, nu: 0, unpriced: 0, receivedNu: 0 };
+  for (const r of checks) {
+    const x = row(r.collegeId);
+    colleges.set(r.collegeId, {
+      ...x,
+      checks: x.checks + 1,
+      words: x.words + (Number(r.words) || 0),
+      usd: rounded(x.usd + (Number(r.usd) || 0)),
+      nu: Math.round((x.nu + (Number(r.nu) || 0)) * 100) / 100,
+      unpriced: x.unpriced + (r.usd == null ? 1 : 0),
+    });
+  }
+  for (const i of invoices) {
+    if (i.status !== 'paid' || !String(i.payment?.paidOn || '').startsWith(month)) continue;
+    const x = row(i.collegeId, i.collegeName);
+    colleges.set(i.collegeId, { ...x, name: i.collegeName || x.name, receivedNu: x.receivedNu + (Number(i.payment?.amountNu ?? i.totalNu) || 0) });
+  }
+  const byCollege = [...colleges.values()]
+    .map((c) => ({ ...c, marginNu: c.unpriced ? null : Math.round((c.receivedNu - c.nu) * 100) / 100 }))
+    .sort((a, b) => b.usd - a.usd || String(a.name).localeCompare(String(b.name)));
+  const totals = byCollege.reduce((t, c) => ({ checks: t.checks + c.checks, words: t.words + c.words, nu: t.nu + c.nu, receivedNu: t.receivedNu + c.receivedNu }), { checks: 0, words: 0, nu: 0, receivedNu: 0 });
+  return {
+    month,
+    ours,
+    usdInNu: rate == null ? null : Math.round(ours.usd * rate * 100) / 100,
+    providers,
+    billedNote: billed?.note || '',
+    byCollege,
+    totals: { ...totals, nu: Math.round(totals.nu * 100) / 100 },
+    adjustments,
+    unpriced: Number(spend?.unpriced) || 0,
+    fallbacks: checks.filter((r) => r.detection === false).length,
+  };
+}
+
+export const AI_COST_CSV_COLUMNS = [
+  { key: 'month', label: 'Month' },
+  { key: 'college', label: 'Institution' },
+  { key: 'checks', label: 'Checks' },
+  { key: 'words', label: 'Words counted' },
+  { key: 'usd', label: 'Cost (US$)' },
+  { key: 'nu', label: 'Cost (Nu.)' },
+  { key: 'received', label: 'Received (Nu.)' },
+  { key: 'margin', label: 'Received minus cost (Nu.)' },
+];
+
+export const aiCostCsvRows = (view) =>
+  view.byCollege.map((c) => ({
+    month: view.month,
+    college: c.name,
+    checks: c.checks,
+    words: c.words,
+    usd: c.usd,
+    nu: c.nu,
+    received: c.receivedNu,
+    margin: c.marginNu ?? '',
+  }));

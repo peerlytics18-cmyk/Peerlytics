@@ -137,6 +137,12 @@ const CLASS_TEXT = Object.freeze({
   homeNothingWaiting: 'Nothing new to review.',
   homeReview: 'Review work',
   homeCalendar: 'Open calendar',
+  // PEER-74
+  homeAiWords: 'AI-check words this semester',
+  homeAiWordsHelp: 'Used by work handed in to you, in {checks} checks.',
+  homeAiPool: 'Your institution has {left} of {total} words left ({percent}% used).',
+  homeAiPoolLow: 'Your institution’s words are nearly used up. When they run out, work is handed in without the AI check; your college admin can ask for more.',
+  homeAiNoSub: 'Your institution has no running subscription, so handed-in work is not AI-checked.',
 });
 
 // PEER-57: the grade export on the Grades tab. Not translated yet either.

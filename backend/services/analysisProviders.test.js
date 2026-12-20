@@ -32,7 +32,11 @@ const pangramResult = (over = {}) => ({
   ...over,
 });
 const review = { clarity: 7, structure: 6, content: 8, summary: 'A clear report.', strengths: ['Uses interviews'], improvements: ['Add a conclusion'] };
-const openaiAnswer = (body) => ({ model: 'gpt-5.4-mini', choices: [{ message: { content: typeof body === 'string' ? body : JSON.stringify(body) } }] });
+const openaiAnswer = (body) => ({
+  model: 'gpt-5.4-mini',
+  choices: [{ message: { content: typeof body === 'string' ? body : JSON.stringify(body) } }],
+  usage: { prompt_tokens: 1200, completion_tokens: 300 },
+});
 
 beforeEach(() => {
   calls = [];
@@ -251,5 +255,34 @@ describe('the report', () => {
     assert.equal(JSON.parse(calls.find((c) => /openai/.test(c.url)).data).messages[1].content.split(/\s+/).length, 60);
     assert.deepEqual(limitWords('a b\nc d', 3), { text: 'a b\nc', truncated: true });
     assert.equal(limitWords('x'.repeat(100), 3).text.length, 24); // writing without spaces is cut too
+  });
+
+  test('PEER-74: says what the paid services billed, and keeps it off the report', async () => {
+    const { report, usage } = await submit();
+    assert.deepEqual(usage, { pangramWords: TEXT.split(/\s+/).length, openaiInputTokens: 1200, openaiOutputTokens: 300 });
+    assert.equal(report.usage, undefined);
+    assert.doesNotMatch(JSON.stringify(report), /openaiInputTokens/);
+  });
+
+  test('PEER-74: OpenAI billed tokens even when its answer could not be used', async () => {
+    answers.openai = () => ({ ...openaiAnswer('not json'), usage: { prompt_tokens: 900, completion_tokens: 40 } });
+    const { report, usage } = await submit();
+    assert.equal(report.writingAnalysisAvailable, false);
+    assert.deepEqual([usage.openaiInputTokens, usage.openaiOutputTokens], [900, 40]);
+  });
+
+  test('PEER-74: pool low, so only the writing is checked and Pangram is not called', async () => {
+    const { report, usage } = await analyzeSubmission({ text: TEXT, userId: 'u1', fileId: 'f1', groupId: 'g1', fileName: 'Essay' }, { detection: false });
+    assert.ok(!calls.some((c) => /pangram/.test(c.url)));
+    assert.equal(report.aiDetectionAvailable, false);
+    assert.equal(report.writingAnalysisAvailable, true);
+    assert.equal(report.metrics.providers.aiDetector, 'pool-low');
+    assert.equal(usage.pangramWords, 0);
+  });
+
+  test('PEER-74: no paid call, nothing billed', async () => {
+    const { usage } = await analyzeSubmission({ text: TEXT }, { useAi: false, reason: 'SPEND_CAP' });
+    assert.deepEqual(usage, { pangramWords: 0, openaiInputTokens: 0, openaiOutputTokens: 0 });
+    assert.equal(calls.length, 0);
   });
 });

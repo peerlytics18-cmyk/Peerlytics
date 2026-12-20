@@ -14,6 +14,7 @@ import {
   nextSemesterDates,
   periodLabel,
   priceQuote,
+  adjustErrors,
   seatsErrors,
   subscriptionActions,
   subscriptionFormErrors,
@@ -37,7 +38,7 @@ export default function Subscriptions({ go }) {
   const toast = useToast();
   const [filter, setFilter] = useState('all');
   const [collegeId, setCollegeId] = useState('all');
-  const [modal, setModal] = useState(null); // { kind: new|renew|topup|seats|suspend|resume|cancel, sub? }
+  const [modal, setModal] = useState(null); // { kind: new|renew|topup|seats|adjust|suspend|resume|cancel, sub? }
   const [form, setForm] = useState(BLANK);
   const [errors, setErrors] = useState({});
 
@@ -80,6 +81,7 @@ export default function Subscriptions({ go }) {
     if (k === 'renew') e = subscriptionFormErrors(form, planOf(sub.plan?.id) || sub.plan, { needsCollege: false });
     if (k === 'topup') e = topUpErrors(form, { needsPrice: per1000 == null });
     if (k === 'seats') e = seatsErrors(form, sub);
+    if (k === 'adjust') e = adjustErrors(form, sub); // PEER-74
     if (['suspend', 'resume', 'cancel'].includes(k)) {
       const r = reasonError(form.reason);
       if (r) e.reason = r;
@@ -92,6 +94,7 @@ export default function Subscriptions({ go }) {
       renew: () => billingApi.renewSubscription(sub.id, { seats: Number(form.seats), startOn: form.startOn, endOn: form.endOn, ...(reason ? { reason } : {}) }),
       topup: () => billingApi.topUpSubscription(sub.id, { words: Number(form.words), pricePer1000: per1000 == null ? Number(form.pricePer1000) : undefined, reason }),
       seats: () => billingApi.addSubscriptionSeats(sub.id, { seats: Number(form.seats), reason }),
+      adjust: () => billingApi.adjustSubscriptionWords(sub.id, { words: Number(form.words), reason: form.reason.trim() }),
       suspend: () => billingApi.suspendSubscription(sub.id, form.reason.trim()),
       resume: () => billingApi.resumeSubscription(sub.id, form.reason.trim()),
       cancel: () => billingApi.cancelSubscription(sub.id, form.reason.trim()),
@@ -100,7 +103,12 @@ export default function Subscriptions({ go }) {
     const r = await run(action, null);
     if (!r.ok) return;
     setModal(null);
-    toast(['new', 'renew', 'topup', 'seats'].includes(k) ? invoiced(r.result) : { suspend: 'Subscription suspended.', resume: 'Subscription resumed.', cancel: 'Subscription cancelled.' }[k]);
+    toast(['new', 'renew', 'topup', 'seats'].includes(k) ? invoiced(r.result) : {
+      suspend: 'Subscription suspended.',
+      resume: 'Subscription resumed.',
+      cancel: 'Subscription cancelled.',
+      adjust: `The pool now has ${words(r.result?.wordsTotal)}. No invoice was issued.`,
+    }[k]);
   };
 
   const title = modal && {
@@ -108,11 +116,12 @@ export default function Subscriptions({ go }) {
     renew: `Next semester for ${sub?.collegeName}`,
     topup: `Extra words for ${sub?.collegeName}`,
     seats: `More students for ${sub?.collegeName}`,
+    adjust: `Adjust ${sub?.collegeName}’s words`,
     suspend: `Suspend ${sub?.collegeName}’s subscription?`,
     resume: `Resume ${sub?.collegeName}’s subscription?`,
     cancel: `Cancel ${sub?.collegeName}’s unpaid subscription?`,
   }[modal.kind];
-  const confirmLabel = modal && { new: 'Issue invoice', renew: 'Issue invoice', topup: 'Issue invoice', seats: 'Issue invoice', suspend: 'Suspend', resume: 'Resume', cancel: 'Cancel subscription' }[modal.kind];
+  const confirmLabel = modal && { new: 'Issue invoice', renew: 'Issue invoice', topup: 'Issue invoice', seats: 'Issue invoice', adjust: 'Adjust words', suspend: 'Suspend', resume: 'Resume', cancel: 'Cancel subscription' }[modal.kind];
 
   return (
     <Page
@@ -164,6 +173,7 @@ export default function Subscriptions({ go }) {
                             {can.renew && <Button size="sm" variant="secondary" onClick={() => open('renew', s)} disabled={busy}>Renew next semester</Button>}
                             {can.topUpCustom && <Button size="sm" variant="secondary" onClick={() => open('topup', s)} disabled={busy}>Extra words</Button>}
                             {can.seats && <Button size="sm" variant="secondary" onClick={() => open('seats', s)} disabled={busy}>More students</Button>}
+                            {can.topUpCustom && <Button size="sm" variant="secondary" onClick={() => open('adjust', s)} disabled={busy}>Adjust words</Button>}
                             {can.resume && <Button size="sm" variant="secondary" onClick={() => open('resume', s)} disabled={busy}>Resume</Button>}
                             {can.suspend && <Button size="sm" variant="ghostDanger" onClick={() => open('suspend', s)} disabled={busy}>Suspend</Button>}
                             {can.cancel && <Button size="sm" variant="ghostDanger" onClick={() => open('cancel', s)} disabled={busy}>Cancel</Button>}
@@ -246,10 +256,20 @@ export default function Subscriptions({ go }) {
               {seatsQuote && <Banner tone="info" title={`Invoice for ${formatNu(seatsQuote.amountNu)}`}>{seatsQuote.seats} students × {formatNu(seatsQuote.perStudent)} · {words(seatsQuote.words)}.</Banner>}
             </>
           )}
+          {modal.kind === 'adjust' && (
+            <>
+              <p style={{ margin: 0 }}>
+                For corrections without an invoice, for example a check that used words but showed nothing. Now: <strong className="num">{sub.pool.used.toLocaleString('en-IN')}</strong> of {sub.pool.total.toLocaleString('en-IN')} used, {sub.pool.left.toLocaleString('en-IN')} left.
+              </p>
+              <Field label="Words" hint="A positive number gives words back; a negative one (for example -2000) takes them away." error={errors.words}>
+                <input className="in num" inputMode="numeric" value={form.words} onChange={set('words')} />
+              </Field>
+            </>
+          )}
           {modal.kind === 'suspend' && <p style={{ margin: 0 }}>Lecturers can’t make assignments and work is handed in without the AI check until you resume it. Its admins see your reason.</p>}
           {modal.kind === 'resume' && <p style={{ margin: 0 }}>It runs again until {lastDayOf(sub.endsAt)}.</p>}
           {modal.kind === 'cancel' && <p style={{ margin: 0 }}>Its unpaid invoice is voided. Nothing was paid, so nothing is refunded.</p>}
-          <Field label={['suspend', 'resume', 'cancel'].includes(modal.kind) ? 'Reason (written to the audit log)' : 'Note for the audit log (optional)'} error={errors.reason}>
+          <Field label={['suspend', 'resume', 'cancel', 'adjust'].includes(modal.kind) ? 'Reason (written to the audit log)' : 'Note for the audit log (optional)'} error={errors.reason}>
             <textarea value={form.reason} onChange={set('reason')} />
           </Field>
         </Modal>

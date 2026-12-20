@@ -3,7 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_MS } from '../utils/billing.js';
 import {
+  AI_COST_CSV_COLUMNS,
   INVOICE_CSV_COLUMNS,
+  adjustErrors,
+  aiCostCsvRows,
+  costMonthView,
+  pricingFormErrors,
+  pricingPayload,
+  pricingToForm,
+  providerBilledErrors,
   NEW_PILOT,
   currentSubscription,
   day,
@@ -257,4 +265,64 @@ test('the institution’s current subscription: running first, then suspended, s
   assert.equal(currentSubscription([pending], NOW).id, 'p');
   assert.equal(currentSubscription([sub('old', { endsAt: at('2026-01-01'), startsAt: at('2025-08-01') }), sub('older', { endsAt: at('2025-06-01'), startsAt: at('2025-01-01') })], NOW).id, 'old');
   assert.equal(currentSubscription([], NOW), null);
+});
+
+// ── PEER-74 ──────────────────────────────────────────────────────────────────────────────
+
+test('AI prices: decimals in dollars, a rate with a past day, and an optional monthly limit', () => {
+  const f = { pangramUsdPer1000Words: '0.5', openaiInputUsdPer1M: '0.25', openaiOutputUsdPer1M: '2', usdToNu: '86.45', rateOn: '2026-12-01', monthlyCapUsd: '' };
+  assert.deepEqual(pricingFormErrors(f, '2026-12-20'), {});
+  assert.deepEqual(pricingPayload(f), { pangramUsdPer1000Words: 0.5, openaiInputUsdPer1M: 0.25, openaiOutputUsdPer1M: 2, usdToNu: 86.45, rateOn: '2026-12-01', monthlyCapUsd: null });
+  assert.equal(pricingPayload({ ...f, monthlyCapUsd: '0' }).monthlyCapUsd, 0, 'a limit of 0 stops every paid check');
+  const bad = pricingFormErrors({ pangramUsdPer1000Words: '-1', openaiInputUsdPer1M: 'x', openaiOutputUsdPer1M: '', usdToNu: '0', rateOn: '2026-12-21', monthlyCapUsd: '-5' }, '2026-12-20');
+  assert.deepEqual(Object.keys(bad).sort(), ['monthlyCapUsd', 'openaiInputUsdPer1M', 'openaiOutputUsdPer1M', 'pangramUsdPer1000Words', 'rateOn', 'usdToNu']);
+  assert.match(bad.rateOn, /future/);
+  assert.deepEqual(pricingFormErrors(pricingToForm(pricingPayload(f)), '2026-12-20'), {}, 'saved prices open again unchanged');
+  assert.equal(pricingToForm(null).usdToNu, '');
+});
+
+test('adjusting words: a whole number other than 0, never below what is used, with a reason', () => {
+  const s = sub('a', { wordsTotal: 1_000, wordsUsed: 600, wordsReserved: 100 });
+  assert.deepEqual(adjustErrors({ words: '500', reason: 'Failed check' }, s), {});
+  assert.deepEqual(adjustErrors({ words: '-300', reason: 'Given twice' }, s), {});
+  assert.match(adjustErrors({ words: '-301', reason: 'Too much' }, s).words, /At most 300/);
+  assert.ok(adjustErrors({ words: '0', reason: 'Nothing' }, s).words);
+  assert.ok(adjustErrors({ words: '1.5', reason: 'Half' }, s).words);
+  assert.ok(adjustErrors({ words: '10', reason: '' }, s).reason);
+});
+
+test('provider bills: amounts in dollars and a short note', () => {
+  assert.deepEqual(providerBilledErrors({ pangramUsd: '12.5', openaiUsd: '0', note: '' }), {});
+  assert.deepEqual(Object.keys(providerBilledErrors({ pangramUsd: '', openaiUsd: '-1', note: 'x'.repeat(501) })).sort(), ['note', 'openaiUsd', 'pangramUsd']);
+});
+
+test('a month of AI costs: our estimate against the bills, per institution against what was paid', () => {
+  const records = [
+    { kind: 'check', collegeId: 'cst', words: 200, usd: 0.05, nu: 4.33, detection: true },
+    { kind: 'check', collegeId: 'cst', words: 100, usd: 0.02, nu: 1.73, detection: false },
+    { kind: 'check', collegeId: 'gcit', words: 50, usd: null, nu: null },
+    { kind: 'adjustment', collegeId: 'cst', words: 500, reason: 'Failed check', at: at('2026-11-02') },
+    { kind: 'adjustment', collegeId: 'cst', words: -100, reason: 'Twice', at: at('2026-11-05') },
+  ];
+  const invoices = [
+    { status: 'paid', collegeId: 'cst', collegeName: 'CST', totalNu: 25_000, payment: { paidOn: '2026-11-03', amountNu: 25_000 } },
+    { status: 'paid', collegeId: 'rub', collegeName: 'RUB', totalNu: 900, payment: { paidOn: '2026-10-30', amountNu: 900 } },
+    { status: 'unpaid', collegeId: 'cst', totalNu: 5_000 },
+  ];
+  const spend = { usd: 0.07, pangramUsd: 0.05, openaiUsd: 0.02, unpriced: 1, billed: { pangramUsd: 0.06, openaiUsd: 0.02, note: 'Nov bills' } };
+  const v = costMonthView({ month: '2026-11', spend, records, invoices, pricing: { usdToNu: 86.5 } });
+  assert.deepEqual(v.providers.map((p) => [p.id, p.ours, p.billed, p.difference]), [['pangram', 0.05, 0.06, 0.01], ['openai', 0.02, 0.02, 0]]);
+  assert.equal(v.usdInNu, 6.06);
+  assert.deepEqual(v.byCollege.map((c) => [c.collegeId, c.name, c.checks, c.words, c.usd, c.nu, c.receivedNu, c.marginNu]), [
+    ['cst', 'CST', 2, 300, 0.07, 6.06, 25_000, 24_993.94],
+    ['gcit', 'gcit', 1, 50, 0, 0, 0, null],
+  ]);
+  assert.deepEqual([v.totals.checks, v.totals.words, v.totals.receivedNu, v.unpriced, v.fallbacks], [3, 350, 25_000, 1, 1]);
+  assert.deepEqual(v.adjustments.map((a) => a.words), [-100, 500], 'newest first');
+  assert.equal(v.billedNote, 'Nov bills');
+  const [row] = aiCostCsvRows(v);
+  assert.deepEqual(row, { month: '2026-11', college: 'CST', checks: 2, words: 300, usd: 0.07, nu: 6.06, received: 25_000, margin: 24_993.94 });
+  assert.deepEqual(Object.keys(row).sort(), AI_COST_CSV_COLUMNS.map((c) => c.key).sort());
+  const empty = costMonthView({ month: '2026-12' });
+  assert.deepEqual([empty.ours.usd, empty.providers[0].billed, empty.usdInNu, empty.byCollege], [0, null, null, []]);
 });

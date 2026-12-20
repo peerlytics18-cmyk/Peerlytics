@@ -594,6 +594,10 @@ const BILLING_DOCS = {
   'usage/col-a/months/2026-11': { total: 3 },
   'usage/col-b/months/2026-11': { total: 9 },
   'auditLog/entry-1': { action: 'Payment approved', actorUid: 'bill-sa' },
+  // PEER-74: what the AI services cost, for the super admin only.
+  'aiPricing/current': { pangramUsdPer1000Words: 0.5, usdToNu: 86.5, rateOn: '2026-12-01' },
+  'aiSpend/2026-11': { usd: 1.5, byCollege: { 'col-a': { usd: 1.5 } } },
+  'aiUsage/rec-a': { kind: 'check', collegeId: 'col-a', lecturerId: 'bill-lec', words: 200, usd: 0.05 },
 };
 
 async function seedBilling() {
@@ -621,7 +625,7 @@ test('a collegeAdmin reads only their own college, invites, subscriptions, invoi
     await assertSucceeds(getDoc(doc(db, path)));
   }
   for (const path of ['colleges/col-b', 'subscriptions/sub-b', 'invoices/PL-2026-0002', 'payments/pay-b', 'usage/col-b/months/2026-11',
-    'plans/plan-on', 'auditLog/entry-1', 'collegeRequests/bill-req', ...BACKEND_ONLY]) {
+    'plans/plan-on', 'auditLog/entry-1', 'collegeRequests/bill-req', 'aiPricing/current', 'aiSpend/2026-11', 'aiUsage/rec-a', ...BACKEND_ONLY]) {
     await assertFails(getDoc(doc(db, path)));
   }
   // Their admin screens ask for their own institution's subscriptions and invoices.

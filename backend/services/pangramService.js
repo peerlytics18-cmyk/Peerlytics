@@ -92,6 +92,8 @@ export async function detectAIWithPangram(text, { pollMs = POLL_MS, totalMs = TO
           classification: aiScore >= 70 ? 'AI' : aiScore >= 40 ? 'Mixed' : 'Human',
           flaggedSegments: flagsFrom(data.windows, text),
           model: `pangram-${data.version || 'default'}`,
+          // PEER-74: what Pangram bills by.
+          words: String(text).split(/\s+/).filter(Boolean).length,
         };
       }
       if (Date.now() + pollMs > deadline) return { available: false, reason: 'timeout' };
