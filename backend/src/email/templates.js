@@ -138,20 +138,20 @@ export function weeklyDigest({ name, digest: d, when, site = '' }) {
   });
 }
 
-// Firebase Auth sends the password-reset and verify-your-email messages itself, with a one-time
-// link only it can make. These are the same layout for its template editor (Authentication →
-// Templates); Firebase replaces %LINK% and %EMAIL%. scripts/email-templates.js writes them to
-// docs/email/.
+// PEER-67: the password-reset and verify-your-email messages. Firebase makes the one-time link
+// (Admin SDK, auth/emailLinks.js) and we send it on this layout. Firebase's own template editor
+// is locked for this project, so these replace its emails; if our mailer fails the browser falls
+// back to Firebase's plain email. The firebase* versions keep %LINK% and %EMAIL% for its editor.
 
-/** Firebase's password-reset message. */
-export function firebasePasswordReset({ site = '' } = {}) {
+/** The password-reset message. */
+export function passwordReset({ email, link, site = '' }) {
   return renderEmail({
     subject: 'Reset your Peerlytics password',
     preheader: 'A link to choose a new password.',
     heading: 'Reset your password',
     greeting: 'Hello,',
-    paragraphs: ['Someone asked to reset the password of the Peerlytics account for %EMAIL%. If it was you, choose a new password with the button below.'],
-    button: { label: 'Reset Password', url: FIREBASE_LINK },
+    paragraphs: [`Someone asked to reset the password of the Peerlytics account for ${email}. If it was you, choose a new password with the button below.`],
+    button: { label: 'Reset Password', url: link },
     listAfterButton: true,
     list: {
       title: 'Keep your account safe',
@@ -166,17 +166,21 @@ export function firebasePasswordReset({ site = '' } = {}) {
   });
 }
 
-/** Firebase's verify-your-email message, sent after sign-up. */
-export function firebaseVerifyEmail({ site = '' } = {}) {
+/** The verify-your-email message, sent after sign-up. */
+export function verifyEmail({ email, link, site = '' }) {
   return renderEmail({
     subject: 'Confirm your email for Peerlytics',
     preheader: 'One click to finish setting up your account.',
     heading: 'Confirm your email address',
     greeting: 'Hello,',
-    paragraphs: ['Welcome to Peerlytics. Confirm that %EMAIL% is your address to finish setting up your account.'],
-    button: { label: 'Confirm Email', url: FIREBASE_LINK },
+    paragraphs: [`Welcome to Peerlytics. Confirm that ${email} is your address to finish setting up your account.`],
+    button: { label: 'Confirm Email', url: link },
     after: ['Once confirmed, sign in. If your college invited you, you get your role straight away; with a class or assignment code you can join it from Modules.'],
     reason: 'You received this because this address was used to sign up on Peerlytics. If it wasn’t you, ignore this email.',
     site,
   });
 }
+
+/** The same two messages for Firebase's template editor, which replaces %LINK% and %EMAIL%. */
+export const firebasePasswordReset = ({ site = '' } = {}) => passwordReset({ email: '%EMAIL%', link: FIREBASE_LINK, site });
+export const firebaseVerifyEmail = ({ site = '' } = {}) => verifyEmail({ email: '%EMAIL%', link: FIREBASE_LINK, site });

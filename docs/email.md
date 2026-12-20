@@ -11,8 +11,8 @@ How Peerlytics sends email, what each email looks like, and how to set it up on 
 | Registration approved / not approved | our API | a super admin reviews an institution's registration | `registrationApproved`, `registrationRejected`, `billing/registrations.js` |
 | Deadline reminder | our API (every 15 min) | a student is offline and hasn't handed in within `REMINDER_WINDOW_HOURS` of a deadline | `deadlineReminder`, `services/reminderService.js` |
 | Weekly email to lecturers | our API (Mondays) | see `jobs/digest` | `weeklyDigest` |
-| Password reset | **Firebase Auth** | someone uses "Forgot password" | its template editor, see below |
-| Confirm your email | **Firebase Auth** | after sign-up | its template editor, see below |
+| Password reset | our API, with Firebase's link (PEER-67) | someone uses "Forgot password" | `passwordReset`, `POST /api/auth/password-reset` |
+| Confirm your email | our API, with Firebase's link (PEER-67) | after sign-up, or "Resend email" | `verifyEmail`, `POST /api/auth/send-verification` |
 
 Everything our API sends is built in `backend/src/email/templates.js` on one layout, `backend/src/email/layout.js`:
 
@@ -50,9 +50,25 @@ To send as your own address:
 4. On Render, set `SMTP_FROM=Peerlytics <noreply@yourdomain>` and `EMAIL_FROM_NAME=Peerlytics`, then save.
 5. Press **Send a test email** again.
 
-## Firebase's password reset and confirm-email messages
+## Password reset and confirm-email messages (PEER-67)
 
-Firebase Auth makes the one-time links for these, so it sends them too: the app doesn't change that. You can give them the same look:
+Firebase's template editor is locked for this project ("Email template updates are currently unavailable"), so the API sends these two itself. `backend/src/auth/emailLinks.js`:
+
+- asks Firebase Admin for the one-time link (`generatePasswordResetLink`, `generateEmailVerificationLink`). The link, its expiry and the `/reset-password` page are the same as before;
+- sends it in the Peerlytics design through the mailer (Brevo or SMTP);
+- answers `{ handled }`. With no mailer, or when sending fails, `handled` is false and the browser asks Firebase to send its own plain email (`src/firebase/authService.js`), so reset and sign-up never depend on email setup.
+
+`POST /api/auth/password-reset` is the only route besides `/health` without a sign-in, because someone who forgot their password can't sign in. So it:
+
+- gives an unknown address the same answer as a known one;
+- sends at most 3 emails an hour to one address (more get the same answer and no email) and takes 10 requests per IP in 15 minutes (then `429`);
+- only puts a return address in the link when it is on our site (`APP_URL` or `CORS_ORIGIN`).
+
+`POST /api/auth/send-verification` needs a sign-in, sends only to the signed-in address, 5 per 15 minutes per account, and nothing once the address is confirmed.
+
+### Firebase's own templates (only if Firebase unlocks them)
+
+The fallback emails come from Firebase. If its editor is ever unlocked you can give them the same look:
 
 1. Firebase console → **Authentication → Templates**.
 2. **Password reset** → edit (pencil):

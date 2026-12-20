@@ -67,6 +67,17 @@ export function createApi(client) {
     /** Give a new, verified account its role. The server decides. Returns { role, collegeId, collegeName }. */
     setupAccount: () => client.request('/api/auth/setup', { method: 'POST', body: {} }),
 
+    /**
+     * PEER-67: our branded password-reset email (no sign-in). Returns { handled }; handled:false
+     * means the server didn't send it and Firebase should.
+     */
+    requestResetEmail: (email, continueUrl) =>
+      client.request('/api/auth/password-reset', { method: 'POST', auth: false, body: continueUrl ? { email, continueUrl } : { email } }),
+
+    /** PEER-67: our branded verify-your-email message to the signed-in address. Returns { handled }. */
+    requestVerifyEmail: (continueUrl) =>
+      client.request('/api/auth/send-verification', { method: 'POST', body: continueUrl ? { continueUrl } : {} }),
+
     /** The signed-in user as the backend sees them: { uid, email, role, collegeId, invite }. */
     getMe: () => client.request('/api/auth/me'),
 

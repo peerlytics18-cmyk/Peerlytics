@@ -20,7 +20,7 @@ import { getFirebaseAuth } from './config';
 const profiles = () => import('./firestoreService');
 const getUserProfile = async (uid) => (await profiles()).getUserProfile(uid);
 const createUserProfile = async (data) => (await profiles()).createUserProfile(data);
-import { acceptInvite, setupAccount } from '../services/api';
+import { acceptInvite, requestResetEmail, requestVerifyEmail, setupAccount } from '../services/api';
 import { buildSessionUser } from '../utils/authRole';
 import { withTryLimit } from '../utils/tryLimit';
 import { signInWithSecondStep } from './twoStep';
@@ -71,11 +71,28 @@ function markVerificationSent() {
   try { sessionStorage.setItem(VERIFY_SENT_KEY, String(Date.now())); } catch { /* no storage */ }
 }
 
+/**
+ * PEER-67: ask our server to send one of its branded emails. True when it did; false (or the
+ * server unreachable) means Firebase sends its own plain email instead. A 429 is passed on.
+ */
+async function sentByUs(ask) {
+  try {
+    return (await ask())?.handled === true;
+  } catch (err) {
+    if (err?.status === 429) throw Object.assign(new Error('Too many emails asked for. Wait a few minutes and try again.'), { code: 'auth/too-many-requests' });
+    return false;
+  }
+}
+
 /** Send (or resend) the "verify your email" message to the signed-in user. */
 export async function resendVerificationEmail() {
   const fbUser = auth().currentUser;
   if (!fbUser) throw new Error('Please sign in first.');
   const url = verifyContinueUrl();
+  if (await sentByUs(() => requestVerifyEmail(url || undefined))) {
+    markVerificationSent();
+    return;
+  }
   try {
     await sendEmailVerification(fbUser, url ? { url } : undefined);
   } catch (err) {
@@ -208,11 +225,12 @@ export async function signInWithGoogle(askCode) {
 }
 
 /**
- * Send Firebase's password reset email. Unknown addresses look the same as known ones to the
+ * Send the password reset email: ours (PEER-67), else Firebase's. Unknown addresses look the same as known ones to the
  * caller (the page shows one neutral message). The link returns to this site's /login.
  */
 export async function requestPasswordReset(email, continueUrl) {
   const address = email.trim();
+  if (await sentByUs(() => requestResetEmail(address, continueUrl || undefined))) return;
   try {
     await sendPasswordResetEmail(auth(), address, continueUrl ? { url: continueUrl } : undefined);
   } catch (err) {
