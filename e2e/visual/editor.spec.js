@@ -3,6 +3,7 @@
 // Runs after document-open.spec.js (files run in name order, one worker), which needs the
 // fixture text untouched.
 import { test, expect } from '@playwright/test';
+import { pickDownload } from './downloads.mjs';
 
 const PASSWORD = 'visual-check-only';
 const OUT = `visual-shots/${process.env.SHOT_DIR || 'latest'}`;
@@ -95,10 +96,10 @@ test('formatting, slash menu, table and checklist are saved', async ({ page, req
   await expect(preview.locator('.pe-preview-page [contenteditable]')).toHaveCount(0);
   await page.screenshot({ path: `${OUT}/preview.png`, animations: 'disabled' });
   // A Word file downloads from the preview.
-  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download Word' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), pickDownload(preview, page, 'word')]);
   expect(download.suggestedFilename()).toBe('Project report.docx');
-  // Print / Save as PDF lays the document out on its own page for the print dialog.
-  await preview.getByRole('button', { name: 'Print / Save as PDF' }).click();
+  // PDF (Download menu) lays the document out on its own page for the print dialog.
+  await pickDownload(preview, page, 'pdf');
   const frame = page.frameLocator('iframe[title="Print preview"]');
   await expect(frame.locator('header h1')).toHaveText('Project report');
   await expect(frame.locator('main')).toContainText('Bold claim');

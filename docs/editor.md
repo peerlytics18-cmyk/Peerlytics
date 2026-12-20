@@ -71,10 +71,10 @@ With `doc_tabs_enabled` on, a document is split into sections. Who owns a sectio
 
 **Write | Merge & Preview** in the action bar switches the document screen (with sections, or with `docx_export_enabled`). The preview is the whole document as one read-only page: every section in order with its title, exactly the merged text that is saved and submitted (`src/collab/sectionsExport.js`), shown only through `utils/sanitizeHtml.js`. It follows everyone's changes while it is open. With sections, a side panel lists them with owner, status and words (click to jump), and **Before you submit** names sections that are empty, not marked Done, or have no owner (`src/editor/previewSummary.js`).
 
-With `docx_export_enabled`:
+With `docx_export_enabled` (PEER-68), the document bar and the preview have one **Download** menu (`src/editor/DownloadMenu.jsx`, `exportDocument.js`): *Word document (.docx)*, *PDF document (.pdf)* and *Print*, always for the whole merged document with its page setup. The first time someone picks PDF, a short card shows what to choose in the print window ("Destination: Save as PDF"); "Don't show this again" is kept in this browser (`peerlytics.pdfHelpSeen`). The PDF's suggested file name is the document's name.
 
-- **Download Word** keeps pictures. The editor stores them as WebP data URLs, which Word can't open, so `utils/docxImages.js` draws each on a canvas and saves it as PNG (JPEG stays JPEG) before `utils/docxExport.js` builds the file. Pictures wider than the page are scaled to it. A picture that can't be read is left out; the rest still downloads.
-- **Print / Save as PDF** builds the document on its own A4 page in a hidden frame (`utils/printDocument.js`) and opens the browser's print dialog, where *Save as PDF* makes a real PDF with selectable text. No PDF library is shipped.
+- **Word** keeps pictures. The editor stores them as WebP data URLs, which Word can't open, so `utils/docxImages.js` draws each on a canvas and saves it as PNG (JPEG stays JPEG) before `utils/docxExport.js` builds the file. Pictures wider than the page are scaled to it. A picture that can't be read is left out; the rest still downloads.
+- **PDF** and **Print** build the document on its own A4 page in a hidden frame (`utils/printDocument.js`) and opens the browser's print dialog, where *Save as PDF* makes a real PDF with selectable text. No PDF library is shipped.
 
 ## Dark mode, renaming and reloading (PEER-35)
 
