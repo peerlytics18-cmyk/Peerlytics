@@ -51,16 +51,16 @@ test('the workspace has its deadline timestamp, owner, size limit and first memb
   await assert.rejects(make(student, 'Late', { deadline: new Date(Date.now() - 1000).toISOString() }), { code: 'DEADLINE_IN_PAST' });
 });
 
-test('a lecturer is unlimited only with a seat and a running plan', async () => {
+test('a lecturer is unlimited only while their institution has a running subscription (PEER-73)', async () => {
   const at = (ms) => new Date(Date.now() + ms);
   await make(lecturer, 'One');
   await make(lecturer, 'Two');
   await assert.rejects(make(lecturer, 'Three'), { code: 'FREE_LIMIT' });
-  await db.doc('subscriptions/cst').set({ status: 'active', startsAt: at(-DAY_MS), endsAt: at(DAY_MS) });
-  await assert.rejects(make(lecturer, 'Three'), { code: 'FREE_LIMIT' }, 'a plan without a seat is not enough');
-  await db.doc('colleges/cst/seats/lec-1').set({ uid: 'lec-1' });
+  await db.doc('subscriptions/s1').set({ kind: 'semester', collegeId: 'cst', status: 'pending', plan: { name: 'Semester' }, startsAt: at(-DAY_MS), endsAt: at(DAY_MS), seats: 10, studentsCounted: 0, wordsTotal: 10_000, wordsUsed: 0, wordsReserved: 0 });
+  await assert.rejects(make(lecturer, 'Three'), { code: 'FREE_LIMIT' }, 'one nobody paid for is not enough');
+  await db.doc('subscriptions/s1').update({ status: 'active' });
   const paid = await make(lecturer, 'Three');
   assert.deepEqual([paid.maxPeople, paid.memberIds, paid.lecturerIds, paid.collegeId], [10, [], ['lec-1'], 'cst']);
-  await db.doc('subscriptions/cst').update({ endsAt: at(-DAY_MS) });
+  await db.doc('subscriptions/s1').update({ endsAt: at(-DAY_MS) });
   await assert.rejects(make(lecturer, 'Four'), { code: 'FREE_LIMIT' });
 });

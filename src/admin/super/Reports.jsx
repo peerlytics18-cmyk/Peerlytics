@@ -1,19 +1,20 @@
-// Super admin: approved money over time and per plan, what is waiting, active subscriptions and the
-// payments behind them. PEER-51: period, institution, plan and payment app filter all of it at once,
-// and the CSV is the list as shown. The numbers are worked out in reportFilters.js. Each chart has a
-// table view.
+// Super admin: money received over time and per plan, unpaid invoices, running subscriptions and the
+// invoices behind them. PEER-51: period, institution, plan and invoice kind filter all of it at once,
+// and the CSV is the list as shown. PEER-73: built from invoices (paid ones count on the day the money
+// arrived). The numbers are worked out in reportFilters.js. Each chart has a table view.
 import React, { useMemo, useState } from 'react';
-import { getAllPayments, subscribePaymentSettings, subscribeSubscriptions } from '../../firebase/firestoreService';
+import { getAllInvoices, subscribeSubscriptions } from '../../firebase/firestoreService';
 import { formatNu } from '../../utils/billing.js';
 import { downloadCsv } from '../csv';
-import { PAYMENT_CSV_COLUMNS, paymentCsvRows } from '../adminLogic';
-import { NO_REPORT_FILTERS, PERIODS, paymentDay, paymentReport, reportChoices } from '../reportFilters';
+import { INVOICE_CSV_COLUMNS, INVOICE_KIND, INVOICE_PILL, invoiceCsvRows } from '../billingLogic';
+import { NO_REPORT_FILTERS, PERIODS, invoiceDay, invoiceReport, reportChoices } from '../reportFilters';
 import Icon from '../icons';
 import { Button, Card, Chips, Empty, ErrorNote, FilterSelect, Kpi, Loading, Page, Pill, formatDate, useApi, useLive } from '../ui';
 
 const PAGE = 50;
-const STATUS = { approved: { label: 'Approved', tone: 'ok' }, pending: { label: 'Pending', tone: 'warn' }, rejected: { label: 'Rejected', tone: 'bad' } };
-const payments = (n) => `${n} payment${n === 1 ? '' : 's'}`;
+const STATUSES = ['unpaid', 'paid', 'void'];
+const invoicesN = (n) => `${n} invoice${n === 1 ? '' : 's'}`;
+const KINDS = Object.entries(INVOICE_KIND).map(([id, label]) => ({ id, label }));
 
 /** "Nov" for "2026-11", "Nov 2026" in full, and a year as it is. */
 const timeLabel = (key, full = false) => {
@@ -32,7 +33,7 @@ function RevenueChart({ rows }) {
   const plotH = H - pad.t - pad.b;
   return (
     <figure className="chart" style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Approved money over time: ${rows.map((m) => `${timeLabel(m.key)} ${formatNu(m.total)}`).join(', ')}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Money received over time: ${rows.map((m) => `${timeLabel(m.key)} ${formatNu(m.total)}`).join(', ')}`}>
         <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="var(--line)" />
         {rows.map((m, i) => {
           const h = (m.total / top) * plotH;
@@ -52,7 +53,7 @@ function RevenueChart({ rows }) {
   );
 }
 
-/** Approved money per plan: one hue, horizontal bars, the value written at each bar's end. */
+/** Money received per plan: one hue, horizontal bars, the value written at each bar's end. */
 function PlanChart({ rows }) {
   const W = 640;
   const rowH = 40;
@@ -63,13 +64,13 @@ function PlanChart({ rows }) {
   const plotW = W - labelW - valueW;
   return (
     <figure className="chart" style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Approved money by plan: ${rows.map((r) => `${r.name} ${formatNu(r.total)}`).join(', ')}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Money received by plan: ${rows.map((r) => `${r.name} ${formatNu(r.total)}`).join(', ')}`}>
         {rows.map((r, i) => {
           const y = 4 + i * rowH;
           const w = Math.max(r.total ? 3 : 0, (r.total / top) * plotW);
           return (
             <g key={r.id}>
-              <title>{`${r.name}: ${formatNu(r.total)} from ${r.count} payment${r.count === 1 ? '' : 's'}`}</title>
+              <title>{`${r.name}: ${formatNu(r.total)} from ${r.count} invoice${r.count === 1 ? '' : 's'}`}</title>
               <text x={labelW - 10} y={y + rowH / 2 + 4} textAnchor="end">{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}</text>
               <rect x={labelW} y={y + 9} width={w} height={rowH - 18} rx="4" fill="var(--accent)" />
               <text x={labelW + w + 8} y={y + rowH / 2 + 4}>{formatNu(r.total)}</text>
@@ -98,19 +99,17 @@ function TableView({ caption, head, rows }) {
 }
 
 export default function Reports() {
-  const all = useApi(() => getAllPayments(), []);
+  const all = useApi(() => getAllInvoices(), []);
   const subscriptions = useLive((cb) => subscribeSubscriptions(cb), []);
-  const settings = useLive((cb) => subscribePaymentSettings(cb), []);
   const [f, setF] = useState(NO_REPORT_FILTERS);
   const [status, setStatus] = useState('all');
   const [shown, setShown] = useState(PAGE);
-  const graceDays = Number(settings.data?.graceDays) || 0;
   const choices = useMemo(() => reportChoices(all.data || [], subscriptions.data || []), [all.data, subscriptions.data]);
   const r = useMemo(
-    () => paymentReport({ payments: all.data || [], subs: subscriptions.data || [], filters: f, graceDays }),
-    [all.data, subscriptions.data, f, graceDays]
+    () => invoiceReport({ invoices: all.data || [], subs: subscriptions.data || [], filters: f }),
+    [all.data, subscriptions.data, f]
   );
-  if (all.loading || subscriptions.loading || settings.loading) return <Loading />;
+  if (all.loading || subscriptions.loading) return <Loading />;
   // Zeros would look like real numbers, so show only the error.
   if (!all.data) return <Page title="Reports"><ErrorNote error={all.error} /></Page>;
 
@@ -125,17 +124,17 @@ export default function Reports() {
     setShown(PAGE);
   };
   const listed = status === 'all' ? r.rows : r.rows.filter((p) => p.status === status);
-  const statusChips = [{ id: 'all', label: `All (${r.rows.length})` }, ...Object.entries(STATUS).map(([id, s]) => ({ id, label: `${s.label} (${r.rows.filter((p) => p.status === id).length})` }))];
+  const statusChips = [{ id: 'all', label: `All (${r.rows.length})` }, ...STATUSES.map((id) => ({ id, label: `${INVOICE_PILL[id]?.label || id} (${r.rows.filter((p) => p.status === id).length})` }))];
   const byYear = r.overTime.unit === 'year';
 
   return (
     <Page
       title="Reports"
-      intro="Approved payments count on the day they were approved, the others on the day they were sent."
-      actions={<Button variant="secondary" onClick={() => downloadCsv('peerlytics-payments', paymentCsvRows(listed), PAYMENT_CSV_COLUMNS)} disabled={listed.length === 0}><Icon name="download" size={18} /> Export CSV</Button>}
+      intro="Paid invoices count on the day the money arrived, the others on the day they were issued. Void invoices are never counted."
+      actions={<Button variant="secondary" onClick={() => downloadCsv('peerlytics-invoices', invoiceCsvRows(listed), INVOICE_CSV_COLUMNS)} disabled={listed.length === 0}><Icon name="download" size={18} /> Export CSV</Button>}
     >
       <div className="stack" style={{ gap: 18 }}>
-        <ErrorNote error={subscriptions.error || settings.error} />
+        <ErrorNote error={subscriptions.error} />
         <Card>
           <div className="filters" role="group" aria-label="Filter the reports">
             <FilterSelect label="Period" value={f.period} onChange={set('period')} options={PERIODS} />
@@ -153,55 +152,55 @@ export default function Reports() {
             )}
             <FilterSelect label="Institution" value={f.college} onChange={set('college')} all="All institutions" options={choices.colleges} />
             <FilterSelect label="Plan" value={f.plan} onChange={set('plan')} all="All plans" options={choices.plans} />
-            <FilterSelect label="Paid with" value={f.method} onChange={set('method')} all="Any app" options={choices.methods.map((m) => ({ id: m, label: m }))} />
+            <FilterSelect label="Invoice for" value={f.kind} onChange={set('kind')} all="Anything" options={KINDS} />
             {filtered && <Button size="sm" variant="secondary" onClick={clear}>Clear</Button>}
           </div>
           {r.error && <p className="err" role="alert">{r.error}</p>}
         </Card>
         <div className="grid4">
-          <Kpi label="Approved money" value={formatNu(r.approvedTotal)} detail={`From ${payments(r.approvedCount)}`} />
-          <Kpi label="Payments waiting" value={r.pendingCount} detail="Sent in this period" />
-          <Kpi label="Waiting total" value={formatNu(r.pendingTotal)} />
-          <Kpi label="Active subscriptions" value={r.active} detail={r.endingSoon ? `Today · ${r.endingSoon} end within 7 days` : 'Today'} />
+          <Kpi label="Money received" value={formatNu(r.paidTotal)} detail={`From ${invoicesN(r.paidCount)}`} />
+          <Kpi label="Unpaid invoices" value={r.unpaidCount} detail={r.overdueCount ? `${r.overdueCount} overdue` : 'Issued in this period'} />
+          <Kpi label="Unpaid total" value={formatNu(r.unpaidTotal)} />
+          <Kpi label="Running subscriptions" value={r.running} detail={r.endingSoon ? `Today · ${r.endingSoon} end within 7 days` : 'Today, without pilots'} />
         </div>
-        <Card title={byYear ? 'Approved money by year' : 'Approved money by month'}>
-          {r.approvedTotal === 0 ? (
-            <Empty title="No approved payments in this period" />
+        <Card title={byYear ? 'Money received by year' : 'Money received by month'}>
+          {r.paidTotal === 0 ? (
+            <Empty title="No invoices were paid in this period" />
           ) : (
             <>
               <RevenueChart rows={r.overTime.rows} />
-              <TableView caption="Approved money over time" head={[byYear ? 'Year' : 'Month', 'Approved']} rows={r.overTime.rows.map((m) => [timeLabel(m.key, true), formatNu(m.total)])} />
+              <TableView caption="Money received over time" head={[byYear ? 'Year' : 'Month', 'Received']} rows={r.overTime.rows.map((m) => [timeLabel(m.key, true), formatNu(m.total)])} />
             </>
           )}
         </Card>
-        <Card title="Approved money by plan">
+        <Card title="Money received by plan">
           {r.byPlan.length === 0 ? (
-            <Empty title="No approved payments in this period" />
+            <Empty title="No invoices were paid in this period" />
           ) : (
             <>
               <PlanChart rows={r.byPlan} />
-              <TableView caption="Approved money by plan" head={['Plan', 'Payments', 'Approved']} rows={r.byPlan.map((p) => [p.name, p.count, formatNu(p.total)])} />
+              <TableView caption="Money received by plan" head={['Plan', 'Invoices', 'Received']} rows={r.byPlan.map((p) => [p.name, p.count, formatNu(p.total)])} />
             </>
           )}
         </Card>
-        <Card title="Payments">
-          <Chips label="Payment status" options={statusChips} value={status} onChange={(id) => { setStatus(id); setShown(PAGE); }} />
+        <Card title="Invoices">
+          <Chips label="Invoice status" options={statusChips} value={status} onChange={(id) => { setStatus(id); setShown(PAGE); }} />
           {listed.length === 0 ? (
-            <Empty title={all.data.length ? 'No matching payments' : 'No payments yet'} />
+            <Empty title={all.data.length ? 'No matching invoices' : 'No invoices yet'} />
           ) : (
             <>
               <div className="tw" style={{ marginTop: 12 }}>
                 <table className="table">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Institution</th><th scope="col">Plan</th><th scope="col">Paid with</th><th scope="col">Status</th><th scope="col" className="r">Amount</th></tr></thead>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Invoice</th><th scope="col">Institution</th><th scope="col">For</th><th scope="col">Status</th><th scope="col" className="r">Amount</th></tr></thead>
                   <tbody>
                     {listed.slice(0, shown).map((p) => (
-                      <tr key={p.id}>
-                        <td className="num" style={{ whiteSpace: 'nowrap' }}>{formatDate(paymentDay(p))}</td>
-                        <td><strong>{p.collegeName || '—'}</strong><span className="s">{p.payerName || p.payerEmail || ''}</span></td>
-                        <td>{p.plan?.name || '—'}</td>
-                        <td>{p.method || '—'}</td>
-                        <td><Pill tone={STATUS[p.status]?.tone}>{STATUS[p.status]?.label || p.status}</Pill></td>
-                        <td className="r num">{formatNu(p.amount)}</td>
+                      <tr key={p.id || p.number}>
+                        <td className="num" style={{ whiteSpace: 'nowrap' }}>{formatDate(invoiceDay(p))}</td>
+                        <td className="mono">{p.number || p.id}</td>
+                        <td><strong>{p.collegeName || '—'}</strong></td>
+                        <td>{INVOICE_KIND[p.kind] || p.kind}<span className="s">{p.planName || ''}</span></td>
+                        <td><Pill tone={INVOICE_PILL[p.status]?.tone}>{INVOICE_PILL[p.status]?.label || p.status}</Pill></td>
+                        <td className="r num">{formatNu(p.status === 'paid' ? (p.payment?.amountNu ?? p.totalNu) : p.totalNu)}</td>
                       </tr>
                     ))}
                   </tbody>

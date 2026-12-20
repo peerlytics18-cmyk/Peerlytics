@@ -11,7 +11,8 @@ How Peerlytics sends email, what each email looks like, and how to set it up on 
 | Registration approved / not approved | our API | a super admin reviews an institution's registration | `registrationApproved`, `registrationRejected`, `billing/registrations.js` |
 | Deadline reminder | our API (every 15 min) | a student is offline and hasn't handed in within `REMINDER_WINDOW_HOURS` of a deadline | `deadlineReminder`, `services/reminderService.js` |
 | Weekly email to lecturers | our API (Mondays) | see `jobs/digest` | `weeklyDigest` |
-| Plan ending or ended, to college admins (PEER-72) | our API (hourly check) | a week before, a day before, and once after the end | `planEnding` |
+| Subscription ending or ended, to college admins (PEER-72) | our API (hourly check) | a week before, a day before, and once after the end | `planEnding` |
+| Word pool at 80% or used up, to college admins (PEER-73) | our API (hourly check) | once at 80% and once at 100% of a subscription's words | `poolWarning`, `jobs/planReminders` |
 | Password reset | our API, with Firebase's link (PEER-67) | someone uses "Forgot password" | `passwordReset`, `POST /api/auth/password-reset` |
 | Confirm your email | our API, with Firebase's link (PEER-67) | after sign-up, or "Resend email" | `verifyEmail`, `POST /api/auth/send-verification` |
 

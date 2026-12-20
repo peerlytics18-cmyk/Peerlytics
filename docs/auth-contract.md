@@ -128,7 +128,6 @@ Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "colleg
 - `403 CANNOT_CHANGE_OWN_ROLE` if `:uid` is the caller.
 - `404 USER_NOT_FOUND` if `:uid` doesn't exist.
 - `404 COLLEGE_NOT_FOUND` if `collegeId` names no college.
-- When a lecturer stops being a lecturer, or moves to another college, their seat at the old college (`colleges/{id}/seats/{uid}`) is deleted, so it is free again (PEER-35).
 - PEER-41: such a lecturer also hands over their classes and modules at the old college, as when deleted (section 5, "Editing and deleting accounts"): with an optional `successorId` in the body, `409 HAND_OVER_REQUIRED` without one when they own any, `400 SUCCESSOR_INVALID` for someone who can't take over. Nothing changes until the hand-over is written.
 - Every change is recorded in the Firestore `auditLog`: who, whom, the old role and college, the new role and college, and when.
 
@@ -136,8 +135,8 @@ Body: `{ "role": "superAdmin" | "collegeAdmin" | "lecturer" | "student", "colleg
 
 | Route | Who | Body | Does |
 |---|---|---|---|
-| `PATCH /api/billing/colleges/:id` | superAdmin | `{ name, type, emailDomain, reason? }` | Changes the institution. A new domain must be free (`409 DOMAIN_TAKEN`); the old one is let go. The name also changes on its plan and open invitations |
-| `POST /api/billing/colleges/:id/remove` | superAdmin | `{ reason }` | Removes it. Refused with `409` while it has a running plan (`PLAN_RUNNING`), a payment waiting (`PAYMENT_PENDING`), lecturers (`LECTURERS_REMAIN`), classes (`CLASSES_REMAIN`) or workspaces (`WORKSPACES_REMAIN`). Its admins become students and are signed out; seats, invitations, the domain and the plan record go; payments and the audit log stay |
+| `PATCH /api/billing/colleges/:id` | superAdmin | `{ name, type, emailDomain, reason? }` | Changes the institution. A new domain must be free (`409 DOMAIN_TAKEN`); the old one is let go. The name also changes on its subscriptions and open invitations; invoices keep the name they were issued under |
+| `POST /api/billing/colleges/:id/remove` | superAdmin | `{ reason }` | Removes it. Refused with `409` while it has a running, upcoming or suspended subscription (`PLAN_RUNNING`), an unpaid invoice (`PAYMENT_PENDING`), lecturers (`LECTURERS_REMAIN`), classes (`CLASSES_REMAIN`) or workspaces (`WORKSPACES_REMAIN`). Its admins become students and are signed out; invitations and the domain go; subscriptions, invoices and the audit log stay |
 | `GET /api/college/classes` | collegeAdmin | – | `{ classes: [{ id, name, lecturers, students, createdAt, modules, orphaned }], students, formerLecturers }` for their college (PEER-41: `formerLecturers` hold classes or modules but are no longer lecturers there) |
 | `GET /api/college/activity` | collegeAdmin | `?from=YYYY-MM-DD&to=YYYY-MM-DD`, both optional | `{ entries }`: the newest 200 audit entries whose `collegeIds` contain their college, on those days (PEER-51) |
 | `GET /api/college/usage` | collegeAdmin | `?month=YYYY-MM`, or `?from=YYYY-MM&to=YYYY-MM` (up to 12 months) | AI checks in total, per month (`byMonth`) and per lecturer (`byLecturer`); this month by default |
@@ -156,7 +155,7 @@ A payment's `method` must be one of the apps in Payment settings (`400 METHOD_NO
 | `PATCH /api/assignments/:id` | a lecturer of the module | also `{ title?, brief? }` | A new title is written on every workspace of the assignment. Deadlines still change through extensions |
 | `DELETE /api/assignments/:id` | a lecturer of the module | – | Only before any student starts: `409 WORK_HANDED_IN` or `409 STUDENTS_STARTED` otherwise. Its empty workspaces and its code go |
 | `DELETE /api/assignments/:id/groups/:gid` | a lecturer of the module | – | One empty group of group work (`409 GROUP_NOT_EMPTY`), never the last (`409 LAST_GROUP`). The next group added takes the lowest free number |
-| `DELETE /api/billing/plans/:id` | superAdmin | – | Only a plan nobody paid for or held (`409 PLAN_IN_USE`); otherwise hide it |
+| `DELETE /api/billing/plans/:id` | superAdmin | – | Only a plan no subscription was sold on (`409 PLAN_IN_USE`); otherwise archive it |
 
 Deleting a module, an assignment, a group or a plan writes an `auditLog` entry in the same transaction. The college's admin sees the lecturer's entries in their activity log.
 
@@ -223,18 +222,34 @@ A notification's `link` is never an address: it is `{ view: 'workspace', groupId
 - Rules that read `request.auth.token.role` directly: K3 (step 1.8).
 - Course-level permissions (which lecturer teaches which course): they come from the course's `lecturerIds` in Firestore, not from claims.
 
+### Plans, semester subscriptions and invoices (PEER-73)
+
+Only a super admin; every change writes an `auditLog` entry in the same transaction. Bodies are checked with Zod (`backend/src/billing/schemas.js`).
+
+| Route | Body | Does |
+|---|---|---|
+| `POST /api/billing/plans`, `PUT /api/billing/plans/:id` | `{ name, pricePerStudent, wordsPerStudent, extraPer1000?, semesterStart?, semesterEnd?, maxStudents? }` | Makes or changes a plan. Subscriptions already sold keep their copy |
+| `POST /api/billing/plans/:id/archive` | `{ archived }` | Takes a plan off sale, or puts it back |
+| `POST /api/billing/subscriptions` | `{ collegeId, planId, seats, startOn, endOn, reason? }` | A `pending` subscription and its invoice. `409 PLAN_ARCHIVED`, `TOO_MANY_SEATS` (over the plan's `maxStudents`) |
+| `POST /api/billing/subscriptions/:id/renew` | `{ seats?, startOn, endOn, reason? }` | The next semester on the same plan, with a new invoice |
+| `POST /api/billing/subscriptions/:id/top-up` | `{ words, pricePer1000?, reason? }` | An invoice for extra words, rounded up to the thousand |
+| `POST /api/billing/subscriptions/:id/seats` | `{ seats, reason? }` | An invoice for more students and their words |
+| `POST /api/billing/subscriptions/:id/suspend`, `/resume`, `/cancel` | `{ reason }` | Cancel only while it waits for payment |
+| `POST /api/billing/invoices/:no/pay` | `{ amountNu, paidOn, bankRef }` | Records the bank transfer: the exact total, a day not in the future, a bank reference used once (`paymentJournals`). Only then does the subscription start, or the words or seats get added, and the college admins are told. `409 DATES_OVERLAP` when a paid subscription would overlap another active or suspended one (resuming checks the same) |
+| `POST /api/billing/invoices/:no/void` | `{ reason }` | An unpaid invoice is cancelled; a pending subscription it was for is cancelled too |
+
 ## Pilot testing (PEER-52)
 
-A pilot is an institution with `pilot: true` and a free plan (`subscriptions/{id}.source` is `pilot`). Everything else works as for any institution. The code is `backend/src/billing/pilots.js`.
+A pilot is an institution with `pilot: true` and a free, active semester subscription (`subscriptions/{id}.source` is `pilot`) with a word pool of `seats × wordsPerStudent`. Everything else works as for any institution. The code is `backend/src/billing/pilots.js`.
 
 | Route | Who | Body | What it does |
 |---|---|---|---|
 | `GET /api/billing/pilots` | superAdmin | – | Every pilot, its people and what removing it deletes |
-| `POST /api/billing/pilots` | superAdmin | `{ name, type, email, seats, students, aiPerMonth, days }` | Makes the institution and its plan, and invites `email` as its admin. `409 IS_ADMIN`, `AT_ANOTHER_COLLEGE`, `ALREADY_INVITED` |
+| `POST /api/billing/pilots` | superAdmin | `{ name, type, email, seats, wordsPerStudent, days }` | Makes the institution and its subscription, and invites `email` as its admin. `409 IS_ADMIN`, `AT_ANOTHER_COLLEGE`, `ALREADY_INVITED` |
 | `POST /api/billing/pilots/:id/remove` | superAdmin | `{ reason, everyone? }` | Deletes everything under it, see below. `409 NOT_PILOT` for any other institution |
-| `POST /api/billing/payments/clear` | superAdmin | `{ confirm: "DELETE", count, reason }` | Deletes every approved and rejected payment. `409 PAYMENTS_CHANGED` when there are not exactly `count` |
+| `POST /api/billing/legacy/clear` | superAdmin | `{ confirm: "DELETE", reason }` | PEER-73: deletes the billing records from before semester subscriptions (old plans and subscriptions, payments and their journal keys, lecturer seats, check counters, paid single checks) and answers with the counts. Invoices, semester subscriptions and the audit log stay |
 | `GET /api/college/students` | collegeAdmin | – | The institution's students and open student invitations |
 | `POST /api/college/student-invites` | collegeAdmin of a pilot | `{ email, classId? }` | Invites a student, into a class when one is given. `409 NOT_PILOT`, `NOT_A_STUDENT`, `ALREADY_STUDENT`, `ALREADY_INVITED` |
 | `DELETE /api/college/students/:id` | collegeAdmin of a pilot | – | The student leaves the institution and its class; the account stays |
 
-Removing a pilot deletes its classes, modules, assignments, workspaces, documents, live text, reports, submissions, payments, usage, invitations and plan. Its admins, lecturers and students made since it started lose their accounts. Older accounts become free accounts, unless `everyone` is true. Nobody who belongs to another institution is deleted. The audit log stays.
+Removing a pilot deletes its classes, modules, assignments, workspaces, documents, live text, reports, submissions, invoices, usage, invitations and subscriptions. Its admins, lecturers and students made since it started lose their accounts. Older accounts become free accounts, unless `everyone` is true. Nobody who belongs to another institution is deleted. The audit log stays.

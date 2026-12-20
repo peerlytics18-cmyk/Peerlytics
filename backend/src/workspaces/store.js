@@ -3,7 +3,7 @@
 // Workspaces for an assignment are made in courses/workspaces.js and don't count.
 import { FieldValue } from 'firebase-admin/firestore';
 import { FREE_PEOPLE, FREE_WORKSPACES, PAID_PEOPLE } from '../../../src/utils/billing.js';
-import { lecturerCovered } from '../billing/coverage.js';
+import { lecturerCovered } from '../billing/meter.js';
 
 export class WorkspaceError extends Error {
   constructor(status, code) {

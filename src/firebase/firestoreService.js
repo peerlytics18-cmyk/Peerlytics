@@ -1071,69 +1071,48 @@ export const subscribeCollege = (collegeId, callback) => listen(doc(db(), 'colle
 export const subscribeCollegeRequest = (uid, callback) => listen(doc(db(), 'collegeRequests', uid), callback, 'subscribeCollegeRequest');
 export const subscribePendingRequests = (callback) =>
   listen(query(collection(db(), 'collegeRequests'), where('status', '==', 'pending')), callback, 'subscribePendingRequests');
-export const subscribeCollegeSeats = (collegeId, callback) =>
-  listen(collection(db(), 'colleges', collegeId, 'seats'), callback, 'subscribeCollegeSeats');
+// ── PEER-73: plans, semester subscriptions and invoices. Clients only read them. ──
 
-/** All plans for a super admin; only the ones on sale for a college admin (rules need the filter). */
-export function subscribePlans(callback, { onSale = false } = {}) {
-  const ref = onSale ? query(collection(db(), 'plans'), where('hidden', '==', false)) : collection(db(), 'plans');
-  return listen(ref, callback, 'subscribePlans');
-}
+/** Every plan (super admin only). */
+export const subscribePlans = (callback) => listen(collection(db(), 'plans'), callback, 'subscribePlans');
 
+/** Every subscription (super admin). */
 export const subscribeSubscriptions = (callback) => listen(collection(db(), 'subscriptions'), callback, 'subscribeSubscriptions');
-export const subscribeSubscription = (collegeId, callback) =>
-  listen(doc(db(), 'subscriptions', collegeId), callback, 'subscribeSubscription');
 
-/** Every payment (super admin), newest first. */
-export const subscribePayments = (callback) =>
-  listen(query(collection(db(), 'payments'), orderBy('submittedAt', 'desc'), limit(1000)), callback, 'subscribePayments');
+/** One institution's subscriptions (its college admin; the rules need the filter). */
+export const subscribeCollegeSubscriptions = (collegeId, callback) =>
+  listen(query(collection(db(), 'subscriptions'), where('collegeId', '==', collegeId)), callback, 'subscribeCollegeSubscriptions');
 
-/** Only the payments waiting for a check, for the badge in the menu. */
-export const subscribePendingPayments = (callback) =>
-  listen(query(collection(db(), 'payments'), where('status', '==', 'pending')), callback, 'subscribePendingPayments');
+/** Every invoice (super admin), newest first. */
+export const subscribeInvoices = (callback) =>
+  listen(query(collection(db(), 'invoices'), orderBy('issuedAt', 'desc'), limit(2000)), callback, 'subscribeInvoices');
 
-/**
- * Money totals added up by Firestore, so no payment is downloaded: approved payments for each of
- * the last `months` months, and what is waiting. Needs the payments indexes.
- */
-export async function getPaymentTotals({ months = 6, now = Date.now() } = {}) {
-  const withStatus = (status, ...more) => query(collection(db(), 'payments'), where('status', '==', status), ...more);
-  const [pending, ...approved] = await Promise.all([
-    getAggregateFromServer(withStatus('pending'), { count: count(), total: sum('amount') }),
-    ...lastMonths({ count: months, now }).map(async ({ month, start, end }) => {
-      const inMonth = withStatus(
-        'approved',
-        where('reviewedAt', '>=', Timestamp.fromMillis(start)),
-        where('reviewedAt', '<', Timestamp.fromMillis(end))
-      );
-      return { month, total: (await getAggregateFromServer(inMonth, { total: sum('amount') })).data().total };
-    }),
-  ]);
-  return { months: approved, pendingCount: pending.data().count, pendingTotal: pending.data().total };
+/** Only the unpaid invoices, for the badge in the menu and the home screen. */
+export const subscribeUnpaidInvoices = (callback) =>
+  listen(query(collection(db(), 'invoices'), where('status', '==', 'unpaid')), callback, 'subscribeUnpaidInvoices');
+
+/** One institution's invoices (its college admin); sorted by the caller. */
+export const subscribeCollegeInvoices = (collegeId, callback) =>
+  listen(query(collection(db(), 'invoices'), where('collegeId', '==', collegeId)), callback, 'subscribeCollegeInvoices');
+
+/** Every invoice, read once for Reports and its CSV. */
+export async function getAllInvoices() {
+  const snap = await getDocs(query(collection(db(), 'invoices'), orderBy('issuedAt', 'desc')));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
 /**
- * The super admin's home (PEER-36): AI checks used this calendar month across every college (one
- * small read per college) and how many accounts there are (counted by Firestore).
+ * The super admin's home (PEER-36): AI-check words used this calendar month across every
+ * institution (one small read each) and how many accounts there are (counted by Firestore).
  */
 export async function getPlatformMonth(collegeIds = [], { now = Date.now() } = {}) {
   const key = new Date(now).toISOString().slice(0, 7);
   const [usage, users] = await Promise.all([
-    Promise.all(collegeIds.map((id) => getDoc(doc(db(), 'usage', id, 'months', key)).then((s) => (s.exists() ? Number(s.get('checks')) || 0 : 0)))),
+    Promise.all(collegeIds.map((id) => getDoc(doc(db(), 'usage', id, 'months', key)).then((s) => (s.exists() ? Number(s.get('words')) || 0 : 0)))),
     getAggregateFromServer(collection(db(), 'users'), { count: count() }),
   ]);
-  return { month: key, checks: usage.reduce((a, b) => a + b, 0), accounts: users.data().count };
+  return { month: key, words: usage.reduce((a, b) => a + b, 0), accounts: users.data().count };
 }
-
-/** Every payment, newest first, read once for the Reports screen (PEER-51) and its CSV. */
-export async function getAllPayments() {
-  const snap = await getDocs(query(collection(db(), 'payments'), orderBy('submittedAt', 'desc')));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-}
-
-/** One college's payments (college admin); sorted by the caller. */
-export const subscribeCollegePayments = (collegeId, callback) =>
-  listen(query(collection(db(), 'payments'), where('collegeId', '==', collegeId)), callback, 'subscribeCollegePayments');
 
 export const subscribePaymentSettings = (callback) =>
   listen(doc(db(), 'paymentSettings', 'current'), callback, 'subscribePaymentSettings');

@@ -1,5 +1,4 @@
 // POST /api/groups/:id/submission: a student hands in their group's work.
-// POST /api/groups/:id/ai-check: a student uses one document's paid check. It never hands in.
 // POST /api/groups/:id/recheck: the lecturer has it checked once more.
 // The text is never taken from the request: the server reads the live documents, or what is
 // saved in the workspace for files that never used live editing (write.js).
@@ -20,7 +19,6 @@ export const submissionBody = z
     tabs: z.unknown().optional(),
   })
   .strict();
-export const checkOnlyBody = z.object({ fileId: id }).strict();
 export const recheckBody = z.object({ reportId: id }).strict();
 
 export function createSubmissionRouter({ getClients = getAdmin, createStore = createSubmissionStore, now = Date.now } = {}) {
@@ -50,8 +48,6 @@ export function createSubmissionRouter({ getClients = getAdmin, createStore = cr
 
   router.post('/groups/:groupId/submission', requireAuth, requireRole('student'), limit,
     handle(submissionBody, (store, user, groupId, body) => store.submit(user, groupId, body)));
-  router.post('/groups/:groupId/ai-check', requireAuth, requireRole('student'), limit,
-    handle(checkOnlyBody, (store, user, groupId, body) => store.checkOnly(user, groupId, body)));
   router.post('/groups/:groupId/recheck', requireAuth, requireRole('lecturer'), limit,
     handle(recheckBody, (store, user, groupId, body) => store.recheck(user, groupId, body.reportId)));
   return router;

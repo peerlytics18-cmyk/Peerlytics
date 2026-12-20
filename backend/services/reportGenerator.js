@@ -4,15 +4,16 @@
 const AI_UNAVAILABLE_MESSAGE =
   'AI evaluation unavailable — submission received successfully. The work has been ' +
   'delivered to the lecturer; automated writing analysis could not be generated at this time.';
-// Why the AI check was not run, when that is known (billing/usage.js).
+// Why the AI check was not run, when that is known (billing/meter.js).
 const HANDED_IN = 'The work was handed in, and the lecturer grades it by hand.';
 const NOT_CHECKED = {
-  AI_LIMIT: `The institution has used its AI checks for this month. ${HANDED_IN}`,
-  STUDENT_LIMIT: `The institution's plan has no student places left, so the AI check was not run. ${HANDED_IN}`,
-  PLAN_ENDED: `The institution's plan is not active, so the AI check was not run. ${HANDED_IN}`,
+  POOL_EMPTY: `The institution's AI-check words are used up, so the AI check was not run. ${HANDED_IN}`,
+  STUDENT_LIMIT: `The institution's subscription has no student seats left, so the AI check was not run. ${HANDED_IN}`,
+  PLAN_ENDED: `The institution's subscription is not running, so the AI check was not run. ${HANDED_IN}`,
   NO_PLAN: `This workspace has no plan, so the AI check is off. ${HANDED_IN}`,
   AI_OFF: `AI checking is not available right now. ${HANDED_IN}`,
-  TOO_LONG: `The group's files together are longer than one AI check allows, so this one was not checked. ${HANDED_IN}`,
+  TOO_LONG: `The group's files together are longer than one hand-in may check, so this one was not checked. ${HANDED_IN}`,
+  TOO_SHORT: `There was no text to check. ${HANDED_IN}`,
 };
 
 export function buildSubmissionReport({ text, ai, plagiarism, meta = {} }) {

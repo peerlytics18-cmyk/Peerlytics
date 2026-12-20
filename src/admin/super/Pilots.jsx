@@ -3,9 +3,9 @@
 // deleted here too, so Reports starts from zero. The backend does all of it (billing/pilots.js).
 import React, { useState } from 'react';
 import { billingApi } from '../../api';
-import { getAllPayments } from '../../firebase/firestoreService';
-import { INSTITUTION_TYPES, formatNu } from '../../utils/billing.js';
-import { NEW_PILOT, answeredPayments, pilotFormErrors, pilotPayload, reasonError } from '../adminLogic';
+import { INSTITUTION_TYPES } from '../../utils/billing.js';
+import { reasonError } from '../adminLogic';
+import { NEW_PILOT, pilotFormErrors, pilotPayload } from '../billingLogic';
 import Icon from '../icons';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, formatDate, useAction, useApi } from '../ui';
 
@@ -23,6 +23,13 @@ function People({ title, list }) {
   );
 }
 
+/** "A pool of 150,000 words" for the pilot form, or nothing while the numbers are not whole. */
+function wordsHint(f) {
+  const [seats, per] = [Number(f.seats), Number(f.wordsPerStudent)];
+  if (!Number.isInteger(seats) || !Number.isInteger(per) || seats < 1 || per < 0) return 'Each check counts the words sent to both AI services.';
+  return `A pool of ${(seats * per).toLocaleString('en-IN')} words for the pilot. Each check counts the words sent to both AI services.`;
+}
+
 function statusOf(p, now) {
   if (p.stopped) return <Pill tone="bad">Stopped</Pill>;
   return p.endsAt > now ? <Pill tone="ok">Running until {formatDate(p.endsAt)}</Pill> : <Pill tone="warn">Ended {formatDate(p.endsAt)}</Pill>;
@@ -30,16 +37,13 @@ function statusOf(p, now) {
 
 export default function Pilots() {
   const list = useApi(() => billingApi.getPilots(), []);
-  const payments = useApi(() => getAllPayments(), []);
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(null); // the form
   const [removing, setRemoving] = useState(null); // { pilot, reason, confirm, everyone }
-  const [clearing, setClearing] = useState(null); // { reason, confirm }
   const [errors, setErrors] = useState({});
 
   if (list.loading && !list.data) return <Loading />;
   const pilots = list.data?.pilots || [];
-  const tests = answeredPayments(payments.data || []);
   const set = (setter) => (key) => (e) => setter((f) => ({ ...f, [key]: e.target.value }));
   const field = set(setAdding);
 
@@ -65,24 +69,12 @@ export default function Pilots() {
     list.reload();
     if (!r.ok) return;
     setRemoving(null);
-    payments.reload();
-  };
-
-  const clear = async () => {
-    const e = {};
-    if (reasonError(clearing.reason)) e.reason = reasonError(clearing.reason);
-    if (clearing.confirm.trim() !== 'DELETE') e.confirm = 'Type DELETE in capital letters.';
-    setErrors(e);
-    if (Object.keys(e).length) return;
-    const r = await run(() => billingApi.clearPayments({ count: tests.count, confirm: 'DELETE', reason: clearing.reason.trim() }), `${count(tests.count, 'payment')} deleted.`);
-    payments.reload();
-    if (r.ok) setClearing(null);
   };
 
   return (
     <Page
       title="Pilot testing"
-      intro="Try Peerlytics with a real institution for free. Its admin adds lecturers and students, and everything works as on a paid plan."
+      intro="Try Peerlytics with a real institution for free. Its admin adds lecturers and students, and everything works as on a semester subscription, with a free pool of AI-check words."
       actions={<Button onClick={() => { setAdding(NEW_PILOT); setErrors({}); }}><Icon name="plus" size={18} /> Start a pilot</Button>}
     >
       <div className="stack" style={{ gap: 18 }}>
@@ -113,17 +105,6 @@ export default function Pilots() {
           );
         })}
 
-        <Card title="Test payments">
-          <ErrorNote error={payments.error} />
-          {payments.loading ? <Loading /> : payments.error ? null : tests.count === 0 ? (
-            <p className="hint" style={{ margin: 0 }}>There are no approved or rejected payments, so Reports shows no revenue.</p>
-          ) : (
-            <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
-              <p style={{ margin: 0 }}>Reports counts {formatNu(tests.total)} from {count(tests.approved, 'approved payment')}. If all of it was testing, you can delete it.</p>
-              <Button size="sm" variant="ghostDanger" onClick={() => { setClearing({ reason: '', confirm: '' }); setErrors({}); }}>Delete {count(tests.count, 'payment')}</Button>
-            </div>
-          )}
-        </Card>
       </div>
 
       {adding?.done && (
@@ -145,10 +126,9 @@ export default function Pilots() {
           <Field label="Admin’s email address" hint="They don’t need an account yet." error={errors.email}><input type="email" autoComplete="off" value={adding.email} onChange={field('email')} /></Field>
           <div className="grid2">
             <Field label="Days" error={errors.days}><input inputMode="numeric" value={adding.days} onChange={field('days')} /></Field>
-            <Field label="Lecturer seats" error={errors.seats}><input inputMode="numeric" value={adding.seats} onChange={field('seats')} /></Field>
-            <Field label="Students" error={errors.students}><input inputMode="numeric" value={adding.students} onChange={field('students')} /></Field>
-            <Field label="AI checks a month" error={errors.aiPerMonth}><input inputMode="numeric" value={adding.aiPerMonth} onChange={field('aiPerMonth')} /></Field>
+            <Field label="Students" error={errors.seats}><input inputMode="numeric" value={adding.seats} onChange={field('seats')} /></Field>
           </div>
+          <Field label="AI-check words per student" hint={wordsHint(adding)} error={errors.wordsPerStudent}><input inputMode="numeric" value={adding.wordsPerStudent} onChange={field('wordsPerStudent')} /></Field>
         </Modal>
       )}
 
@@ -159,7 +139,7 @@ export default function Pilots() {
           footer={<><Button variant="secondary" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger" onClick={remove} disabled={busy}>{busy ? 'Removing…' : 'Remove everything'}</Button></>}
         >
           <Banner tone="warn" title="This can’t be undone.">
-            It removes {count(removing.pilot.admins.length, 'admin')}, {count(removing.pilot.lecturers.length, 'lecturer')} and {count(removing.pilot.students.length, 'student')}, and deletes {count(removing.pilot.classes, 'class', 'classes')} with their modules and assignments, {count(removing.pilot.workspaces, 'workspace')} with all writing, handed-in work and grades, and {count(removing.pilot.payments, 'payment')}. The audit log is kept.
+            It removes {count(removing.pilot.admins.length, 'admin')}, {count(removing.pilot.lecturers.length, 'lecturer')} and {count(removing.pilot.students.length, 'student')}, and deletes {count(removing.pilot.classes, 'class', 'classes')} with their modules and assignments, {count(removing.pilot.workspaces, 'workspace')} with all writing, handed-in work and grades, and {count(removing.pilot.payments, 'invoice')}. The audit log is kept.
           </Banner>
           <p style={{ margin: 0 }}>Accounts made since the pilot started are deleted. Older accounts leave the pilot and become free accounts.</p>
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
@@ -171,19 +151,6 @@ export default function Pilots() {
         </Modal>
       )}
 
-      {clearing && (
-        <Modal
-          title="Delete all test payments?"
-          onClose={() => setClearing(null)}
-          footer={<><Button variant="secondary" onClick={() => setClearing(null)}>Cancel</Button><Button variant="danger" onClick={clear} disabled={busy}>Delete payments</Button></>}
-        >
-          <Banner tone="warn" title="This can’t be undone.">
-            {count(tests.count, 'payment')} ({count(tests.approved, 'approved', 'approved')}, {formatNu(tests.total)}) are deleted for every institution. Export them in Reports first if you need a copy. Payments still waiting stay, and plans already started keep running: stop those in Subscriptions.
-          </Banner>
-          <Field label="Reason (written to the audit log)" error={errors.reason}><textarea value={clearing.reason} onChange={set(setClearing)('reason')} /></Field>
-          <Field label="Type DELETE to confirm" error={errors.confirm}><input autoComplete="off" value={clearing.confirm} onChange={set(setClearing)('confirm')} /></Field>
-        </Modal>
-      )}
     </Page>
   );
 }

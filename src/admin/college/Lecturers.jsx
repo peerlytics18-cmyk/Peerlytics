@@ -1,10 +1,11 @@
-// College admin: invite lecturers by exact email address, give or take back seats, rename a
-// lecturer, or delete their account (PEER-35). The backend checks the lecturer is in this college.
+// College admin: invite lecturers by exact email address, rename a lecturer, or delete their
+// account (PEER-35). PEER-73: there are no lecturer seats; every lecturer here can make assignments
+// while the institution's subscription runs. The backend checks the lecturer is in this college.
 import React, { useState } from 'react';
 import { collegeApi } from '../../api';
 import { emailMatchesDomain } from '../../utils/billing.js';
 import { accountNameError, deleteAccountErrors, successorError, successorOptions } from '../adminLogic';
-import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Meter, Modal, Page, Pill, SuccessorField, formatDate, useAction, useApi } from '../ui';
+import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Modal, Page, Pill, SuccessorField, formatDate, useAction, useApi } from '../ui';
 import { useCollegePlan } from './useCollegePlan';
 
 export default function Lecturers({ user }) {
@@ -14,7 +15,6 @@ export default function Lecturers({ user }) {
   const [inviting, setInviting] = useState(false);
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
-  const [removing, setRemoving] = useState(null);
   const [withdrawing, setWithdrawing] = useState(null); // an invited address
   const [leaving, setLeaving] = useState(null); // { lecturer, successorId, error }: taken off the college
   const [editing, setEditing] = useState(null); // { lecturer, name, error }
@@ -23,12 +23,9 @@ export default function Lecturers({ user }) {
   if (plan.loading || list.loading) return <Loading />;
 
   const domain = plan.college?.emailDomain || '';
-  const seats = plan.subscription?.seats || 0;
-  const seatsUsed = list.data?.seatsUsed || 0;
   const lecturers = list.data?.lecturers || [];
   const invites = list.data?.invites || [];
-  const covered = ['active', 'ending', 'grace'].includes(plan.state.status);
-  const full = seatsUsed >= seats;
+  const covered = ['running', 'ending'].includes(plan.current?.state.status);
 
   const sendInvite = async () => {
     const value = email.trim().toLowerCase();
@@ -71,19 +68,6 @@ export default function Lecturers({ user }) {
     }
   };
 
-  const assign = async (l) => {
-    const r = await run(() => collegeApi.assignSeat(l.uid), `${l.name} has a seat.`);
-    if (r.ok) list.reload();
-  };
-
-  const remove = async () => {
-    const r = await run(() => collegeApi.removeSeat(removing.uid), `Seat taken back from ${removing.name}.`);
-    if (r.ok) {
-      setRemoving(null);
-      list.reload();
-    }
-  };
-
   const saveEdit = async () => {
     const name = editing.name.trim();
     const error = accountNameError(name, editing.lecturer.name);
@@ -113,18 +97,14 @@ export default function Lecturers({ user }) {
   return (
     <Page
       title="Lecturers"
-      intro="Only people you invite become lecturers. A seat lets a lecturer use your plan."
+      intro="Only people you invite become lecturers. While your subscription runs, every lecturer can make assignments."
       actions={<Button onClick={() => { setInviting(true); setEmailError(''); }}>Invite lecturer</Button>}
     >
       <div className="stack" style={{ gap: 18 }}>
         <ErrorNote error={plan.error || list.error} />
         {!covered && (
-          <Banner tone="warn" title="You have no active plan.">Seats can be given once a plan is active.</Banner>
+          <Banner tone="warn" title="Your subscription is not running.">Lecturers can still sign in, but they can make assignments only while it runs.</Banner>
         )}
-        <Card>
-          <div className="mrow"><span>Seats in use</span><span className="num">{seatsUsed} of {seats}</span></div>
-          <Meter value={seatsUsed} max={seats} label="Seats in use" />
-        </Card>
 
         <Card title="Lecturers">
           {lecturers.length === 0 ? (
@@ -133,7 +113,7 @@ export default function Lecturers({ user }) {
             <div className="tw">
               <table className="table">
                 <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col" className="r">Modules</th><th scope="col">Seat</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+                  <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col" className="r">Modules</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody>
                   {lecturers.map((l) => (
@@ -141,16 +121,8 @@ export default function Lecturers({ user }) {
                       <td><strong>{l.name}</strong>{l.accountSince ? <span className="s">Account since {formatDate(l.accountSince)}</span> : null}</td>
                       <td>{l.email}</td>
                       <td className="r num">{l.courses}</td>
-                      <td>{l.hasSeat ? <Pill tone="ok">Has seat</Pill> : <Pill tone="mute">No seat</Pill>}</td>
                       <td>
                         <div className="acts">
-                          {l.hasSeat ? (
-                            <Button size="sm" variant="ghostDanger" onClick={() => setRemoving(l)} disabled={busy}>Remove seat</Button>
-                          ) : (
-                            <Button size="sm" onClick={() => assign(l)} disabled={busy || !covered || full} title={full ? 'All seats are in use' : undefined}>
-                              Assign seat
-                            </Button>
-                          )}
                           <Button size="sm" variant="secondary" onClick={() => setEditing({ lecturer: l, name: l.name || '', error: '' })} disabled={busy}>Edit</Button>
                           <Button size="sm" variant="ghostDanger" onClick={() => setLeaving({ lecturer: l, successorId: '', error: '' })} disabled={busy}>Remove</Button>
                           <Button size="sm" variant="ghostDanger" onClick={() => setDeleting({ lecturer: l, reason: '', confirm: '', successorId: '', errors: {} })} disabled={busy}>Delete account</Button>
@@ -221,7 +193,7 @@ export default function Lecturers({ user }) {
             </>
           }
         >
-          <p>They lose their seat and go back to a free account. They must sign in again. Nothing they or their students made is deleted.</p>
+          <p>They go back to a free account. They must sign in again. Nothing they or their students made is deleted.</p>
           <SuccessorField
             options={successors(leaving.lecturer)}
             value={leaving.successorId}
@@ -251,7 +223,7 @@ export default function Lecturers({ user }) {
           footer={<><Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button variant="danger" onClick={deleteAccount} disabled={busy}>Delete account</Button></>}
         >
           <Banner tone="warn" title="This can’t be undone.">
-            They can no longer sign in, and their seat becomes free. To keep the account as a free one, use Remove instead. Work already handed in is kept.
+            They can no longer sign in. To keep the account as a free one, use Remove instead. Work already handed in is kept.
           </Banner>
           <SuccessorField
             options={successors(deleting.lecturer)}
@@ -279,20 +251,6 @@ export default function Lecturers({ user }) {
         </Modal>
       )}
 
-      {removing && (
-        <Modal
-          title={`Remove ${removing.name}'s seat?`}
-          onClose={() => setRemoving(null)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button variant="danger" onClick={remove} disabled={busy}>Remove seat</Button>
-            </>
-          }
-        >
-          <p>The seat becomes free for another lecturer. Their courses and students are not changed.</p>
-        </Modal>
-      )}
     </Page>
   );
 }
