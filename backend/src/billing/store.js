@@ -30,6 +30,7 @@ import { applyRole, claimsToRole } from '../auth/roles.js';
 import { resetTwoStep } from '../auth/two-step.js';
 import { graceDays as readGraceDays } from './coverage.js';
 import { singleCheckMethods } from './singleChecks.js';
+import { claimJournal, duplicateJournal } from './journals.js';
 import { inbox, notice, superAdminIds } from '../notifications/notice.js';
 import { collegeIdsOf } from './auditColleges.js';
 import { registrationMethods } from './registrations.js';
@@ -304,7 +305,10 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
           return { status: 'approved' };
         }
         const subRef = col('subscriptions').doc(payment.collegeId);
-        const current = subData(await tx.get(subRef));
+        const [subSnap, seats] = await Promise.all([tx.get(subRef), tx.get(col('colleges').doc(payment.collegeId).collection('seats'))]);
+        // PEER-72: a smaller plan than the seats in use would leave lecturers on seats nobody paid for.
+        if (seats.size > payment.plan.seats) fail(409, 'TOO_MANY_SEATS');
+        const current = subData(subSnap);
         const period = nextPeriod({ current, days: payment.plan.days, now: at });
 
         tx.set(subRef, {
@@ -381,7 +385,9 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       const plan = planSnapshot(planSnap.id, planSnap.data());
       const subRef = col('subscriptions').doc(collegeId);
       return db.runTransaction(async (tx) => {
-        const current = subData(await tx.get(subRef));
+        const [subSnap, seats] = await Promise.all([tx.get(subRef), tx.get(col('colleges').doc(collegeId).collection('seats'))]);
+        if (seats.size > plan.seats) fail(409, 'TOO_MANY_SEATS'); // PEER-72
+        const current = subData(subSnap);
         const period = nextPeriod({ current, days, now: at });
         tx.set(subRef, {
           collegeId,
@@ -1040,37 +1046,47 @@ export function createBillingStore({ db, auth, mailer = null, now = Date.now }) 
       if (body.amount !== plan.price) fail(400, 'AMOUNT_MISMATCH');
       if (body.paidOn > new Date(now()).toISOString().slice(0, 10)) fail(400, 'DATE_IN_FUTURE');
 
-      const [pending, sameJournal, settings] = await Promise.all([
-        col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1).get(),
-        col('payments').where('journalNo', '==', body.journalNo).limit(1).get(),
-        col('paymentSettings').doc('current').get(),
-      ]);
+      const settings = await col('paymentSettings').doc('current').get();
       if (!paymentAppsOf(settings.exists ? settings.data() : null).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
-      if (!pending.empty) fail(409, 'PAYMENT_PENDING');
-      if (!sameJournal.empty) fail(409, 'DUPLICATE_JOURNAL');
 
+      // PEER-72: one transaction, so two payments sent at once can't both pass the checks. Both
+      // write the college's document, so the second waits and then sees the first.
       const ref = col('payments').doc();
-      const batch = db.batch();
-      batch.set(ref, {
-        collegeId,
-        collegeName: college.name,
-        payerUid: payer.uid,
-        payerName: payer.name || '',
-        payerEmail: payer.email || '',
-        plan,
-        amount: body.amount,
-        journalNo: body.journalNo,
-        reference: body.reference,
-        method: body.method,
-        paidOn: body.paidOn,
-        status: 'pending',
-        submittedAt: FieldValue.serverTimestamp(),
-      });
-      batch.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount }, collegeId }));
-      tellSuperAdmins(batch, await superAdminIds(db), `sent payment ${body.journalNo} for ${plan.name} (${college.name}).`, {
-        type: 'request', actor: { uid: payer.uid, name: payer.name || payer.email }, screen: 'sa-queue',
-      });
-      await batch.commit();
+      const collegeRef = col('colleges').doc(collegeId);
+      const admins = await superAdminIds(db);
+      await db
+        .runTransaction(async (tx) => {
+          const [pending, seats, takeJournal] = await Promise.all([
+            tx.get(col('payments').where('collegeId', '==', collegeId).where('status', '==', 'pending').limit(1)),
+            tx.get(collegeRef.collection('seats')),
+            claimJournal(tx, db, body.journalNo, fail),
+            tx.get(collegeRef),
+          ]);
+          if (!pending.empty) fail(409, 'PAYMENT_PENDING');
+          if (seats.size > plan.seats) fail(409, 'TOO_MANY_SEATS'); // a smaller plan: remove seats first
+          takeJournal(ref.id, collegeId);
+          tx.update(collegeRef, { paymentSentAt: FieldValue.serverTimestamp() });
+          tx.set(ref, {
+            collegeId,
+            collegeName: college.name,
+            payerUid: payer.uid,
+            payerName: payer.name || '',
+            payerEmail: payer.email || '',
+            plan,
+            amount: body.amount,
+            journalNo: body.journalNo,
+            reference: body.reference,
+            method: body.method,
+            paidOn: body.paidOn,
+            status: 'pending',
+            submittedAt: FieldValue.serverTimestamp(),
+          });
+          tx.set(auditRef(), auditEntry(payer, 'Payment sent for checking', { target: `${college.name} · ${body.journalNo}`, details: { paymentId: ref.id, amount: body.amount }, collegeId }));
+          tellSuperAdmins(tx, admins, `sent payment ${body.journalNo} for ${plan.name} (${college.name}).`, {
+            type: 'request', actor: { uid: payer.uid, name: payer.name || payer.email }, screen: 'sa-queue',
+          });
+        })
+        .catch((err) => duplicateJournal(err, fail));
       return { id: ref.id, status: 'pending' };
     },
   };

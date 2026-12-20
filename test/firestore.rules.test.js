@@ -638,6 +638,15 @@ test('students and lecturers read no billing data; a lecturer may read their own
   await assertFails(getDoc(doc(claims('bill-other', { role: 'lecturer' }), 'colleges/col-a/seats/bill-lec')));
 });
 
+test('PEER-72: journal-number keys are for the backend only, even for a superAdmin', async () => {
+  await testEnvironment.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'paymentJournals/JN1'), { paymentId: 'pay-a', collegeId: 'col-a' }));
+  for (const db of [superAdmin(), collegeAdmin(), claims('bill-stu', { role: 'student' })]) {
+    await assertFails(getDoc(doc(db, 'paymentJournals/JN1')));
+    await assertFails(setDoc(doc(db, 'paymentJournals/JN9'), { paymentId: 'x' }));
+  }
+});
+
 test('only the person who asked, and a superAdmin, read a registration request', async () => {
   await seedBilling();
   const own = claims('bill-req', { role: 'student' });

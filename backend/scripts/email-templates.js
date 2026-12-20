@@ -20,6 +20,7 @@ const files = {
   'preview-registration-approved.html': t.registrationApproved({ name: 'Example College', site }),
   'preview-registration-rejected.html': t.registrationRejected({ name: 'Example College', reason: 'Please use your college email domain.', site }),
   'preview-deadline-reminder.html': t.deadlineReminder({ name: 'Student', workspaceName: 'Group 3', groupId: 'example', deadlineMs: now + 5 * 3600_000, nowMs: now, site }),
+  'preview-plan-ending.html': t.planEnding({ name: 'Admin', collegeName: 'Example College', planName: 'Standard', stage: 'week', endsMs: now + 5 * 86400_000, graceDays: 7, site }),
   'preview-weekly-digest.html': t.weeklyDigest({ name: 'Lecturer', digest: { handedIn: 2, waitingGrade: 5, waitingRelease: 1, upcoming: [{ title: 'Lab report', course: 'ENG101', at: now + 2 * 86400_000, groups: 4 }] }, when: () => 'Tue 22 Dec, 17:00', site }),
 };
 for (const [name, mail] of Object.entries(files)) fs.writeFileSync(path.join(out, name), mail.html);
