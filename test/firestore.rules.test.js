@@ -578,16 +578,19 @@ const collegeAdmin = (collegeId = 'col-a') => claims('bill-ca', { role: 'college
 const BILLING_DOCS = {
   'colleges/col-a': { name: 'College A', emailDomain: 'a.edu.bt', adminUids: ['bill-ca'] },
   'colleges/col-b': { name: 'College B', emailDomain: 'b.edu.bt', adminUids: [] },
-  'colleges/col-a/seats/bill-lec': { uid: 'bill-lec' },
   'lecturerInvites/new@a.edu.bt': { email: 'new@a.edu.bt', collegeId: 'col-a' },
   'collegeRequests/bill-req': { uid: 'bill-req', name: 'New School', status: 'pending' },
-  'plans/plan-on': { name: 'On sale', price: 100, hidden: false },
-  'plans/plan-off': { name: 'Hidden', price: 100, hidden: true },
-  'subscriptions/col-a': { collegeId: 'col-a', status: 'active' },
-  'subscriptions/col-b': { collegeId: 'col-b', status: 'active' },
+  'plans/plan-on': { name: 'Semester', pricePerStudent: 250, wordsPerStudent: 3000, archived: false },
+  'subscriptions/sub-a': { kind: 'semester', collegeId: 'col-a', status: 'active', wordsTotal: 3000 },
+  'subscriptions/sub-a/students/stu-1': { countedAt: 1 },
+  'subscriptions/sub-a/reservations/r1': { words: 20, status: 'reserved' },
+  'subscriptions/sub-b': { kind: 'semester', collegeId: 'col-b', status: 'active', wordsTotal: 3000 },
+  'invoices/PL-2026-0001': { collegeId: 'col-a', status: 'unpaid', totalNu: 250 },
+  'invoices/PL-2026-0002': { collegeId: 'col-b', status: 'paid', totalNu: 250 },
+  'counters/invoices': { 2026: 2 },
   'payments/pay-a': { collegeId: 'col-a', status: 'pending', journalNo: 'JN1' },
   'payments/pay-b': { collegeId: 'col-b', status: 'pending', journalNo: 'JN2' },
-  'paymentSettings/current': { bank: 'Bank of Bhutan', graceDays: 7 },
+  'paymentSettings/current': { bank: 'Bank of Bhutan', dueDays: 14 },
   'usage/col-a/months/2026-11': { total: 3 },
   'usage/col-b/months/2026-11': { total: 9 },
   'auditLog/entry-1': { action: 'Payment approved', actorUid: 'bill-sa' },
@@ -600,42 +603,47 @@ async function seedBilling() {
   });
 }
 
-test('a superAdmin reads every billing collection and the audit log', async () => {
+// The backend's own bookkeeping: nobody reads it in the browser.
+const BACKEND_ONLY = ['subscriptions/sub-a/students/stu-1', 'subscriptions/sub-a/reservations/r1', 'counters/invoices'];
+
+test('a superAdmin reads every billing collection and the audit log, but not the backend\'s bookkeeping', async () => {
   await seedBilling();
-  for (const path of Object.keys(BILLING_DOCS)) await assertSucceeds(getDoc(doc(superAdmin(), path)));
+  for (const path of Object.keys(BILLING_DOCS)) {
+    await (BACKEND_ONLY.includes(path) ? assertFails : assertSucceeds)(getDoc(doc(superAdmin(), path)));
+  }
 });
 
-test('a collegeAdmin reads only their own college, its seats, invites, plan, payments and usage', async () => {
+test('a collegeAdmin reads only their own college, invites, subscriptions, invoices and usage (PEER-73)', async () => {
   await seedBilling();
   const db = collegeAdmin();
-  for (const path of ['colleges/col-a', 'colleges/col-a/seats/bill-lec', 'lecturerInvites/new@a.edu.bt',
-    'subscriptions/col-a', 'payments/pay-a', 'usage/col-a/months/2026-11', 'paymentSettings/current', 'plans/plan-on']) {
+  for (const path of ['colleges/col-a', 'lecturerInvites/new@a.edu.bt', 'subscriptions/sub-a', 'invoices/PL-2026-0001',
+    'payments/pay-a', 'usage/col-a/months/2026-11', 'paymentSettings/current']) {
     await assertSucceeds(getDoc(doc(db, path)));
   }
-  for (const path of ['colleges/col-b', 'subscriptions/col-b', 'payments/pay-b', 'usage/col-b/months/2026-11',
-    'plans/plan-off', 'auditLog/entry-1', 'collegeRequests/bill-req']) {
+  for (const path of ['colleges/col-b', 'subscriptions/sub-b', 'invoices/PL-2026-0002', 'payments/pay-b', 'usage/col-b/months/2026-11',
+    'plans/plan-on', 'auditLog/entry-1', 'collegeRequests/bill-req', ...BACKEND_ONLY]) {
     await assertFails(getDoc(doc(db, path)));
+  }
+  // Their admin screens ask for their own institution's subscriptions and invoices.
+  for (const name of ['subscriptions', 'invoices']) {
+    await assertSucceeds(getDocs(query(collection(db, name), where('collegeId', '==', 'col-a'))));
+    await assertFails(getDocs(collection(db, name)));
   }
 });
 
 test('a collegeAdmin without the collegeId claim reads no college data', async () => {
   await seedBilling();
   const db = claims('bill-ca2', { role: 'collegeAdmin' });
-  for (const path of ['colleges/col-a', 'subscriptions/col-a', 'payments/pay-a', 'usage/col-a/months/2026-11']) {
+  for (const path of ['colleges/col-a', 'subscriptions/sub-a', 'invoices/PL-2026-0001', 'payments/pay-a', 'usage/col-a/months/2026-11']) {
     await assertFails(getDoc(doc(db, path)));
   }
 });
 
-test('students and lecturers read no billing data; a lecturer may read their own seat', async () => {
+test('students and lecturers read no billing data', async () => {
   await seedBilling();
   for (const db of [claims('bill-stu', { role: 'student' }), claims('bill-lec', { role: 'lecturer', collegeId: 'col-a' })]) {
-    for (const path of ['colleges/col-a', 'lecturerInvites/new@a.edu.bt', 'plans/plan-on', 'subscriptions/col-a',
-      'payments/pay-a', 'paymentSettings/current', 'usage/col-a/months/2026-11', 'auditLog/entry-1']) {
-      await assertFails(getDoc(doc(db, path)));
-    }
+    for (const path of Object.keys(BILLING_DOCS)) await assertFails(getDoc(doc(db, path)));
   }
-  await assertSucceeds(getDoc(doc(claims('bill-lec', { role: 'lecturer' }), 'colleges/col-a/seats/bill-lec')));
-  await assertFails(getDoc(doc(claims('bill-other', { role: 'lecturer' }), 'colleges/col-a/seats/bill-lec')));
 });
 
 test('PEER-72: journal-number keys are for the backend only, even for a superAdmin', async () => {
@@ -663,6 +671,8 @@ test('no client writes billing data or the audit log, not even a superAdmin', as
       await assertFails(deleteDoc(doc(db, path)));
     }
     await assertFails(setDoc(doc(db, 'payments/new-pay'), { collegeId: 'col-a', status: 'approved' }));
+    await assertFails(setDoc(doc(db, 'invoices/PL-2026-0009'), { collegeId: 'col-a', status: 'paid' }));
+    await assertFails(setDoc(doc(db, 'subscriptions/new-sub'), { collegeId: 'col-a', status: 'active', wordsTotal: 1e9 }));
     await assertFails(setDoc(doc(db, 'auditLog/new-entry'), { action: 'Payment approved' }));
   }
 });
@@ -901,39 +911,17 @@ test('analysisResults are write-once and never created by a client; read like a 
   }
 });
 
-test("a document's paid AI check is set by the backend only, and protects the document and workspace from being deleted", async () => {
-  const put = (check) => testEnvironment.withSecurityRulesDisabled(async (context) => {
-    const open = ['pending', 'ready', 'running'].includes(check?.status) ? 1 : 0;
-    await setDoc(doc(context.firestore(), 'groups/paid-g'), { memberIds: ['model-stu'], lecturerIds: [], collegeId: null, ...(check ? { paidChecks: { f1: check }, openChecks: open } : {}) });
+test('PEER-73: the old paid-check fields are the backend\'s, and no longer keep a document or workspace from being deleted', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'groups/paid-g'), { memberIds: ['model-stu'], lecturerIds: [], collegeId: null, paidChecks: { f1: { status: 'ready' } }, openChecks: 1 });
     await setDoc(doc(context.firestore(), 'groups/paid-g/files/f1'), { name: 'Essay' });
-    await setDoc(doc(context.firestore(), 'groups/paid-g/files/f2'), { name: 'Notes' });
   });
   const student = claims('model-stu', { role: 'student' });
-  await put(null);
-  await assertFails(update(doc(student, 'groups/paid-g'), { paidChecks: { f1: { status: 'ready' } } }));
+  await assertFails(update(doc(student, 'groups/paid-g'), { paidChecks: { f1: { status: 'used' } } }));
   await assertFails(update(doc(student, 'groups/paid-g'), { openChecks: 0 }));
-  await put({ status: 'used', paymentId: 'p1' });
-  await assertFails(update(doc(student, 'groups/paid-g'), { paidChecks: { f1: { status: 'ready' } } }));
-  await assertFails(setDoc(doc(student, 'groups/paid-g/aiChecks/p1'), { scores: {} }));
   await assertFails(getDoc(doc(student, 'groups/paid-g/aiChecks/p1')));
-  for (const status of ['pending', 'ready', 'running']) {
-    await put({ status });
-    await assertFails(deleteDoc(doc(student, 'groups/paid-g/files/f1')));
-    await assertFails(deleteDoc(doc(student, 'groups/paid-g')));
-    await assertSucceeds(deleteDoc(doc(student, 'groups/paid-g/files/f2')));
-  }
-  await put({ status: 'used' });
   await assertSucceeds(deleteDoc(doc(student, 'groups/paid-g/files/f1')));
   await assertSucceeds(deleteDoc(doc(student, 'groups/paid-g')));
-  await put(null);
-  await assertSucceeds(deleteDoc(doc(student, 'groups/paid-g')));
-});
-
-test('a payment for a single check is not readable by a college admin', async () => {
-  await testEnvironment.withSecurityRulesDisabled((context) =>
-    setDoc(doc(context.firestore(), 'payments/check-1'), { kind: 'check', collegeId: '', status: 'pending' }));
-  await assertFails(getDoc(doc(collegeAdmin(), 'payments/check-1')));
-  await assertFails(getDoc(doc(claims('ca-none', { role: 'collegeAdmin' }), 'payments/check-1')));
 });
 
 test('sections of a document are read by the group and written by nobody but the backend (PEER-32)', async () => {

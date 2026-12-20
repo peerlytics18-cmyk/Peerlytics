@@ -10,26 +10,11 @@ Work is handed in with `POST /api/groups/{id}/submission` or by the deadline job
 
 ## Who gets it
 
-Work handed in from workspaces made under an institution's plan (`groups/{id}.collegeId`). When the plan has ended the work is still submitted, without calling any paid service, and the lecturer grades by hand. A free workspace can't submit; a student there can still pay to check one document (below).
+Work handed in from workspaces made under an institution's semester subscription (`groups/{id}.collegeId`). When the subscription has ended, is suspended or its words are used up, the work is still submitted, without calling any paid service, and the lecturer grades by hand. A free workspace can't submit.
 
-A plan has a number of **AI checks a month**, counted from the day the plan started, not by the calendar. One check covers up to 2,000 words (`WORDS_PER_CHECK`), and longer work uses more, because the services charge by length. No more than `ANALYSIS_MAX_WORDS` words are analysed, so with the default a submission costs at most 5 checks, also when the deadline job hands in several files. Checks are taken before the services are called (`backend/src/billing/usage.js`) and given back when none of them answered. When too few are left, the work is handed in without the AI part and the report says why.
+A semester subscription has a **word pool** (PEER-73): the number of students paid for × the plan's words per student, plus any extra words bought. Each hand-in uses the words sent to the paid services × 2 (the AI detector and the writing analysis), never more than `ANALYSIS_MAX_WORDS` per service. The words are reserved in a transaction before the services are called (`backend/src/billing/meter.js`), settled with the words really sent, and released when nothing answered; a reservation left behind by a crash is released by the hourly job after 15 minutes. When too few words are left, the work is handed in without the AI part and the report says why. Usage per month, lecturer and module is kept in `usage/{collegeId}/months/{yyyy-mm}`, which the college admin sees under Usage.
 
-### One document checked without a plan
-
-When no plan covers a workspace, or its checks for the month are used up, a student in it can pay to check one document (`checkPrice` in Payment settings, Nu. 100 at first; `backend/src/billing/singleChecks.js`). They send the journal number, and a super admin approves it under Verify payments. The app tells them this takes about 30 minutes to 1 hour.
-
-- It checks only the **writing and the AI likelihood** of that one document, up to 10,000 words. Other documents in the workspace are not checked.
-- It is a check only. It never submits: a free workspace still can't hand in, and handing in or the deadline job never use it. Nothing is locked and no lecturer sees the result.
-- It is used up only when both the AI detection and the writing analysis answered; otherwise the student can try again.
-- A document gets one, so a text can't be checked again and again until it passes.
-
-### The services run together
-
-`runAnalysis` (`backend/services/analysisProviders.js`) starts the AI detection, the writing analysis and the grammar check at the same time with `Promise.all`, for both values of `ai_provider`, so a check takes as long as the slowest service, not all of them added up. Each one answers `{ available: false, reason }` instead of throwing, so one slow or broken service doesn't stop the others.
-
-### Switched off
-
-With the `ai_checks_available` flag off (the default) no service is called, nothing is counted or sold, and the app says that AI checking is not available. Turn it on in Remote Config once the services have credit.
+There are no paid checks of a single document any more; they were removed in PEER-73.
 
 ## Rules
 

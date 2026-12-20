@@ -25,7 +25,7 @@ before(async () => {
   const g = db.collection('groups').doc('itest-g');
   // Zone-less datetime-local value, as group creation stores it: 21 Oct 00:00 in Thimphu.
   await g.set({ name: 'Itest', deadline: '2026-10-21T00:00', deadlineAt: new Date(DEADLINE), locked: false, memberIds: ['s1', 'l1'], lecturerIds: ['l1'], submittedToLecturers: [], collegeId: 'cst' });
-  await db.doc('subscriptions/cst').set({ status: 'active', startsAt: new Date(0), endsAt: new Date(DEADLINE + 86_400_000), aiPerMonth: 10, students: 10 });
+  await db.doc('subscriptions/s1').set({ kind: 'semester', collegeId: 'cst', status: 'active', plan: { name: 'Semester' }, startsAt: new Date(0), endsAt: new Date(DEADLINE + 86_400_000), seats: 10, studentsCounted: 0, wordsTotal: 10_000, wordsUsed: 0, wordsReserved: 0 });
   await g.collection('files').doc('f1').set({ name: 'Report', type: 'document', submitted: false });
   await db.collection('documents').doc('f1').set({ fileId: 'f1', groupId: 'itest-g', text: TEXT, html: `<p>${TEXT}</p>` });
   await g.collection('pasteEvents').add({ fileId: 'f1', userId: 's1', changeType: 'paste', contentSnippet: 'hydropower', timestamp: 1 });

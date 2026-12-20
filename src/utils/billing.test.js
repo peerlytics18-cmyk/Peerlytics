@@ -2,58 +2,76 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAY_MS,
-  PAYMENT_METHODS,
-  paymentAppsOf,
+  countWords,
   emailMatchesDomain,
-  isCovered,
-  limitLevel,
-  planLength,
-  planMonth,
-  makeReference,
+  invoiceNumber,
+  isRunning,
   lastMonths,
+  limitLevel,
   monthKey,
   monthsBetween,
-  nextPeriod,
   normalizeDomain,
-  REFERENCE_PATTERN,
+  overlaps,
+  poolOf,
+  roundUpThousands,
+  runningOf,
+  semesterBounds,
+  subscriptionQuote,
   subscriptionState,
   toCsv,
   toMillis,
+  topUpQuote,
 } from './billing.js';
 
 const NOW = Date.UTC(2026, 10, 15, 12); // 15 Nov 2026
+const PLAN = { pricePerStudent: 250, wordsPerStudent: 3_000, extraPer1000: 60 };
+const sub = (more) => ({ status: 'active', startsAt: NOW - 10 * DAY_MS, endsAt: NOW + 30 * DAY_MS, ...more });
 
-test('nextPeriod starts now when there is no running subscription', () => {
-  assert.deepEqual(nextPeriod({ current: null, days: 30, now: NOW }), { startsAt: NOW, endsAt: NOW + 30 * DAY_MS, extendsCurrent: false });
-  const ended = { status: 'active', endsAt: NOW - DAY_MS };
-  assert.equal(nextPeriod({ current: ended, days: 10, now: NOW }).startsAt, NOW);
+test('PEER-73: words are counted between spaces and sold by the thousand, rounded up', () => {
+  assert.equal(countWords('  one two\nthree\tfour  '), 4);
+  assert.equal(countWords(''), 0);
+  assert.equal(countWords(null), 0);
+  assert.deepEqual([0, 1, 999, 1_000, 1_001, 3_000, 3_001].map(roundUpThousands), [0, 1_000, 1_000, 1_000, 2_000, 3_000, 4_000]);
+  assert.equal(roundUpThousands(-5), 0);
 });
 
-test('nextPeriod adds to the end of a running subscription so no days are lost', () => {
-  const current = { status: 'active', endsAt: NOW + 5 * DAY_MS };
-  const p = nextPeriod({ current, days: 30, now: NOW });
-  assert.equal(p.startsAt, NOW + 5 * DAY_MS);
-  assert.equal(p.endsAt, NOW + 35 * DAY_MS);
-  assert.equal(p.extendsCurrent, true);
+test('PEER-73: a subscription costs seats × price and brings seats × words; top-ups round up', () => {
+  assert.deepEqual(subscriptionQuote(PLAN, 120), { seats: 120, amountNu: 30_000, words: 360_000 });
+  assert.deepEqual(subscriptionQuote(PLAN, '2.7'), { seats: 2, amountNu: 500, words: 6_000 });
+  assert.deepEqual(topUpQuote(PLAN, 2_500), { words: 3_000, amountNu: 180 });
+  assert.deepEqual(topUpQuote({ extraPer1000: null }, 1_000), { words: 1_000, amountNu: 0 });
 });
 
-test('nextPeriod ignores a revoked subscription', () => {
-  const current = { status: 'revoked', endsAt: NOW + 50 * DAY_MS };
-  assert.equal(nextPeriod({ current, days: 30, now: NOW }).startsAt, NOW);
+test('PEER-73: invoice numbers and semester dates', () => {
+  assert.equal(invoiceNumber(2026, 7), 'PL-2026-0007');
+  assert.equal(invoiceNumber(2027, 12345), 'PL-2027-12345');
+  const { startsAt, endsAt } = semesterBounds('2027-02-15', '2027-06-30');
+  assert.equal(startsAt, Date.UTC(2027, 1, 15));
+  assert.equal(endsAt, Date.UTC(2027, 6, 1)); // the whole of 30 June is inside
 });
 
-test('subscriptionState covers active, ending, grace, expired, revoked and none', () => {
-  const at = (days) => ({ status: 'active', endsAt: NOW + days * DAY_MS });
-  assert.equal(subscriptionState(null).status, 'none');
-  assert.equal(subscriptionState(at(30), { now: NOW }).status, 'active');
-  assert.equal(subscriptionState(at(7), { now: NOW }).status, 'ending');
-  assert.equal(subscriptionState(at(8), { now: NOW }).status, 'active');
-  assert.equal(subscriptionState(at(-2), { graceDays: 7, now: NOW }).status, 'grace');
-  assert.equal(subscriptionState(at(-2), { graceDays: 0, now: NOW }).status, 'expired');
-  assert.equal(subscriptionState({ status: 'revoked', endsAt: NOW + DAY_MS }, { now: NOW }).status, 'revoked');
-  assert.equal(subscriptionState(at(30), { now: NOW }).daysLeft, 30);
-  assert.equal(isCovered(subscriptionState(at(-2), { graceDays: 7, now: NOW })), true);
-  assert.equal(isCovered(subscriptionState(at(-20), { graceDays: 7, now: NOW })), false);
+test('PEER-73: where a subscription stands', () => {
+  assert.deepEqual(subscriptionState(null, NOW), { status: 'none', daysLeft: null });
+  for (const status of ['pending', 'suspended', 'cancelled', 'expired']) assert.equal(subscriptionState(sub({ status }), NOW).status, status);
+  assert.deepEqual(subscriptionState(sub(), NOW), { status: 'running', daysLeft: 30 });
+  assert.deepEqual(subscriptionState(sub({ endsAt: NOW + 7 * DAY_MS }), NOW), { status: 'ending', daysLeft: 7 });
+  assert.deepEqual(subscriptionState(sub({ startsAt: NOW + DAY_MS }), NOW), { status: 'scheduled', daysLeft: 30 });
+  assert.deepEqual(subscriptionState(sub({ endsAt: NOW }), NOW), { status: 'expired', daysLeft: 0 }); // before the job writes it
+  assert.equal(isRunning(sub(), NOW), true);
+  assert.equal(isRunning(sub({ startsAt: NOW + 1 }), NOW), false);
+  assert.equal(isRunning(sub({ status: 'suspended' }), NOW), false);
+  const later = sub({ id: 'next', startsAt: NOW + 30 * DAY_MS, endsAt: NOW + 150 * DAY_MS });
+  assert.equal(runningOf([later, sub({ id: 'now' })], NOW).id, 'now');
+  assert.equal(runningOf([later], NOW), null);
+  assert.equal(overlaps(sub(), later), false);
+  assert.equal(overlaps(sub(), sub({ startsAt: NOW })), true);
+});
+
+test('PEER-73: a pool never shows fewer than 0 words left', () => {
+  assert.deepEqual(poolOf({ wordsTotal: 10_000, wordsUsed: 7_000, wordsReserved: 1_000 }), { total: 10_000, used: 7_000, reserved: 1_000, left: 2_000, share: 0.7 });
+  assert.equal(poolOf({ wordsTotal: 1_000, wordsUsed: 1_200 }).left, 0);
+  assert.equal(poolOf({ wordsTotal: 1_000, wordsUsed: 1_200 }).share, 1);
+  assert.deepEqual(poolOf(null), { total: 0, used: 0, reserved: 0, left: 0, share: 0 });
 });
 
 test('toMillis reads Firestore Timestamps, dates, numbers and ISO strings', () => {
@@ -63,12 +81,6 @@ test('toMillis reads Firestore Timestamps, dates, numbers and ISO strings', () =
   assert.equal(toMillis('1970-01-01T00:00:01Z'), 1000);
   assert.equal(toMillis(null), null);
   assert.equal(toMillis('not a date'), null);
-});
-
-test('makeReference matches the reference pattern and skips lookalike characters', () => {
-  for (let i = 0; i < 200; i += 1) assert.match(makeReference(), REFERENCE_PATTERN);
-  assert.equal(makeReference(() => 0), 'PL-AAAA');
-  assert.doesNotMatch('PL-AB0I', REFERENCE_PATTERN);
 });
 
 test('domains: normalize and match the exact college domain only', () => {
@@ -110,27 +122,3 @@ test('limits warn from 80% and at the limit; no limit means no warning', () => {
   assert.equal(limitLevel(5, 0), null);
 });
 
-test('a plan month runs from the start of the plan, and extra days do not begin another', () => {
-  const at = (length, day) => planMonth({ startsAt: NOW, endsAt: NOW + length * DAY_MS }, NOW + day * DAY_MS);
-  assert.equal(at(30, 0).key, at(30, 29).key); // crosses into the next calendar month
-  assert.equal(at(30, 0).endsAt, NOW + 30 * DAY_MS);
-  assert.equal(at(30, 35).key, at(30, 0).key, 'grace days give no new checks');
-  assert.notEqual(at(60, 31).key, at(60, 0).key); // renewed for a second month
-  assert.equal(at(60, 0).endsAt, NOW + 30 * DAY_MS);
-  assert.equal(at(365, 364).key, at(365, 330).key, 'a year has 12 months, not 13');
-  assert.equal(at(14, 10).key, at(14, 0).key);
-});
-
-test('what a price is for', () => {
-  assert.deepEqual([30, 365, 14].map(planLength), ['month', 'year', '14 days']);
-});
-
-
-test('payment apps come from Payment settings, else the default list (PEER-36)', () => {
-  assert.deepEqual(paymentAppsOf(null), PAYMENT_METHODS);
-  assert.deepEqual(paymentAppsOf({ paymentApps: [] }), PAYMENT_METHODS);
-  assert.deepEqual(paymentAppsOf({ paymentApps: [' ePay ', '', 'ePay', 'mBoB'] }), ['ePay', 'mBoB']);
-  // A copy, so a caller can't change the default list.
-  paymentAppsOf(null).push('x');
-  assert.equal(PAYMENT_METHODS.includes('x'), false);
-});

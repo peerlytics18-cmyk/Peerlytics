@@ -139,28 +139,55 @@ export function weeklyDigest({ name, digest: d, when, site = '' }) {
 }
 
 /**
- * PEER-72: an institution's plan ends within a week, within a day, or has ended
- * (jobs/planReminders). Sent to its admins once per stage.
+ * PEER-72/73: an institution's subscription ends within a week, within a day, or has ended
+ * (jobs/planReminders). Sent to its admins once per stage. endsMs is exclusive: the last day is
+ * the day before.
  */
-export function planEnding({ name, collegeName, planName, stage, endsMs, graceDays = 0, timeZone = 'Asia/Thimphu', site = '' }) {
-  const day = new Date(endsMs).toLocaleDateString('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const plan = planName || 'Your plan';
+export function planEnding({ name, collegeName, planName, stage, endsMs, site = '' }) {
+  // A semester's dates are whole UTC days, and the end is exclusive.
+  const day = new Date(endsMs - 1).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const plan = planName || 'Your subscription';
   const place = collegeName || 'your institution';
   const ended = stage === 'ended';
-  const heading = ended ? 'Your plan has ended' : stage === 'day' ? 'Your plan ends tomorrow' : 'Your plan ends soon';
-  const graceLine = graceDays > 0
-    ? `Lecturers keep working for ${graceDays} ${graceDays === 1 ? 'day' : 'days'} after the end date. After that they can no longer make assignments, and hand-ins get no AI check.`
-    : 'After the end date lecturers can no longer make assignments, and hand-ins get no AI check.';
+  const heading = ended ? 'Your subscription has ended' : stage === 'day' ? 'Your subscription ends tomorrow' : 'Your subscription ends soon';
   return renderEmail({
     subject: ended ? `${plan} for ${place} has ended` : `${plan} for ${place} ends ${stage === 'day' ? 'tomorrow' : `on ${day}`}`,
-    preheader: ended ? `Renew ${plan} to keep lecturers working.` : `Renew before ${day} to keep lecturers working.`,
+    preheader: ended ? 'AI checks have stopped until it is renewed.' : `Renew before ${day} to keep AI checks running.`,
     heading,
     greeting: `Hello ${name || 'there'},`,
-    status: { text: ended ? 'Plan ended' : 'Plan ending', detail: place },
-    paragraphs: [ended ? `${plan} for ${place} ended on ${day}.` : `${plan} for ${place} ends on ${day}.`, graceLine],
-    highlight: { label: ended ? 'Ended' : 'Ends', value: day },
-    after: ['Renewing adds the new days after the current end date, so no paid days are lost. Work already handed in, and every workspace, stays as it is.'],
-    button: { label: 'Renew the plan', url: siteLink(site, '/dashboard') },
+    status: { text: ended ? 'Subscription ended' : 'Subscription ending', detail: place },
+    paragraphs: [
+      ended ? `${plan} for ${place} ended on ${day}.` : `${plan} for ${place} runs until ${day}.`,
+      'After the last day, hand-ins get no AI check and lecturers cannot make new assignments. Students can still write and hand in, and nothing is deleted.',
+    ],
+    highlight: { label: ended ? 'Last day' : 'Last day', value: day },
+    after: ['To renew, contact Peerlytics. You get an invoice for the next semester, and the subscription starts once it is paid.'],
+    button: { label: 'Open your plan', url: siteLink(site, '/dashboard') },
+    reason: 'You received this because you are an admin of this institution on Peerlytics.',
+    site,
+  });
+}
+
+/** PEER-73: 80% (`near`) or all (`full`) of a subscription's AI-check words are used. */
+export function poolWarning({ name, collegeName, planName, stage, pool, site = '' }) {
+  const n = (v) => Number(v || 0).toLocaleString('en-IN');
+  const place = collegeName || 'your institution';
+  const full = stage === 'full';
+  const percent = pool.total ? Math.floor((pool.used / pool.total) * 100) : 100;
+  return renderEmail({
+    subject: full ? `${place} has used all its AI-check words` : `${place} has used ${percent}% of its AI-check words`,
+    preheader: full ? 'Hand-ins go through without the AI check until words are added.' : `${n(pool.left)} words are left.`,
+    heading: full ? 'All AI-check words are used' : 'Most AI-check words are used',
+    greeting: `Hello ${name || 'there'},`,
+    status: { text: full ? 'Words used up' : `${percent}% used`, detail: planName || place },
+    paragraphs: [
+      full
+        ? `${place} has used all ${n(pool.total)} AI-check words of ${planName || 'its subscription'}. Work is still handed in, but without the AI check, until more words are added.`
+        : `${place} has used ${n(pool.used)} of its ${n(pool.total)} AI-check words.`,
+    ],
+    details: [['Words used', n(pool.used)], ['Words left', n(pool.left)], ['Words in the subscription', n(pool.total)]],
+    after: ['Peerlytics can add words (a top-up) or more students to your subscription. Each comes with its own invoice, and the words count once it is paid.'],
+    button: { label: 'Open your plan', url: siteLink(site, '/dashboard') },
     reason: 'You received this because you are an admin of this institution on Peerlytics.',
     site,
   });

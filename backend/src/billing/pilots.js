@@ -4,7 +4,7 @@
 //   - its admin can also add students by email address (lecturerInvites/{email} with role 'student');
 //     who was added is kept in colleges/{id}/students/{uid}, which no client can write
 //   - removing it removes everything under it: classes, modules, assignments, workspaces, handed-in
-//     work, payments, and the accounts of its admins, lecturers and students
+//     work, subscriptions and invoices, and the accounts of its admins, lecturers and students
 //
 // Accounts that existed before the pilot only leave it and stay as free accounts, unless the super
 // admin asks for those too. An account that belongs to another institution is never deleted. The
@@ -135,7 +135,7 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
     // ── super admin ────────────────────────────────────────────────────────────────────────
 
     /** An institution, its free plan and the invitation for its admin, together. */
-    async createPilot({ name, type, email, seats, students, aiPerMonth, days }, actor) {
+    async createPilot({ name, type, email, seats, wordsPerStudent, days }, actor) {
       const account = await accountByEmail(email);
       const held = claimsToRole(account?.customClaims);
       if (held.role === 'superAdmin' || held.role === 'collegeAdmin') fail(409, 'IS_ADMIN');
@@ -146,24 +146,26 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         if ((await tx.get(inviteRef(email))).exists) fail(409, 'ALREADY_INVITED');
         await makeCollege(tx, ref, { name, type }, actor);
         tx.update(ref, { pilot: true, pilotStartedAt: Timestamp.fromMillis(at) });
-        tx.create(col('subscriptions').doc(ref.id), {
+        // PEER-73: a free semester subscription, paid by nobody, with its own word pool.
+        tx.create(col('subscriptions').doc(), {
+          kind: 'semester',
           collegeId: ref.id,
           collegeName: name,
-          planId: PILOT_PLAN.id,
-          planName: PILOT_PLAN.name,
+          plan: { ...PILOT_PLAN, pricePerStudent: 0, wordsPerStudent, extraPer1000: null, maxStudents: null },
           seats,
-          students,
-          aiPerMonth,
           startsAt: Timestamp.fromMillis(at),
           endsAt: Timestamp.fromMillis(at + days * DAY_MS),
           status: 'active',
+          wordsTotal: seats * wordsPerStudent,
+          wordsUsed: 0,
+          wordsReserved: 0,
+          studentsCounted: 0,
+          warned: { near: false, full: false },
           source: 'pilot',
-          revokedAt: null,
-          revokedReason: null,
-          updatedAt: FieldValue.serverTimestamp(),
+          createdAt: FieldValue.serverTimestamp(),
         });
         tx.create(inviteRef(email), { email, role: 'collegeAdmin', collegeId: ref.id, collegeName: name, invitedAt: FieldValue.serverTimestamp(), invitedBy: actor.uid, emailed: false });
-        tx.create(auditRef(), auditEntry(actor, 'Pilot started', { target: `${name} · ${email}`, details: { collegeId: ref.id, seats, students, aiPerMonth, days } }));
+        tx.create(auditRef(), auditEntry(actor, 'Pilot started', { target: `${name} · ${email}`, details: { collegeId: ref.id, seats, wordsPerStudent, days } }));
       });
       return { id: ref.id, email, emailed: await emailInvite(email, { name }, actor, 'collegeAdmin') };
     },
@@ -173,28 +175,29 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
       const found = (await col('colleges').where('pilot', '==', true).get()).docs;
       const rows = await Promise.all(
         found.map(async (c) => {
-          const [sub, classDocs, groupDocs, invites, payments] = await Promise.all([
-            col('subscriptions').doc(c.id).get(),
+          const [subs, classDocs, groupDocs, invites, invoices] = await Promise.all([
+            col('subscriptions').where('collegeId', '==', c.id).get(),
             classesOf(c.id),
             groupsOf(c.id),
             col('lecturerInvites').where('collegeId', '==', c.id).get(),
-            col('payments').where('collegeId', '==', c.id).get(),
+            col('invoices').where('collegeId', '==', c.id).get(),
           ]);
+          const sub = subs.docs.find((d) => d.get('source') === 'pilot');
           const people = await peopleOf(c.id, classDocs, groupDocs);
           const [admins, lecturers, students] = await Promise.all([named(people.admins), named(people.lecturers), named(people.students)]);
           return {
             id: c.id,
             name: c.get('name') || '',
             startedAt: toMillis(c.get('pilotStartedAt')) ?? null,
-            endsAt: sub.exists ? toMillis(sub.get('endsAt')) : null,
-            stopped: !sub.exists || sub.get('status') === 'revoked',
+            endsAt: sub ? toMillis(sub.get('endsAt')) : null,
+            stopped: !sub || ['suspended', 'cancelled', 'expired'].includes(sub.get('status')),
             admins,
             invited: invites.docs.map((d) => ({ email: d.id, role: d.get('role') || 'lecturer', emailed: Boolean(d.get('emailed')) })),
             lecturers,
             students,
             classes: classDocs.length,
             workspaces: groupDocs.length,
-            payments: payments.size,
+            payments: invoices.size,
           };
         })
       );
@@ -262,10 +265,12 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         if (profile.exists && wiped.has(profile.get('groupId'))) await ref.update({ groupId: null });
       }
 
-      const [invites, payments] = await Promise.all([
+      const [invites, payments, subs] = await Promise.all([
         col('lecturerInvites').where('collegeId', '==', collegeId).get(),
-        col('payments').where('collegeId', '==', collegeId).get(),
+        col('invoices').where('collegeId', '==', collegeId).get(),
+        col('subscriptions').where('collegeId', '==', collegeId).get(),
       ]);
+      for (const d of subs.docs) await db.recursiveDelete(d.ref); // with its students and reservations
       await db.recursiveDelete(col('usage').doc(collegeId));
       await deleteFeedback(db, 'collegeId', collegeId); // PEER-54
       const domain = college.emailDomain ? col('collegeDomains').doc(college.emailDomain) : null;
@@ -275,7 +280,6 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
         ...[...invites.docs, ...payments.docs].map((d) => (b) => b.delete(d.ref)),
         ...journalDeletes(db, payments.docs), // PEER-72
         ...(held?.exists && held.get('collegeId') === collegeId ? [(b) => b.delete(domain)] : []),
-        (b) => b.delete(col('subscriptions').doc(collegeId)),
         (b) => b.set(auditRef(), auditEntry(actor, 'Pilot removed', { target: college.name, reason, details: { collegeId, everyone, ...counts } })),
       ]);
       await db.recursiveDelete(col('colleges').doc(collegeId));
@@ -283,19 +287,43 @@ export function pilotMethods({ db, auth, fail, auditRef, auditEntry, now, makeCo
     },
 
     /**
-     * Delete every answered payment, for when they were all tests. Payments still waiting stay.
-     * `count` is how many the super admin was shown: if that changed, nothing is deleted.
+     * PEER-73: delete the billing records of the model before word pools: old plans, subscriptions,
+     * payments and their journal keys, lecturer seats, check counters and paid one-document checks.
+     * All of them were tests. The audit log stays.
      */
-    async clearPayments({ count, reason }, actor) {
-      const { docs } = await col('payments').where('status', 'in', ['approved', 'rejected']).get();
-      if (docs.length !== count) fail(409, 'PAYMENTS_CHANGED');
-      const total = docs.reduce((sum, d) => sum + (d.get('status') === 'approved' ? Number(d.get('amount')) || 0 : 0), 0);
-      await commitAll([
-        (b) => b.set(auditRef(), auditEntry(actor, 'Test payments deleted', { target: `${count} payments · Nu. ${total}`, reason, details: { count, total } })),
-        ...docs.map((d) => (b) => b.delete(d.ref)),
-        ...journalDeletes(db, docs), // PEER-72: test journal numbers can be sent again
+    async clearLegacy({ reason }, actor) {
+      const counts = { plans: 0, subscriptions: 0, payments: 0, seats: 0, counters: 0, checks: 0 };
+      const [plans, subs, payments, seats, checks] = await Promise.all([
+        col('plans').get(),
+        col('subscriptions').get(),
+        col('payments').get(),
+        db.collectionGroup('seats').get(),
+        db.collectionGroup('aiChecks').get(),
       ]);
-      return { deleted: count, total };
+      const oldPlans = plans.docs.filter((d) => d.get('pricePerStudent') == null);
+      const oldSubs = subs.docs.filter((d) => d.get('kind') !== 'semester');
+      counts.plans = oldPlans.length;
+      counts.subscriptions = oldSubs.length;
+      counts.payments = payments.size;
+      counts.seats = seats.size;
+      counts.checks = checks.size;
+      for (const usage of await col('usage').listDocuments()) {
+        for (const name of ['periods', 'years']) {
+          const part = usage.collection(name);
+          if (!(await part.limit(1).get()).empty) {
+            counts.counters += 1;
+            await db.recursiveDelete(part);
+          }
+        }
+      }
+      for (const d of oldSubs) await db.recursiveDelete(d.ref);
+      await commitAll([
+        ...[...oldPlans, ...payments.docs, ...seats.docs, ...checks.docs].map((d) => (b) => b.delete(d.ref)),
+        ...journalDeletes(db, payments.docs),
+        (b) => b.set(col('paymentSettings').doc('current'), { graceDays: FieldValue.delete(), checkPrice: FieldValue.delete(), paymentApps: FieldValue.delete(), verificationMessage: FieldValue.delete() }, { merge: true }),
+        (b) => b.set(auditRef(), auditEntry(actor, 'Old billing records deleted', { target: Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(' · '), reason, details: counts })),
+      ]);
+      return counts;
     },
 
     // ── the pilot's own admin: students ────────────────────────────────────────────────────

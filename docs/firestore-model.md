@@ -46,8 +46,7 @@ Only the backend writes these (`backend/src/submissions`):
 | `collegeId` | Made under this institution's plan, so the group can hand in and use the AI check. Empty: a free workspace, for writing only |
 | `submission` | `{ status: running or done, by, byName, at, type, itemId, name, reportId, auto }`. A group hands in once; `auto` is true when the deadline job did it |
 | `recheck` | The lecturer's one extra AI check: `{ status, by, at, reportId }` |
-| `paidChecks` | AI checks paid for without a plan, one per document: `{ [fileId]: { status: pending, ready, running, used or rejected, paymentId, reason } }`. They only check; they never hand in. The report is in `groups/{id}/aiChecks/{paymentId}`, which only the backend reads. While one is pending, ready or running, that document can't be deleted |
-| `openChecks` | How many of `paidChecks` are pending, ready or running. The workspace can't be deleted while it is above 0 |
+| `paidChecks`, `openChecks` | Left from the paid single checks sold until PEER-73. Nothing sets them any more; clients still can't write them |
 | `submittedToLecturers` | The lecturers who can read the workspace, filled when it is handed in |
 
 ### Deadline fields on `groups/{id}`
@@ -90,19 +89,21 @@ PEER-37: lecturers edit and delete modules, announcements, assignments and empty
 | Collection | Status | Holds | Read by |
 |---|---|---|---|
 | `colleges/{id}` | Used | `name`, `type` (college, university or school), `emailDomain` (optional), `slug`, `currentLicence`, `adminUids` | super admin, that college's admin |
-| `colleges/{id}/licences/{id}` | Used, behind `licensing_enabled` (off) | `plan`, `seats`, `monthlyAiBudgetUsd`, `startsOn`, `endsOn`. Setting a licence adds one. A record only: nothing that allows or refuses anything reads it; access comes from `subscriptions` and `seats` | super admin, that college's admin |
+| `colleges/{id}/licences/{id}` | Used, behind `licensing_enabled` (off) | `plan`, `seats`, `monthlyAiBudgetUsd`, `startsOn`, `endsOn`. Setting a licence adds one. A record only: nothing that allows or refuses anything reads it; access comes from `subscriptions` | super admin, that college's admin |
 | `collegeSlugs/{slug}` | Used | which college has the slug | backend |
 | `collegeDomains/{domain}` | Used | which college an email domain belongs to | backend |
-| `colleges/{id}/seats/{uid}` | Used | lecturer seats, given in a transaction | super admin, that college's admin |
 | `collegeRequests/{uid}` | Used | someone asking to register their institution: `type`, `name`, `emailDomain`, `position`, `lecturers`, `students`, `note`, `status` (`pending`, `approved`, `rejected`), `reason`. One per person; approving it makes the institution and its admin | that person, super admin |
 | `colleges/{id}/students/{uid}` | Used | who joined a pilot by invitation (PEER-52): `name`, `email`, `joinedAt`. The pilot itself is `pilot` and `pilotStartedAt` on `colleges/{id}` | nobody (backend only) |
 | `lecturerInvites/{email}` | Used | `role` (`lecturer`; in a pilot also `collegeAdmin` or `student`, with `classId`), `collegeId`, `collegeName`, `invitedBy`, `emailed`, `emailedAt` (last sent; the college admin can send it again, PEER-36). One open invitation per address; deleted when accepted | super admin, that college's admin |
-| `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId`. `paymentSettings/current` also has `paymentApps` (the apps payers may choose; a payment naming another is refused) and `updatedBy`, `updatedByName`, `updatedAt` (PEER-36) | see `firestore.rules` |
-| `paymentJournals/{JOURNAL}` | Used (PEER-72) | `paymentId`, `collegeId` (empty for one AI check), `at`. Made in the same transaction as the payment, so one bank journal number is used once even when two are sent at the same moment. Deleted with the payment (test payments cleared, a pilot removed) | nobody (backend only) |
-| `users/{uid}/notifications/plan_{collegeId}_{endsMs}_{stage}` | Used (PEER-72) | a college admin's reminder that the plan ends within a week (`week`), within a day (`day`) or has ended (`ended`); written by `backend/src/jobs/planReminders` once per stage and end date | that admin |
-| `usage/{collegeId}/months/{yyyy-mm}` | Used | AI checks taken (`checks`, `byLecturer`), and work handed in with and without a check (`checked`, `unchecked`). Checks are taken in a transaction before a paid service is called | super admin, that college's admin |
-| `usage/{collegeId}/periods/{start}-{n}` | Used | AI checks taken in one month of the plan, counted from the day it started. This is what the limit is compared with | nobody (backend only) |
-| `usage/{collegeId}/years/{yyyy}` and its `students/{uid}` | Used | how many students the plan covered this calendar year. Each counts once, when they first join an assignment | nobody (backend only) |
+| `plans/{id}` | Used (PEER-73) | `name`, `pricePerStudent`, `wordsPerStudent`, `extraPer1000` (top-up price, or null), `semesterStart`, `semesterEnd` (suggested dates), `maxStudents`, `archived` | super admin |
+| `subscriptions/{id}` | Used (PEER-73) | `kind: 'semester'`, `collegeId`, `collegeName`, `plan` (a copy, so editing the plan never changes it), `seats`, `startsAt`, `endsAt` (exclusive), `status` (`pending` until its invoice is paid, then `active`; `suspended`, `cancelled`, `expired`), `wordsTotal`, `wordsUsed`, `wordsReserved`, `studentsCounted`, `warned`, `invoice`, `renewsFrom`, `source` (`invoice` or `pilot`) | super admin, that college's admin |
+| `subscriptions/{id}/students/{uid}`, `/reservations/{id}` | Used (PEER-73) | the students counted against the seats; words reserved for a check (`reserved`, `final`, `released`) | nobody (backend only) |
+| `invoices/{PL-yyyy-nnnn}` | Used (PEER-73) | `kind` (`subscription`, `topup`, `seats`), `collegeId`, `collegeName`, `subscriptionId`, `planId`, `planName`, `period`, `lines`, `totalNu`, `words`, `seats`, `status` (`unpaid`, `paid`, `void`), `issuedAt`, `dueOn`, `issuedBy`, `payment` (`amountNu`, `paidOn`, `bankRef`, `recordedBy`), `voidReason`. No tax lines | super admin, that college's admin |
+| `counters/invoices` | Used (PEER-73) | how many invoices were issued each year, for the next number | nobody (backend only) |
+| `paymentSettings/current` | Used | `accountName`, `accountNumber`, `bank`, `dueDays`, `invoiceNote`, `refundPolicy`, `updatedBy`, `updatedByName`, `updatedAt` | see `firestore.rules` |
+| `paymentJournals/{REF}` | Used (PEER-72, PEER-73) | `invoice`, `collegeId`, `at`. Made in the same transaction as recording an invoice's payment, so one bank reference pays one invoice. Deleted with a pilot | nobody (backend only) |
+| `users/{uid}/notifications/plan_{collegeId}_{endsMs}_{stage}` | Used (PEER-72) | a college admin's reminder that the subscription ends within a week (`week`), within a day (`day`) or has ended (`ended`); written by `backend/src/jobs/planReminders` once per stage and end date | that admin |
+| `usage/{collegeId}/months/{yyyy-mm}` | Used | AI-check words used (`words`, `byLecturer`, `byCourse`), and work handed in with and without a check (`checked`, `unchecked`) | super admin, that college's admin |
 | `auditLog/{id}` | Used | `at`, `actorUid`, `actorName`, `action`, `target`, `reason`, `details`, `collegeIds` (the institutions it is about, PEER-36; older entries have none). **Write-once**, backend only | super admin; a college admin reads its own entries through `GET /api/college/activity` |
 
 ## From the old PostgreSQL tables
@@ -132,7 +133,6 @@ In `firestore.indexes.json`:
 |---|---|---|
 | `groups` | `locked`, `deadlineAt` | the deadline job and reminders |
 | `assignments` | `courseId`, `deadline` | a module's assignments and the next one due |
-| `payments` | `status`, `reviewedAt`, `amount` | revenue per month |
-| `payments` | `status`, `amount` | the total waiting for checking |
+| `payments` | `status`, `reviewedAt`, `amount` and `status`, `amount` | left from before PEER-73; nothing queries them any more |
 | `auditLog` | `collegeIds` (array-contains), `at` desc | a college admin's activity log (PEER-36) |
 | `submissions`, `reports` | unchanged | existing screens |

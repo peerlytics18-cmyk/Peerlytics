@@ -8,7 +8,7 @@
 // sleeping host wakes, the first run finds every deadline that was missed.
 import { DEFAULT_TIMEZONE, effectiveDeadlineMs, isDue } from './time.js';
 import { dueGroups } from './queries.js';
-import { checksPerSubmission } from '../../billing/usage.js';
+import { wordsPerSubmission } from '../../billing/meter.js';
 import { isDone, isRunning } from '../../submissions/store.js';
 import { hideGradesOnHandIn } from '../../grades/store.js';
 import { AUTO_SUBMITTER, reportIdOf, submitItem } from '../../submissions/write.js';
@@ -84,7 +84,7 @@ export async function processGroup({ db, groupId, group, analyze, nowMs, timeZon
   try {
     const handsIn = Boolean(group.collegeId) && !isDone(group.submission);
     const files = handsIn ? (await groupRef.collection('files').get()).docs : [];
-    let budget = checksPerSubmission(); // many files can't cost more than one long submission
+    let budget = wordsPerSubmission(); // many files can't cost more than one long submission
     let reportId = null;
     const submittedFileIds = [];
     const skippedFileIds = [];
@@ -99,7 +99,7 @@ export async function processGroup({ db, groupId, group, analyze, nowMs, timeZon
       (result.submitted ? submittedFileIds : skippedFileIds).push(file.id);
       if (!result.submitted) continue;
       reportId ??= result.reportId;
-      budget -= result.checks;
+      budget -= result.words;
     }
     await lockGroup({ db, groupId, nowMs, timeZone, submittedFileIds, skippedFileIds, reportId });
     log(`[deadlines] locked ${groupId}: submitted ${submittedFileIds.length}, skipped ${skippedFileIds.length}`);

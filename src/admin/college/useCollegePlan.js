@@ -1,37 +1,30 @@
-// The college's subscription, payments and payment settings, live from Firestore.
+// PEER-73: the institution's semester subscriptions and invoices, live from Firestore. The rules
+// let a college admin read only their own (the queries filter by collegeId).
 import { useMemo } from 'react';
-import {
-  subscribeCollege,
-  subscribeCollegePayments,
-  subscribeCollegeSeats,
-  subscribePaymentSettings,
-  subscribeSubscription,
-} from '../../firebase/firestoreService';
-import { subscriptionState, toMillis } from '../../utils/billing.js';
+import { subscribeCollege, subscribeCollegeInvoices, subscribeCollegeSubscriptions } from '../../firebase/firestoreService';
+import { toMillis } from '../../utils/billing.js';
+import { currentSubscription, withState } from '../billingLogic';
 import { useLive } from '../ui';
 
-export function useCollegePlan(collegeId) {
-  const college = useLive((cb) => (collegeId ? subscribeCollege(collegeId, cb) : (cb(null), () => {})), [collegeId]);
-  const sub = useLive((cb) => (collegeId ? subscribeSubscription(collegeId, cb) : (cb(null), () => {})), [collegeId]);
-  const payments = useLive((cb) => (collegeId ? subscribeCollegePayments(collegeId, cb) : (cb([]), () => {})), [collegeId]);
-  const seats = useLive((cb) => (collegeId ? subscribeCollegeSeats(collegeId, cb) : (cb([]), () => {})), [collegeId]);
-  const settings = useLive((cb) => subscribePaymentSettings(cb), []);
+const none = (empty) => (cb) => (cb(empty), () => {});
 
-  const graceDays = Number(settings.data?.graceDays) || 0;
-  const sorted = useMemo(
-    () => [...(payments.data || [])].sort((a, b) => (toMillis(b.submittedAt) ?? Infinity) - (toMillis(a.submittedAt) ?? Infinity)),
-    [payments.data]
+export function useCollegePlan(collegeId) {
+  const college = useLive((cb) => (collegeId ? subscribeCollege(collegeId, cb) : none(null)(cb)), [collegeId]);
+  const subs = useLive((cb) => (collegeId ? subscribeCollegeSubscriptions(collegeId, cb) : none([])(cb)), [collegeId]);
+  const invoices = useLive((cb) => (collegeId ? subscribeCollegeInvoices(collegeId, cb) : none([])(cb)), [collegeId]);
+
+  const semesters = useMemo(() => (subs.data || []).filter((s) => s.kind === 'semester'), [subs.data]);
+  const sortedInvoices = useMemo(
+    () => (invoices.data || []).map((i) => ({ ...i, number: i.number || i.id })).sort((a, b) => (toMillis(b.issuedAt) ?? 0) - (toMillis(a.issuedAt) ?? 0)),
+    [invoices.data]
   );
   return {
-    loading: college.loading || sub.loading || payments.loading || settings.loading,
-    error: college.error || sub.error || payments.error || settings.error,
+    loading: college.loading || subs.loading || invoices.loading,
+    error: college.error || subs.error || invoices.error,
     college: college.data,
-    subscription: sub.data,
-    seatsUsed: (seats.data || []).length,
-    state: subscriptionState(sub.data, { graceDays }),
-    payments: sorted,
-    pendingPayment: sorted.find((p) => p.status === 'pending') || null,
-    settings: settings.data,
-    graceDays,
+    subscriptions: semesters.map((s) => withState(s)),
+    current: currentSubscription(semesters),
+    invoices: sortedInvoices,
+    unpaid: sortedInvoices.filter((i) => i.status === 'unpaid'),
   };
 }

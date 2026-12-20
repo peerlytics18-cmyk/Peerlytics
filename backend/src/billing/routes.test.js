@@ -54,22 +54,33 @@ async function call(method, path, { token, body } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, body: await res.json() };
+  const text = await res.text();
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { parsed = { text }; }
+  return { status: res.status, body: parsed };
 }
+
+const PLAN = { name: 'Semester', pricePerStudent: 250, wordsPerStudent: 3_000, extraPer1000: 60, semesterStart: '2027-02-15', semesterEnd: '2027-06-30', maxStudents: null };
+const SUB = { collegeId: 'cst', planId: 'p1', seats: 120, startOn: '2027-02-15', endOn: '2027-06-30' };
 
 const SUPER_ROUTES = [
   ['POST', '/api/billing/users/u1/reset-two-step', { reason: 'Lost their phone' }],
   ['PATCH', '/api/billing/colleges/cst', { name: 'CST', type: 'college', emailDomain: 'cst.edu.bt' }],
   ['POST', '/api/billing/colleges/cst/remove', { reason: 'Closed down' }],
-  ['POST', '/api/billing/payments/p1/approve', {}],
-  ['POST', '/api/billing/payments/p1/reject', { reason: 'Journal number not found.' }],
-  ['POST', '/api/billing/subscriptions/grant', { collegeId: 'cst', planId: 'p', days: 14, reason: 'Pilot' }],
-  ['POST', '/api/billing/subscriptions/cst/extend', {}],
-  ['POST', '/api/billing/subscriptions/cst/revoke', { reason: 'Refunded' }],
-  ['POST', '/api/billing/plans', { name: 'College', price: 25000, days: 365, seats: 20, students: 400, aiPerMonth: 4000 }],
-  ['PUT', '/api/billing/plans/p1', { name: 'College', price: 26000, days: 365, seats: 20, students: 400, aiPerMonth: 4000, hidden: true }],
+  ['POST', '/api/billing/plans', PLAN],
+  ['PUT', '/api/billing/plans/p1', { ...PLAN, pricePerStudent: 300 }],
+  ['POST', '/api/billing/plans/p1/archive', { archived: true }],
   ['DELETE', '/api/billing/plans/p1', undefined],
-  ['PUT', '/api/billing/settings', { accountName: 'Peerlytics', accountNumber: '200 123 456', bank: 'Bank of Bhutan', verificationMessage: 'Within 1 working day', graceDays: 7, refundPolicy: 'Within 7 days.' }],
+  ['POST', '/api/billing/subscriptions', SUB],
+  ['POST', '/api/billing/subscriptions/s1/renew', { startOn: '2027-07-01', endOn: '2027-12-15' }],
+  ['POST', '/api/billing/subscriptions/s1/top-up', { words: 50_000 }],
+  ['POST', '/api/billing/subscriptions/s1/seats', { seats: 20 }],
+  ['POST', '/api/billing/subscriptions/s1/suspend', { reason: 'Payment bounced' }],
+  ['POST', '/api/billing/subscriptions/s1/resume', { reason: 'Paid again' }],
+  ['POST', '/api/billing/subscriptions/s1/cancel', { reason: 'Changed their mind' }],
+  ['POST', '/api/billing/invoices/PL-2026-0001/pay', { amountNu: 30_000, paidOn: '2026-11-05', bankRef: 'jn84111520' }],
+  ['POST', '/api/billing/invoices/PL-2026-0001/void', { reason: 'Wrong number of students' }],
+  ['PUT', '/api/billing/settings', { accountName: 'Peerlytics', accountNumber: '200 123 456', bank: 'Bank of Bhutan', refundPolicy: 'Within 7 days.' }],
   ['POST', '/api/billing/colleges', { name: 'College of Science and Technology', emailDomain: 'cst.edu.bt' }],
   ['POST', '/api/billing/college-requests/u1/approve', {}],
   ['POST', '/api/billing/college-requests/u1/reject', { reason: 'Not an institution.' }],
@@ -78,9 +89,9 @@ const SUPER_ROUTES = [
   ['PATCH', '/api/billing/users/u1', { name: 'Pema Choden' }],
   ['POST', '/api/billing/users/u1/delete', { reason: 'Duplicate account' }],
   ['GET', '/api/billing/pilots'],
-  ['POST', '/api/billing/pilots', { name: 'Pilot College', email: 'head@x.bt', seats: 5, students: 50, aiPerMonth: 10, days: 30 }],
+  ['POST', '/api/billing/pilots', { name: 'Pilot College', email: 'head@x.bt', seats: 50, wordsPerStudent: 2_000, days: 30 }],
   ['POST', '/api/billing/pilots/p1/remove', { reason: 'Finished' }],
-  ['POST', '/api/billing/payments/clear', { confirm: 'DELETE', count: 2, reason: 'All tests' }],
+  ['POST', '/api/billing/legacy/clear', { confirm: 'DELETE', reason: 'All tests' }],
 ];
 
 const COLLEGE_ROUTES = [
@@ -99,11 +110,8 @@ const COLLEGE_ROUTES = [
   ['PATCH', '/api/college/lecturers/le-1', { name: 'Karma Wangdi' }],
   ['POST', '/api/college/lecturers/le-1/delete', { reason: 'Left the college' }],
   ['POST', '/api/college/former-lecturers/le-0/hand-over', { reason: 'Lecturer left', successorId: 'le-1' }],
-  ['PUT', '/api/college/seats/le'],
-  ['DELETE', '/api/college/seats/le'],
   ['GET', '/api/college/courses'],
   ['GET', '/api/college/usage'],
-  ['POST', '/api/college/payments', { planId: 'p1', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mPAY (BNB)', paidOn: '2026-11-05' }],
 ];
 
 const REGISTRATION = { type: 'school', name: 'Yangchenphug HSS', emailDomain: '', position: 'Vice principal', lecturers: 40, students: 900 };
@@ -148,17 +156,13 @@ describe('PEER-54', () => {
 });
 
 describe('access', () => {
-  test('a student asks about and pays for the AI check of one document, named by its id', async () => {
-    const PAY = { fileId: 'f1', reference: 'PL-7KQD', journalNo: 'JN55500011', amount: 100, method: 'TPay (T Bank)', paidOn: '2026-11-15' };
-    for (const token of ['super', 'college', 'lecturer']) assert.equal((await call('GET', '/api/groups/g1/ai-check?fileId=f1', { token })).status, 403, token);
-    assert.equal((await call('GET', '/api/groups/g1/ai-check', { token: 'student' })).body.code, 'INVALID_BODY');
-    assert.equal((await call('GET', '/api/groups/g1/ai-check?fileId=../x', { token: 'student' })).body.code, 'INVALID_BODY');
-    assert.equal((await call('GET', '/api/groups/g1/ai-check?fileId=f1', { token: 'student' })).status, 200);
-    const { fileId, ...noFile } = PAY;
-    assert.equal(fileId, 'f1');
-    assert.equal((await call('POST', '/api/groups/g1/ai-check/payment', { token: 'student', body: noFile })).body.code, 'INVALID_BODY');
-    assert.equal((await call('POST', '/api/groups/g1/ai-check/payment', { token: 'student', body: PAY })).status, 201);
-    assert.deepEqual(calls.map(({ method, args }) => [method, args[1], args[2]]), [['checkInfo', 'g1', 'f1'], ['buyCheck', 'g1', PAY]]);
+  test('PEER-73: students cannot buy a check, and college admins cannot pay or change billing', async () => {
+    assert.equal((await call('GET', '/api/groups/g1/ai-check?fileId=f1', { token: 'student' })).status, 404);
+    assert.equal((await call('POST', '/api/groups/g1/ai-check/payment', { token: 'student', body: {} })).status, 404);
+    assert.equal((await call('POST', '/api/college/payments', { token: 'college', body: {} })).status, 404);
+    assert.equal((await call('PUT', '/api/college/seats/le', { token: 'college' })).status, 404);
+    assert.equal((await call('POST', '/api/billing/subscriptions', { token: 'college', body: SUB })).status, 403);
+    assert.equal(calls.length, 0);
   });
 
   test('only a free account may ask to register an institution, and says nothing about its own status', async () => {
@@ -270,12 +274,12 @@ describe('accounts (PEER-35)', () => {
 });
 
 describe('validation', () => {
-  test('reasons are required for reject, revoke, grant, appoint and suspend', async () => {
+  test('reasons are required for suspend, resume, cancel, void, appoint and suspending a user', async () => {
     const cases = [
-      ['POST', '/api/billing/payments/p1/reject', {}],
-      ['POST', '/api/billing/payments/p1/reject', { reason: ' ' }],
-      ['POST', '/api/billing/subscriptions/cst/revoke', {}],
-      ['POST', '/api/billing/subscriptions/grant', { collegeId: 'cst', planId: 'p', days: 14 }],
+      ['POST', '/api/billing/subscriptions/s1/suspend', {}],
+      ['POST', '/api/billing/subscriptions/s1/resume', { reason: ' ' }],
+      ['POST', '/api/billing/subscriptions/s1/cancel', {}],
+      ['POST', '/api/billing/invoices/PL-2026-0001/void', {}],
       ['POST', '/api/billing/colleges/c1/admins', { email: 'head@cst.edu.bt' }],
       ['POST', '/api/billing/users/u1/suspension', { suspended: true }],
     ];
@@ -288,19 +292,25 @@ describe('validation', () => {
 
   test('bodies are strict and checked', async () => {
     const cases = [
-      ['POST', '/api/billing/plans', { name: 'X', price: -1, days: 1, seats: 1, students: 400, aiPerMonth: 0 }],
-      ['POST', '/api/billing/plans', { name: 'College', price: 1, days: 1, seats: 1, students: 400, aiPerMonth: 0, extra: 1 }],
-      ['PUT', '/api/billing/settings', { accountName: 'A', graceDays: 99 }],
+      ['POST', '/api/billing/plans', { ...PLAN, pricePerStudent: -1 }],
+      ['POST', '/api/billing/plans', { ...PLAN, extra: 1 }],
+      ['POST', '/api/billing/plans', { ...PLAN, semesterEnd: null }], // both dates or neither
+      ['POST', '/api/billing/plans', { ...PLAN, semesterEnd: '2027-01-01' }], // ends before it starts
+      ['POST', '/api/billing/plans', { ...PLAN, wordsPerStudent: 50 }],
+      ['POST', '/api/billing/subscriptions', { ...SUB, seats: 0 }],
+      ['POST', '/api/billing/subscriptions', { ...SUB, endOn: '2027-01-01' }],
+      ['POST', '/api/billing/subscriptions', { ...SUB, startOn: '2027-01-01', endOn: '2030-01-01' }], // over two years
+      ['POST', '/api/billing/subscriptions', { ...SUB, status: 'active' }],
+      ['POST', '/api/billing/subscriptions/s1/top-up', { words: 0 }],
+      ['POST', '/api/billing/invoices/PL-2026-0001/pay', { amountNu: 30_000, paidOn: '5 Nov', bankRef: 'JN1234' }],
+      ['POST', '/api/billing/invoices/PL-2026-0001/pay', { amountNu: 30_000, paidOn: '2026-11-05', bankRef: 'x' }],
+      ['POST', '/api/billing/invoices/PL-2026-0001/pay', { amountNu: -1, paidOn: '2026-11-05', bankRef: 'JN1234' }],
+      ['PUT', '/api/billing/settings', { accountName: 'A', graceDays: 7 }],
       ['POST', '/api/billing/colleges', { name: 'CST', emailDomain: 'not a domain' }],
     ];
     for (const [method, path, body] of cases) {
       const r = await call(method, path, { token: 'super', body });
       assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(body));
-    }
-    const pay = { planId: 'p1', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mPAY (BNB)', paidOn: '2026-11-05' };
-    for (const bad of [{ reference: 'ABC' }, { journalNo: 'x' }, { method: '' }, { method: 'x'.repeat(61) }, { paidOn: '5 Nov' }, { collegeId: 'other' }, { screenshotPath: 'payments/ca/x.png' }]) {
-      const r = await call('POST', '/api/college/payments', { token: 'college', body: { ...pay, ...bad } });
-      assert.deepEqual([r.status, r.body.code], [400, 'INVALID_BODY'], JSON.stringify(bad));
     }
     assert.equal(calls.length, 0);
   });
@@ -311,15 +321,26 @@ describe('validation', () => {
   });
 
   test('bad ids are 404', async () => {
-    const r = await call('POST', '/api/billing/payments/a%20b/approve', { token: 'super', body: {} });
-    assert.deepEqual([r.status, r.body.code], [404, 'NOT_FOUND']);
+    for (const path of ['/api/billing/subscriptions/a%20b/suspend', '/api/billing/invoices/INV-1/void', '/api/billing/invoices/PL-2026-1/void']) {
+      const r = await call('POST', path, { token: 'super', body: { reason: 'A reason' } });
+      assert.deepEqual([r.status, r.body.code], [404, 'NOT_FOUND'], path);
+    }
+  });
+
+  test('PEER-73: the bank reference is upper-cased and the plan dates default to none', async () => {
+    await call('POST', '/api/billing/invoices/PL-2026-0001/pay', { token: 'super', body: { amountNu: 1, paidOn: '2026-11-05', bankRef: ' jn-84111520 ' } });
+    await call('POST', '/api/billing/plans', { token: 'super', body: { name: 'Plain', pricePerStudent: 100, wordsPerStudent: 1_000 } });
+    assert.deepEqual(calls.map((c) => c.args.slice(0, 2)), [
+      ['PL-2026-0001', { amountNu: 1, paidOn: '2026-11-05', bankRef: 'JN-84111520' }],
+      [{ name: 'Plain', pricePerStudent: 100, wordsPerStudent: 1_000, extraPer1000: null, semesterStart: null, semesterEnd: null, maxStudents: null }, calls[1].args[1]],
+    ]);
   });
 });
 
 describe('errors', () => {
   test('store errors keep their status and code', async () => {
     failWith = new StoreError(409, 'ALREADY_REVIEWED');
-    const r = await call('POST', '/api/billing/payments/p1/approve', { token: 'super', body: {} });
+    const r = await call('POST', '/api/billing/invoices/PL-2026-0001/void', { token: 'super', body: { reason: 'Not needed' } });
     assert.deepEqual([r.status, r.body.code], [409, 'ALREADY_REVIEWED']);
   });
 
@@ -391,13 +412,14 @@ describe('the college admin filters usage and activity (PEER-51)', () => {
   });
 });
 
-test('pilots: deleting payments needs the word and the number; a pilot has limits (PEER-52)', async () => {
+test('pilots and old records: deleting needs the word and a reason; a pilot has limits (PEER-52, PEER-73)', async () => {
   const bad = [
-    ['/api/billing/payments/clear', { count: 2, reason: 'All tests' }],
-    ['/api/billing/payments/clear', { confirm: 'delete', count: 2, reason: 'All tests' }],
-    ['/api/billing/payments/clear', { confirm: 'DELETE', reason: 'All tests' }],
+    ['/api/billing/legacy/clear', { reason: 'All tests' }],
+    ['/api/billing/legacy/clear', { confirm: 'delete', reason: 'All tests' }],
+    ['/api/billing/legacy/clear', { confirm: 'DELETE' }],
     ['/api/billing/pilots/p1/remove', {}],
-    ['/api/billing/pilots', { name: 'Pilot', email: 'head@x.bt', seats: 5, students: 50, aiPerMonth: 10, days: 400 }],
+    ['/api/billing/pilots', { name: 'Pilot', email: 'head@x.bt', seats: 50, wordsPerStudent: 2_000, days: 400 }],
+    ['/api/billing/pilots', { name: 'Pilot', email: 'head@x.bt', seats: 50, students: 50, aiPerMonth: 10, days: 30 }],
   ];
   for (const [path, body] of bad) {
     const r = await call('POST', path, { token: 'super', body });

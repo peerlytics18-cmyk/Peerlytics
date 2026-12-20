@@ -2200,7 +2200,6 @@ const PeerlyticsDashboard = () => {
                 canSubmit={Boolean(groupMeta?.collegeId)}
                 tasksWeight={groupMeta?.rubric?.tasks ?? DEFAULT_RUBRIC.tasks}
                 wordGoal={cleanWordGoal(groupMeta?.wordGoal)}
-                paidChecks={groupMeta?.paidChecks || null}
                 individual={groupMeta?.individual === true}
                 canInvite={!groupMeta?.assignmentId}
                 submission={groupMeta?.submission || null}

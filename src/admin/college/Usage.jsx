@@ -1,12 +1,13 @@
-// College admin: AI checks for a month or a longer period, for everyone or one lecturer (PEER-51),
-// against the plan's monthly limit. The numbers shown are worked out in reportFilters.js.
+// College admin: AI-check words for a month or a longer period, for everyone or one lecturer
+// (PEER-51, PEER-73), by module, against the semester's pool. The numbers come from reportFilters.js.
 import React, { useState } from 'react';
 import { collegeApi } from '../../api';
-import { WORDS_PER_CHECK, monthKey } from '../../utils/billing.js';
+import { monthKey } from '../../utils/billing.js';
+import { day, words } from '../billingLogic';
 import { downloadCsv } from '../csv';
 import { USAGE_CSV_COLUMNS, usageCsvRows, usageMonths, usageView } from '../reportFilters';
 import Icon from '../icons';
-import { Button, Card, Empty, ErrorNote, FilterSelect, Kpi, Loading, Meter, Page, formatDate, useApi } from '../ui';
+import { Button, Card, Empty, ErrorNote, FilterSelect, Kpi, Loading, Meter, Page, useApi } from '../ui';
 
 const PERIODS = [
   { id: '3m', label: 'Last 3 months' },
@@ -34,7 +35,7 @@ function Bars({ rows }) {
       {rows.map((r) => (
         <div className="hb" key={r.id}>
           <span>{r.name}</span>
-          <Meter value={r.count} max={top} warnAt={2} label={`${r.name}: ${r.count} AI checks`} />
+          <Meter value={r.count} max={top} warnAt={2} label={`${r.name}: ${words(r.count)}`} />
           <span className="num" style={{ textAlign: 'right' }}>{r.count.toLocaleString('en-IN')}</span>
         </div>
       ))}
@@ -54,7 +55,7 @@ export default function Usage() {
   const filtered = one || period !== months[0];
   const when = from === to ? monthName(from) : `${monthName(from)} to ${monthName(to)}`;
 
-  // Someone picked stays in the list when they have no checks in the next period.
+  // Someone picked stays in the list when they used no words in the next period.
   const people = (u?.byLecturer || []).map((l) => ({ id: l.uid, name: l.name }));
   if (one && !people.some((p) => p.id === who.uid)) people.push({ id: who.uid, name: who.name });
   people.sort((a, b) => a.name.localeCompare(b.name));
@@ -63,7 +64,7 @@ export default function Usage() {
   return (
     <Page
       title="Usage"
-      intro={`AI checks your lecturers' students used. One check covers up to ${WORDS_PER_CHECK.toLocaleString('en-IN')} words. When they run out, students can still submit and lecturers grade by hand.`}
+      intro="AI-check words your students’ hand-ins used: the words sent to the AI detector and the writing analysis. When they run out, work is still handed in, without the AI check."
       actions={<Button variant="secondary" onClick={() => downloadCsv('peerlytics-usage', csv, USAGE_CSV_COLUMNS)} disabled={usage.loading || csv.length === 0}><Icon name="download" size={18} /> Export CSV</Button>}
     >
       <div className="stack" style={{ gap: 18 }}>
@@ -87,29 +88,45 @@ export default function Usage() {
         ) : (
           <>
             <div className="grid3">
-              <Kpi label={one ? `AI checks for ${who.name}` : 'AI checks'} value={view.checks.toLocaleString('en-IN')} detail={one ? `of ${u.checks.toLocaleString('en-IN')} · ${when}` : when} />
+              <Kpi label={one ? `Words for ${who.name}` : 'AI-check words used'} value={view.words.toLocaleString('en-IN')} detail={one ? `of ${u.words.toLocaleString('en-IN')} · ${when}` : when} />
               {/* These two are counted for the institution only, so a lecturer can't narrow them. */}
               <Kpi label="Work checked by AI" value={u.checked.toLocaleString('en-IN')} detail={one ? 'All lecturers' : undefined} />
               <Kpi label="Work handed in without a check" value={u.unchecked.toLocaleString('en-IN')} detail={one ? 'All lecturers' : undefined} />
             </div>
-            {u.limit > 0 && (
+            {u.subscription?.pool?.total > 0 && (
               <Card>
-                <div className="mrow"><span>This plan month{one ? ', all lecturers' : ''}, until {formatDate(u.planMonth.endsAt)}</span><span className="num">{u.planMonth.checks} of {u.limit}</span></div>
-                <Meter value={u.planMonth.checks} max={u.limit} label="AI checks this plan month" />
+                <div className="mrow">
+                  <span>This semester{one ? ', all lecturers' : ''}: {day(u.subscription.startsAt)} to {day(u.subscription.endsAt, { last: true })}</span>
+                  <span className="num">{u.subscription.pool.used.toLocaleString('en-IN')} of {u.subscription.pool.total.toLocaleString('en-IN')}</span>
+                </div>
+                <Meter value={u.subscription.pool.used} max={u.subscription.pool.total} warnAt={0.8} label="AI-check words used this semester" />
+                <p className="hint" style={{ margin: '6px 0 0' }}>
+                  {words(u.subscription.pool.left)} left.
+                  {u.subscription.runsOut ? ` At this pace about ${words(u.subscription.projected)} would be used by the end of the semester.` : ''}
+                </p>
               </Card>
             )}
-            {view.months.length > 1 && view.checks > 0 && (
+            {view.months.length > 1 && view.words > 0 && (
               <Card title="By month">
-                <Bars rows={view.months.map((m) => ({ id: m.month, name: monthName(m.month), count: m.count }))} />
+                <Bars rows={view.months.map((m) => ({ id: m.month, name: monthName(m.month), count: m.words }))} />
               </Card>
             )}
-            <Card title="By lecturer">
-              {view.people.length === 0 ? (
-                <Empty title={one ? `No AI checks for ${who.name} in this period` : 'No AI checks in this period'} />
-              ) : (
-                <Bars rows={view.people.map((l) => ({ id: l.uid, name: l.name, count: l.count }))} />
-              )}
-            </Card>
+            <div className="grid2">
+              <Card title="By lecturer">
+                {view.people.length === 0 ? (
+                  <Empty title={one ? `No words for ${who.name} in this period` : 'No AI checks in this period'} />
+                ) : (
+                  <Bars rows={view.people.map((l) => ({ id: l.uid, name: l.name, count: l.words }))} />
+                )}
+              </Card>
+              <Card title={one ? 'By module, all lecturers' : 'By module'}>
+                {view.courses.length === 0 ? (
+                  <Empty title="No AI checks in this period" />
+                ) : (
+                  <Bars rows={view.courses.map((c) => ({ id: c.id, name: c.name, count: c.words }))} />
+                )}
+              </Card>
+            </div>
           </>
         )}
       </div>

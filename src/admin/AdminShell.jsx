@@ -10,7 +10,7 @@ import UserAvatar from '../components/UserAvatar';
 import { ConfirmDialog } from '../components/Dialog';
 import { SignOutButton } from '../components/HeaderButtons';
 import LogoutConfirm from '../components/LogoutConfirm';
-import { subscribeCollege, subscribePendingPayments, subscribePendingRequests } from '../firebase/firestoreService';
+import { subscribeCollege, subscribePendingRequests, subscribeUnpaidInvoices } from '../firebase/firestoreService';
 import Icon from './icons';
 import { ADMIN_HOME, ADMIN_NAV, activeNavId, resolveAdminView } from './nav';
 import { LeaveGuardContext, Loading, ToastProvider } from './ui';
@@ -25,13 +25,12 @@ const SCREENS = {
   'ca-lecturers': lazy(() => import('./college/Lecturers')),
   'ca-students': lazy(() => import('./college/Students')),
   'ca-plan': lazy(() => import('./college/CollegePlan')),
-  'ca-renew': lazy(() => import('./college/RenewPlan')),
   'ca-courses': lazy(() => import('./college/Courses')),
   'ca-usage': lazy(() => import('./college/Usage')),
   'ca-classes': lazy(() => import('./college/Classes')),
   'ca-activity': lazy(() => import('./college/Activity')),
   'sa-home': lazy(() => import('./super/Overview')),
-  'sa-queue': lazy(() => import('./super/VerifyPayments')),
+  'sa-invoices': lazy(() => import('./super/Invoices')),
   'sa-subs': lazy(() => import('./super/Subscriptions')),
   'sa-plans': lazy(() => import('./super/Plans')),
   'sa-payment': lazy(() => import('./super/PaymentSettings')),
@@ -67,7 +66,7 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
     }
   });
   const isSuper = role === 'superAdmin';
-  const badges = { pending: useCount(subscribePendingPayments, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
+  const badges = { unpaid: useCount(subscribeUnpaidInvoices, isSuper), requests: useCount(subscribePendingRequests, isSuper) };
   // PEER-52: only an institution in a pilot test adds students by email.
   const collegeId = isSuper ? null : user?.collegeId;
   const [pilot, setPilot] = useState(false);
@@ -101,7 +100,7 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
           <span className="spacer" />
           {/* PEER-44: the same header as students and lecturers: bell, name chip (with the role) and
               Log out. Theme and language are in Profile settings only, not repeated here. */}
-          {/* PEER-38: payments and registrations to check, answers to theirs. */}
+          {/* PEER-38: invoices and registrations to check, answers to theirs. */}
           {user?.uid && (
             <NotificationBell uid={user.uid} darkMode={darkMode} onOpen={(link) => link.view === 'admin' && go(link.screen)} onSettings={() => setSettingsTab('notifications')} />
           )}
