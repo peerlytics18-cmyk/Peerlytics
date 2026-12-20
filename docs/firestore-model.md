@@ -90,7 +90,7 @@ PEER-37: lecturers edit and delete modules, announcements, assignments and empty
 | Collection | Status | Holds | Read by |
 |---|---|---|---|
 | `colleges/{id}` | Used | `name`, `type` (college, university or school), `emailDomain` (optional), `slug`, `currentLicence`, `adminUids` | super admin, that college's admin |
-| `colleges/{id}/licences/{id}` | Used | `plan`, `seats`, `monthlyAiBudgetUsd`, `startsOn`, `endsOn`. Setting a licence adds one | super admin, that college's admin |
+| `colleges/{id}/licences/{id}` | Used, behind `licensing_enabled` (off) | `plan`, `seats`, `monthlyAiBudgetUsd`, `startsOn`, `endsOn`. Setting a licence adds one. A record only: nothing that allows or refuses anything reads it; access comes from `subscriptions` and `seats` | super admin, that college's admin |
 | `collegeSlugs/{slug}` | Used | which college has the slug | backend |
 | `collegeDomains/{domain}` | Used | which college an email domain belongs to | backend |
 | `colleges/{id}/seats/{uid}` | Used | lecturer seats, given in a transaction | super admin, that college's admin |
@@ -98,6 +98,8 @@ PEER-37: lecturers edit and delete modules, announcements, assignments and empty
 | `colleges/{id}/students/{uid}` | Used | who joined a pilot by invitation (PEER-52): `name`, `email`, `joinedAt`. The pilot itself is `pilot` and `pilotStartedAt` on `colleges/{id}` | nobody (backend only) |
 | `lecturerInvites/{email}` | Used | `role` (`lecturer`; in a pilot also `collegeAdmin` or `student`, with `classId`), `collegeId`, `collegeName`, `invitedBy`, `emailed`, `emailedAt` (last sent; the college admin can send it again, PEER-36). One open invitation per address; deleted when accepted | super admin, that college's admin |
 | `plans`, `subscriptions/{collegeId}`, `payments`, `paymentSettings` | Used | plans and manual payments. A payment with `kind: 'check'` is for one workspace (`groupId`) and has an empty `collegeId`. `paymentSettings/current` also has `paymentApps` (the apps payers may choose; a payment naming another is refused) and `updatedBy`, `updatedByName`, `updatedAt` (PEER-36) | see `firestore.rules` |
+| `paymentJournals/{JOURNAL}` | Used (PEER-72) | `paymentId`, `collegeId` (empty for one AI check), `at`. Made in the same transaction as the payment, so one bank journal number is used once even when two are sent at the same moment. Deleted with the payment (test payments cleared, a pilot removed) | nobody (backend only) |
+| `users/{uid}/notifications/plan_{collegeId}_{endsMs}_{stage}` | Used (PEER-72) | a college admin's reminder that the plan ends within a week (`week`), within a day (`day`) or has ended (`ended`); written by `backend/src/jobs/planReminders` once per stage and end date | that admin |
 | `usage/{collegeId}/months/{yyyy-mm}` | Used | AI checks taken (`checks`, `byLecturer`), and work handed in with and without a check (`checked`, `unchecked`). Checks are taken in a transaction before a paid service is called | super admin, that college's admin |
 | `usage/{collegeId}/periods/{start}-{n}` | Used | AI checks taken in one month of the plan, counted from the day it started. This is what the limit is compared with | nobody (backend only) |
 | `usage/{collegeId}/years/{yyyy}` and its `students/{uid}` | Used | how many students the plan covered this calendar year. Each counts once, when they first join an assignment | nobody (backend only) |

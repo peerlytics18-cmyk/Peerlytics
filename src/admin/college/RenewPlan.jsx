@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { collegeApi } from '../../api';
 import { subscribePlans } from '../../firebase/firestoreService';
 import { WORDS_PER_CHECK, paymentAppsOf, formatNu, makeReference, planLength, toMillis } from '../../utils/billing.js';
-import { paymentFormErrors } from '../adminLogic';
+import { paymentFormErrors, planTooSmall } from '../adminLogic';
 import { useFlag } from '../../flags/FlagsProvider';
 import Icon from '../icons';
 import { Banner, Button, Card, Empty, ErrorNote, Field, Loading, Page, formatDateTime, useAction, useLive, useToast } from '../ui';
@@ -105,8 +105,10 @@ export default function RenewPlan({ go, user }) {
           <Empty title="No plans on sale">Peerlytics has not published any plans yet. Try again later.</Empty>
         ) : (
           <div className={onSale.length > 2 ? 'grid3' : 'grid2'}>
-            {onSale.map((p) => (
-              <button key={p.id} type="button" className="plan" aria-pressed={planId === p.id} onClick={() => setPlanId(p.id)}>
+            {onSale.map((p) => {
+              const tooSmall = planTooSmall(p, plan.seatsUsed); // PEER-72
+              return (
+              <button key={p.id} type="button" className="plan" aria-pressed={planId === p.id} disabled={Boolean(tooSmall)} title={tooSmall || undefined} onClick={() => setPlanId(p.id)}>
                 <h3>{p.name}</h3>
                 <div className="price num">{formatNu(p.price)} <small>/ {planLength(p.days)}</small></div>
                 <ul>
@@ -114,8 +116,10 @@ export default function RenewPlan({ go, user }) {
                   <li className="num">Up to {Number(p.students || 0).toLocaleString('en-IN')} students a year, who join free</li>
                   <li className="num">{Number(p.aiPerMonth).toLocaleString('en-IN')} AI checks a month, each up to {WORDS_PER_CHECK.toLocaleString('en-IN')} words</li>
                 </ul>
+                {tooSmall && <p className="hint" role="note">{tooSmall}</p>}
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 20 }}>

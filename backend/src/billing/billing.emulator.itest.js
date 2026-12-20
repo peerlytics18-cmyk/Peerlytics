@@ -1079,3 +1079,60 @@ describe('pilot testing (PEER-52)', () => {
     assert.ok((await auditActions()).includes('Test payments deleted'));
   });
 });
+
+describe('payments sent at the same moment and smaller plans (PEER-72)', () => {
+  beforeEach(setUp);
+
+  const admin2 = { uid: 'ca-2', name: 'Other Admin', email: 'ca@rub.edu.bt' };
+  const pay = (collegeId, payer, more = {}) =>
+    store.submitPayment(collegeId, payer, { planId: 'college20', reference: 'PL-7KQD', journalNo: 'JN84111520', amount: 25000, method: 'mBoB (Bank of Bhutan)', paidOn: '2026-11-05', ...more });
+  const caOne = { uid: 'ca-1', name: 'College Admin', email: 'ca@cst.edu.bt' };
+  async function lecturerWithSeat(uid) {
+    await db.doc(`users/${uid}`).set({ name: uid, email: `${uid}@cst.edu.bt`, role: 'lecturer', collegeId: 'cst' });
+    await store.assignSeat('cst', uid, actor);
+  }
+
+  test('two payments from one college at once: one waits, the other is refused', async () => {
+    const results = await Promise.allSettled([pay('cst', caOne, { journalNo: 'JN10000001' }), pay('cst', caOne, { journalNo: 'JN10000002' })]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'PAYMENT_PENDING');
+    assert.equal((await db.collection('payments').where('collegeId', '==', 'cst').get()).size, 1);
+  });
+
+  test('one journal number from two colleges at once makes one payment, and its key is kept', async () => {
+    await db.doc('colleges/rub').set({ name: 'Royal University', emailDomain: 'rub.edu.bt', adminUids: ['ca-2'] });
+    const results = await Promise.allSettled([pay('cst', caOne), pay('rub', admin2)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'DUPLICATE_JOURNAL');
+    const { id } = results.find((r) => r.status === 'fulfilled').value;
+    assert.equal((await db.doc('paymentJournals/JN84111520').get()).data().paymentId, id);
+  });
+
+  test('a payment sent before PEER-72 (no key) still blocks its journal number', async () => {
+    await db.doc('payments/old').set({ collegeId: 'other', journalNo: 'JN84111520', status: 'approved', amount: 1 });
+    await assert.rejects(pay('cst', caOne), { code: 'DUPLICATE_JOURNAL' });
+  });
+
+  test('clearing test payments frees their journal numbers', async () => {
+    const { id } = await pay('cst', caOne);
+    await store.rejectPayment(id, 'Duplicate of an earlier payment.', actor);
+    await store.clearPayments({ count: 1, reason: 'Tests' }, actor);
+    assert.equal((await db.doc('paymentJournals/JN84111520').get()).exists, false);
+    await pay('cst', caOne);
+  });
+
+  test('a plan with fewer seats than are in use is refused on paying, approving and granting', async () => {
+    await db.doc('plans/small').set({ name: 'Small · 1 seat', price: 9000, days: 365, seats: 1, students: 100, aiPerMonth: 100, hidden: false });
+    await store.grant({ collegeId: 'cst', planId: 'college20', days: 30, reason: 'Pilot' }, actor);
+    await lecturerWithSeat('le-1');
+    const { id } = await pay('cst', caOne, { planId: 'small', amount: 9000 }); // one seat in use: fits
+    await lecturerWithSeat('le-2'); // a second seat before the approval
+    await assert.rejects(store.approvePayment(id, actor), { code: 'TOO_MANY_SEATS' });
+    assert.equal((await db.doc(`payments/${id}`).get()).data().status, 'pending'); // still waiting; reject it or free a seat
+    await store.rejectPayment(id, 'Too many seats.', actor);
+    await assert.rejects(pay('cst', caOne, { planId: 'small', amount: 9000, journalNo: 'JN20000001' }), { code: 'TOO_MANY_SEATS' });
+    await assert.rejects(store.grant({ collegeId: 'cst', planId: 'small', days: 30, reason: 'Downgrade' }, actor), { code: 'TOO_MANY_SEATS' });
+    await store.removeSeat('cst', 'le-2', actor);
+    await pay('cst', caOne, { planId: 'small', amount: 9000, journalNo: 'JN20000002' });
+  });
+});

@@ -14,6 +14,7 @@ import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { APPROVAL_TIME, CHECK_MAX_WORDS, CHECK_PRICE, paymentAppsOf } from '../../../src/utils/billing.js';
 import { getFlag } from '../flags/index.js';
 import { planHasChecks } from './usage.js';
+import { claimJournal, duplicateJournal } from './journals.js';
 
 const LEASE_MS = 5 * 60_000; // a run older than this crashed, and the check can be used again
 const OPEN = ['pending', 'ready', 'running'];
@@ -101,11 +102,11 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSu
       const ref = db.collection('payments').doc();
       const admins = await superAdminIds();
       await db.runTransaction(async (tx) => {
-        const [snap, file, settings, sameJournal] = await Promise.all([
+        const [snap, file, settings, takeJournal] = await Promise.all([
           tx.get(groupOf(groupId)),
           tx.get(groupOf(groupId).collection('files').doc(fileId)),
           tx.get(settingsRef),
-          tx.get(db.collection('payments').where('journalNo', '==', body.journalNo).limit(1)),
+          claimJournal(tx, db, body.journalNo, fail), // PEER-72
         ]);
         const group = memberGroup(snap, user.uid);
         if (!file.exists) fail(404, 'ITEM_NOT_FOUND');
@@ -116,10 +117,10 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSu
         if (!paymentAppsOf(settings.data()).includes(body.method)) fail(400, 'METHOD_NOT_ACCEPTED');
         const price = priceOf(settings);
         if (body.amount !== price) fail(400, 'AMOUNT_MISMATCH');
-        if (!sameJournal.empty) fail(409, 'DUPLICATE_JOURNAL');
 
         const groupName = group.name || 'Workspace';
         const fileName = file.get('name') || 'Document';
+        takeJournal(ref.id);
         tx.create(ref, {
           kind: 'check',
           groupId,
@@ -141,7 +142,7 @@ export function singleCheckMethods({ db, fail, auditRef, auditEntry, now, tellSu
         tellSuperAdmins(tx, admins, `sent payment ${body.journalNo} for one AI check of "${fileName}".`, {
           type: 'request', actor: { uid: user.uid, name: user.name || user.email }, screen: 'sa-queue',
         });
-      });
+      }).catch((err) => duplicateJournal(err, fail));
       return { id: ref.id, status: 'pending' };
     },
 

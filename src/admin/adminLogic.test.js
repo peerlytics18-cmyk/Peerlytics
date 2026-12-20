@@ -9,6 +9,7 @@ import {
   paymentCounts,
   paymentCsvRows,
   paymentFormErrors,
+  planTooSmall,
   paymentRows,
   planFormErrors,
   planPayload,
@@ -305,4 +306,12 @@ test('pilots: the form, what is sent, and which payments count as tests (PEER-52
   assert.ok(pilotFormErrors({ ...form, seats: '0' }).seats);
   assert.deepEqual(pilotPayload(form), { name: 'CST', type: 'college', email: 'head@cst.edu.bt', days: 30, seats: 10, students: 100, aiPerMonth: 100 });
   assert.deepEqual(answeredPayments([pay('1', 'approved', 1), pay('2', 'rejected', 1), pay('3', 'pending', 1)]), { count: 2, approved: 1, total: 100 });
+});
+
+test('PEER-72: a plan with fewer seats than are in use cannot be chosen', () => {
+  assert.equal(planTooSmall({ seats: 5 }, 3), null);
+  assert.equal(planTooSmall({ seats: 3 }, 3), null);
+  assert.equal(planTooSmall({ seats: 2 }, 3), '3 lecturers have seats and this plan has 2. Remove 1 seat on the Lecturers page first.');
+  assert.equal(planTooSmall({ seats: 1 }, 4), '4 lecturers have seats and this plan has 1. Remove 3 seats on the Lecturers page first.');
+  assert.equal(planTooSmall(null, 0), null);
 });

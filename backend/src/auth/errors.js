@@ -52,6 +52,7 @@ const MESSAGES = {
   ALREADY_ASSIGNED: 'That lecturer already has a seat.',
   NO_ACTIVE_PLAN: 'Your institution has no active plan. Renew it first.',
   NO_FREE_SEATS: 'All seats are in use. Remove a seat or buy more.',
+  TOO_MANY_SEATS: 'More lecturers have seats than this plan allows. Remove seats first, or choose a bigger plan.',
   AMOUNT_MISMATCH: "The amount doesn't match the plan's price.",
   DATE_IN_FUTURE: 'The payment date cannot be in the future.',
   PAYMENT_PENDING: 'A payment is already waiting to be checked.',
