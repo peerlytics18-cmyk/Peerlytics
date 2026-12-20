@@ -68,7 +68,7 @@ Middleware in `backend/src/auth/`:
   2. Calls `admin.auth().verifyIdToken(idToken, true)`. The `true` also rejects revoked tokens.
   3. Sets `req.user = { uid, email, role, collegeId }`, where `role` and `collegeId` come from the claims (`null` when absent).
 - `requireRole(...roles)`: runs after `requireAuth` and returns `403` unless `req.user.role` is one of `roles`.
-- Every route uses `requireAuth` except `GET /api/health`. Every route except the two `/api/auth/*` routes below also needs a role.
+- Every route uses `requireAuth` except `GET /api/health` and `POST /api/auth/password-reset` (PEER-67, for someone who can't sign in; limited per address and IP, see `docs/email.md`). Every route except the two `/api/auth/*` routes below also needs a role.
 - `collab/` verifies tokens the same way. It receives the token in the Hocuspocus `token` field instead of a header.
 
 Errors are JSON with the HTTP status below. `error` is the human-readable message the existing frontend already shows; `code` is for programs to check.
