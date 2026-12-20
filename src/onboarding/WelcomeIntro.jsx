@@ -2,7 +2,8 @@
 // spotlight tour; "Skip for now" (or Escape) ends the demo, which counts as seen.
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { WELCOME } from './onboarding';
+import { WELCOME, spotlightFor } from './onboarding';
+import DemoClip from './DemoClip';
 import './onboarding.css';
 
 export default function WelcomeIntro({ role, name, darkMode = false, onStart, onSkip }) {
@@ -41,6 +42,8 @@ export default function WelcomeIntro({ role, name, darkMode = false, onStart, on
         </div>
         <h2 id={titleId}>Welcome to Peerlytics</h2>
         <p className="ob-lead">{first ? `Hi ${first}. ` : ''}{text.lead}</p>
+        {/* PEER-69: a moving picture of what the app is for */}
+        <DemoClip name={role === 'lecturer' ? 'classes' : 'type'} />
         <ol className="ob-points">
           {text.points.map((p, i) => (
             <li key={p}><span className="ob-num" aria-hidden="true">{i + 1}</span>{p}</li>
@@ -50,7 +53,7 @@ export default function WelcomeIntro({ role, name, darkMode = false, onStart, on
           <button type="button" className="ob-btn" onClick={onSkip}>Skip for now</button>
           <button type="button" className="ob-btn is-main" ref={main} onClick={onStart}>Show me around</button>
         </div>
-        <p className="ob-small">About a minute. Settings → Appearance can show it again.</p>
+        <p className="ob-small">{spotlightFor(role).length} short steps, about a minute. Settings → Appearance can show it again.</p>
       </div>
     </div>,
     document.body,

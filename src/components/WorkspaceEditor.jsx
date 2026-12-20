@@ -631,7 +631,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
         <div className="workspace-editor-gdoc-column" style={pageVars(setup)}>
           <div className={`workspace-editor-gdoc-page pe-page${readOnly ? ' read-only' : ''}${setup.style === 'apa' ? ' pe-apa' : ''}`} ref={pageRef}>
             <HeaderFooter setup={setup} where="header" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />
-            <div ref={mountRef} />
+            <div ref={mountRef} data-tour="doc-page" />
             {pages.lines.map((top) => <div key={top} className="pe-pageline" style={{ top }} aria-hidden="true" />)}
             {pages.breaks.map((top) => <div key={top} className="pe-breakline" style={{ top }} aria-hidden="true"><span>New page</span></div>)}
             <HeaderFooter setup={setup} where="footer" onEdit={editable && onPageSetup ? () => setSetupOpen(true) : undefined} />

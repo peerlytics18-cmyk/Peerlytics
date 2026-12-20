@@ -38,10 +38,11 @@ import { Icon } from './icons.jsx';
 export const TEXT_COLORS = ['#202124', '#5f6368', '#c5221f', '#e37400', '#188038', '#1a73e8', '#7b1fa2', '#0f6e56'];
 export const MARKER_COLORS = ['#fff59d', '#c8e6c9', '#bbdefb', '#f8bbd0', '#ffe0b2', '#e1bee7'];
 
-function Btn({ label, icon, active, disabled, onRun, shortcut, why, children }) {
+function Btn({ label, icon, active, disabled, onRun, shortcut, why, tour, children }) {
   return (
     <button
       type="button"
+      data-tour={tour}
       className={`pe-btn${active ? ' is-active' : ''}`}
       disabled={disabled}
       aria-pressed={active === undefined ? undefined : !!active}
@@ -282,6 +283,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       </label>
       <select
         id="pe-style"
+        data-tour="tb-style"
         className="pe-select"
         value={styleValue}
         disabled={disabled || isCode}
@@ -339,7 +341,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       </select>
       </span>
       <Divider />
-      <Btn label="Bold" icon="bold" shortcut="Ctrl+B" active={markActive(state, marks.bold)} disabled={!can(toggleMark(marks.bold))} onRun={run(toggleMark(marks.bold))} />
+      <Btn tour="tb-bold" label="Bold" icon="bold" shortcut="Ctrl+B" active={markActive(state, marks.bold)} disabled={!can(toggleMark(marks.bold))} onRun={run(toggleMark(marks.bold))} />
       <Btn label="Italic" icon="italic" shortcut="Ctrl+I" active={markActive(state, marks.italic)} disabled={!can(toggleMark(marks.italic))} onRun={run(toggleMark(marks.italic))} />
       <Btn label="Underline" icon="underline" shortcut="Ctrl+U" active={markActive(state, marks.underline)} disabled={!can(toggleMark(marks.underline))} onRun={run(toggleMark(marks.underline))} />
       <span className="pe-more">
@@ -384,27 +386,27 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <Btn label="More indent" icon="indent" shortcut="Ctrl+]" disabled={!can(changeIndent(1))} onRun={run(changeIndent(1))} />
       <Divider />
       </span>
-      <Btn label="Bulleted list" icon="bullets" shortcut="Ctrl+Shift+8" active={list === 'bulletList'} disabled={!can(toggleList('bulletList'))} onRun={run(toggleList('bulletList'))} />
+      <Btn tour="tb-lists" label="Bulleted list" icon="bullets" shortcut="Ctrl+Shift+8" active={list === 'bulletList'} disabled={!can(toggleList('bulletList'))} onRun={run(toggleList('bulletList'))} />
       <Btn label="Numbered list" icon="numbers" shortcut="Ctrl+Shift+7" active={list === 'orderedList'} disabled={!can(toggleList('orderedList'))} onRun={run(toggleList('orderedList'))} />
       <span className="pe-more">
       <Btn label="Checklist" icon="checklist" shortcut="Ctrl+Shift+9" active={list === 'taskList'} disabled={!can(toggleList('taskList'))} onRun={run(toggleList('taskList'))} />
       <Btn label="Quote" icon="quote" shortcut="Ctrl+Shift+B" disabled={!can(toggleBlockquote)} onRun={run(toggleBlockquote)} />
       </span>
       <Divider />
-      <Btn label="Link" icon="link" shortcut="Ctrl+K" active={!!linkRange(state) || markActive(state, marks.link)} disabled={disabled || isCode} onRun={onLink} />
+      <Btn tour="tb-link" label="Link" icon="link" shortcut="Ctrl+K" active={!!linkRange(state) || markActive(state, marks.link)} disabled={disabled || isCode} onRun={onLink} />
       <span className="pe-more">
-      <Btn label="Cite a source" icon="cite" active={!!citeAt(state)} disabled={disabled || isCode || !onRef} onRun={() => onRef('cite')} />
+      <Btn tour="tb-cite" label="Cite a source" icon="cite" active={!!citeAt(state)} disabled={disabled || isCode || !onRef} onRun={() => onRef('cite')} />
       <Btn label="Footnote" icon="footnote" disabled={disabled || isCode || !onRef} onRun={() => onRef('fn')} />
       <Btn label="Equation" icon="equation" disabled={disabled || isCode || !onRef} onRun={() => onRef('eq')} />
-      <Btn label="Insert table" icon="table" disabled={!can(insertTable(3, 3))} onRun={run(insertTable(3, 3))} />
+      <Btn tour="tb-table" label="Insert table" icon="table" disabled={!can(insertTable(3, 3))} onRun={run(insertTable(3, 3))} />
       <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
       <Btn label="Divider line" icon="divider" disabled={!can(insertHorizontalRule)} onRun={run(insertHorizontalRule)} />
       <Btn label="Start on a new page" why={can(togglePageBreak) ? undefined : 'Start on a new page: not inside a list, table or quote'} icon="pageBreak" shortcut="Ctrl+Shift+Enter" active={!!block.attrs.pageBreak} disabled={!can(togglePageBreak)} onRun={run(togglePageBreak)} />
-      <Btn label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
+      <Btn tour="tb-find" label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
       <Btn label="Outline" icon="outline" active={!!outlineOpen} onRun={onOutline} />
-      {onShortcuts && <Btn label="Keyboard shortcuts" icon="keyboard" shortcut="Ctrl+/" onRun={onShortcuts} />}
+      {onShortcuts && <Btn tour="tb-shortcuts" label="Keyboard shortcuts" icon="keyboard" shortcut="Ctrl+/" onRun={onShortcuts} />}
       {onPageSetup && (
-        <Btn label="Page setup" why="Page setup: paper, margins, header, footer, page numbers, cover and contents" icon="pageSetup" disabled={disabled} onRun={onPageSetup} />
+        <Btn tour="tb-pagesetup" label="Page setup" why="Page setup: paper, margins, header, footer, page numbers, cover and contents" icon="pageSetup" disabled={disabled} onRun={onPageSetup} />
       )}
       </span>
       <button
