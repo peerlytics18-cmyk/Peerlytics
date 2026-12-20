@@ -68,6 +68,8 @@ import { FIRST_SECTION_ID } from '../utils/sections';
 import { useComments } from '../comments/useComments';
 import { makeSnapshot } from '../versions/snapshots';
 import MergePreview from '../editor/MergePreview';
+import DownloadMenu from '../editor/DownloadMenu';
+import { printWholeDocument } from '../editor/exportDocument';
 import DocStatusStrip from '../editor/DocStatusStrip';
 import Logo from './Logo';
 import { canChangeItem, cleanName, MAX_NAME } from '../utils/ownership';
@@ -388,7 +390,9 @@ export default function WorkspacePanel({
   }, []);
   useEffect(() => setSaveState('saved'), [openFile?.id]);
   const docxExportEnabled = useFlag('docx_export_enabled');
-  const [downloadingDocx, setDownloadingDocx] = useState(false);
+  // PEER-68: 'word' | 'pdf' | 'print' while that download is being made.
+  const [downloading, setDownloading] = useState(null);
+  const downloadingDocx = downloading === 'word';
   // The document screen shows the editor ('write') or the whole merged document ('preview').
   const [docView, setDocView] = useState('write');
   const [previewData, setPreviewData] = useState(null);
@@ -1112,18 +1116,40 @@ export default function WorkspacePanel({
   }, [sectionsOn, sectionDocs, editorHtml]);
 
   const downloadWord = async () => {
-    setDownloadingDocx(true);
+    setDownloading('word');
     try {
       const html = mergedDocument()?.html ?? editorHtml;
-      const { downloadDocx } = await import('../utils/docxExport');
+      const { downloadDocx, docxFileName } = await import('../utils/docxExport');
       await downloadDocx({ html, name: openFile?.name, pageSetup, refs });
+      pushToast?.(`Downloaded “${docxFileName(openFile?.name)}”. Find it in your Downloads folder.`);
     } catch (err) {
       logger.error?.('Word download failed', err);
       pushToast?.('Could not make the Word file. Try again.');
     } finally {
-      setDownloadingDocx(false);
+      setDownloading(null);
     }
   };
+
+  // PEER-68: PDF and Print both use the browser's print window, on the whole merged document.
+  const printDocument = async (kind) => {
+    setDownloading(kind);
+    try {
+      await printWholeDocument({
+        title: openFile?.name,
+        subtitle: [workspaceLabel, new Date().toLocaleDateString()].filter(Boolean).join(' · '),
+        html: mergedDocument()?.html ?? editorHtml,
+        pageSetup,
+        refs,
+      });
+    } catch (err) {
+      logger.error?.('Print window failed', err);
+      pushToast?.('The print window could not open. Try again.');
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const downloadAs = (kind) => (kind === 'word' ? downloadWord() : printDocument(kind));
 
   // Page setup (PEER-47) follows the saved file, so a change by anyone in the group shows here.
   const storedFile = useMemo(() => [...folders.flatMap((f) => f.files || []), ...(folders.rootFiles || [])].find((f) => f.id === openFile?.id) || openFile, [folders, openFile]);
@@ -1680,24 +1706,7 @@ export default function WorkspacePanel({
                 </span>
               )}
               {isDoc && docxExportEnabled && docView !== 'preview' && (
-                <button
-                  type="button"
-                  disabled={downloadingDocx}
-                  title="Download this document as a Word file (.docx)"
-                  onClick={downloadWord}
-                  style={{
-                    padding: '4px 10px',
-                    fontSize: 12,
-                    border: `1px solid ${darkMode ? '#7ea6e0' : '#2b579a'}`,
-                    borderRadius: 3,
-                    background: darkMode ? 'transparent' : '#fff',
-                    color: darkMode ? '#a9c6f0' : '#2b579a',
-                    fontWeight: 600,
-                    cursor: downloadingDocx ? 'wait' : 'pointer',
-                  }}
-                >
-                  {downloadingDocx ? 'Preparing…' : 'Download Word'}
-                </button>
+                <DownloadMenu onPick={downloadAs} busy={downloading} dark={darkMode} />
               )}
               {isDoc && (
                 <button
@@ -1884,7 +1893,6 @@ export default function WorkspacePanel({
               {isDoc && previewAvailable && docView === 'preview' ? (
                 <MergePreview
                   title={openFile.name}
-                  subtitle={[workspaceLabel, new Date().toLocaleDateString()].filter(Boolean).join(' · ')}
                   html={previewData?.html ?? null}
                   tabs={previewData?.tabs || []}
                   sections={sectionsOn ? sectionList.sections : []}
@@ -1894,10 +1902,10 @@ export default function WorkspacePanel({
                   pageSetup={pageSetup}
                   refs={refs}
                   wordGoal={wordGoal}
-                  onWord={downloadWord}
-                  wordBusy={downloadingDocx}
+                  onDownload={downloadAs}
+                  downloading={downloading}
+                  dark={darkMode}
                   onBack={() => setDocView('write')}
-                  onError={(m) => pushToast?.(m)}
                 />
               ) : isDoc ? (
                 <WorkspaceEditor
