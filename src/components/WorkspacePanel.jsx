@@ -1920,7 +1920,6 @@ export default function WorkspacePanel({
                   fileActions={[
                     ...(canChangeFile(openFile) ? [{ label: 'Rename document', run: () => setRenaming({ id: openFile.id, value: openFile.name, original: openFile.name, where: 'head' }) }] : []),
                     ...(previewAvailable ? [{ label: 'Merge & Preview', run: () => setDocView('preview') }] : []),
-                    ...(docxExportEnabled ? [{ label: 'Download Word', disabled: Boolean(downloading), run: () => downloadAs('word') }] : []),
                     { label: 'Close document', run: closeEditor },
                   ]}
                   sectionsPanel={sectionsOn && sectionList.sections.length > 0 ? (
