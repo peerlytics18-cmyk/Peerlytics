@@ -20,12 +20,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 20px;
+  padding: 6px 16px;
   background: var(--pl-surface, #fff);
   border-bottom: 1px solid var(--pl-border, #dce5e0);
 }
 .pe-head-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.pe-head-logo { flex: none; max-width: 150px; }
 .pe-theme-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; padding: 0; }
 .pe-head-titles { display: flex; flex-direction: column; min-width: 0; }
 .pe-head-title { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.25; letter-spacing: -0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -214,8 +213,6 @@
 
 @media (max-width: 760px) {
   .pe-head { padding: 8px 12px; gap: 8px; }
-  .pe-head-icon { display: none; }
-  .pe-head-logo { display: none !important; } /* the Logo sets display inline */
   .pe-head-title { font-size: 15px; }
   .pe-pill { max-width: 130px; padding: 5px 9px; }
   .pe-docbar { padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; }
