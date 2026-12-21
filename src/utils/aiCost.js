@@ -9,6 +9,15 @@
 
 export const CAP_WARNING = 0.8;
 
+/** Whole UTC calendar days since the rate date, or null for a missing/invalid date. */
+export function rateAge(rateOn, now = Date.now()) {
+  if (typeof rateOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rateOn)) return null;
+  const start = Date.parse(`${rateOn}T00:00:00Z`);
+  const today = new Date(now);
+  if (!Number.isFinite(start) || !Number.isFinite(today.getTime()) || new Date(start).toISOString().slice(0, 10) !== rateOn) return null;
+  return Math.floor((Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - start) / 86400000);
+}
+
 const round = (n, places) => {
   const f = 10 ** places;
   return Math.round((Number(n) || 0) * f) / f;

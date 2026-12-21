@@ -193,6 +193,27 @@ export function poolWarning({ name, collegeName, planName, stage, pool, site = '
   });
 }
 
+/** Monthly AI spending warning for a super admin. */
+export function spendWarning({ name, month, level, spent, limit, site = '' }) {
+  const money = (n) => `US$${Number(n).toFixed(2)}`;
+  const reached = level === 'reached';
+  const heading = reached ? 'AI spending limit reached' : 'AI spending is near the limit';
+  return renderEmail({
+    subject: heading,
+    preheader: `${money(spent)} spent against a ${money(limit)} monthly limit.`,
+    heading,
+    greeting: `Hello ${name || 'there'},`,
+    status: { text: reached ? 'Limit reached' : '80% or more used', detail: month },
+    paragraphs: [reached
+      ? 'Work is still handed in without the paid AI check until the limit is raised or the month changes.'
+      : 'Review the monthly spending limit in AI costs.'],
+    details: [['Month', month], ['Spent', money(spent)], ['Monthly limit', money(limit)]],
+    button: { label: 'Open Peerlytics', url: siteLink(site, '/dashboard') },
+    reason: 'You received this because you are a Peerlytics super admin.',
+    site,
+  });
+}
+
 // PEER-67: the password-reset and verify-your-email messages. Firebase makes the one-time link
 // (Admin SDK, auth/emailLinks.js) and we send it on this layout. Firebase's own template editor
 // is locked for this project, so these replace its emails; if our mailer fails the browser falls

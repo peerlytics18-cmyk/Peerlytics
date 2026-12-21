@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { billingApi } from '../../api';
 import { getAiUsage, getAllInvoices, subscribeAiPricing, subscribeAiSpend } from '../../firebase/firestoreService';
-import { capState, formatUsd, hasPrices } from '../../utils/aiCost.js';
+import { capState, formatUsd, hasPrices, rateAge } from '../../utils/aiCost.js';
 import { formatNu, isoDay, lastMonths, monthKey } from '../../utils/billing.js';
 import { downloadCsv } from '../csv';
 import {
@@ -28,6 +28,8 @@ const monthLabel = (key) => {
 };
 
 const CAP_PILL = { none: ['mute', 'No limit'], ok: ['ok', 'Under the limit'], near: ['warn', '80% of the limit'], reached: ['bad', 'Limit reached'] };
+
+const rateDate = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function PricingCard({ pricing }) {
   const { busy, run } = useAction();
@@ -58,6 +60,11 @@ function PricingCard({ pricing }) {
       <form onSubmit={save} noValidate className="stack">
         <p className="hint" style={{ margin: 0 }}>
           Copy the prices from Pangram’s and OpenAI’s own price pages, and the rate from your bank. Every check keeps the prices and rate of its moment, so changing them later never changes what was recorded.
+        </p>
+        <p className="hint" style={{ margin: 0 }}>
+          Official prices and billing · <a href="https://www.pangram.com/pricing" target="_blank" rel="noreferrer">Pangram pricing</a> ·{' '}
+          <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">OpenAI pricing</a> ·{' '}
+          <a href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">OpenAI usage dashboard</a>
         </p>
         <div className="grid3">
           {input('pangramUsdPer1000Words', 'Pangram, US$ per 1,000 words')}
@@ -96,6 +103,7 @@ export default function AiCosts() {
   if (pricing.loading) return <Loading />;
 
   const p = pricing.data;
+  const age = rateAge(p?.rateOn);
   const cap = capState(view.ours.usd, month === monthKey(Date.now()) ? p?.monthlyCapUsd : null);
   const [capTone, capText] = CAP_PILL[cap.level];
   const saveBills = async () => {
@@ -124,6 +132,11 @@ export default function AiCosts() {
         {!hasPrices(p) && (
           <Banner tone="warn" title="The prices are not set yet.">
             Checks are still recorded with their words and tokens, but without a cost, and no monthly limit applies.
+          </Banner>
+        )}
+        {age != null && age > 30 && (
+          <Banner tone="warn" title="The exchange rate is old.">
+            The US$ to Nu rate is from {rateDate(p.rateOn)}, more than 30 days ago. Enter today’s rate. Costs continue to use the saved rate.
           </Banner>
         )}
         {cap.level === 'reached' && (

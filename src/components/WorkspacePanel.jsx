@@ -71,7 +71,6 @@ import MergePreview from '../editor/MergePreview';
 import DownloadMenu from '../editor/DownloadMenu';
 import { printWholeDocument } from '../editor/exportDocument';
 import DocStatusStrip from '../editor/DocStatusStrip';
-import Logo from './Logo';
 import { canChangeItem, cleanName, MAX_NAME } from '../utils/ownership';
 import '../editor/doc-shell.css';
 import '../editor/doc-dark.css';
@@ -1562,7 +1561,6 @@ export default function WorkspacePanel({
             {isDoc && (
               <header className="pe-head">
                 <div className="pe-head-left">
-                  <Logo variant="banner" darkMode={darkMode} height={34} width="auto" className="pe-head-logo" />
                   <div className="pe-head-titles" data-tour="doc-title">
                     {renaming?.where === 'head' ? (
                       <form className="pe-head-rename" onSubmit={(e) => { e.preventDefault(); renameFile(); }}>
