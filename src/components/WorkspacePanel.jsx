@@ -74,6 +74,7 @@ import DocStatusStrip from '../editor/DocStatusStrip';
 import { canChangeItem, cleanName, MAX_NAME } from '../utils/ownership';
 import '../editor/doc-shell.css';
 import '../editor/doc-dark.css';
+import '../editor/editor-experience.css';
 
 
 const PASTE_MSG = 'Large content pasted in short time';
@@ -237,6 +238,13 @@ export default function WorkspacePanel({
 }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => {
+    if (!focusMode) return undefined;
+    const exit = (event) => { if (event.key === 'Escape' && !event.defaultPrevented) setFocusMode(false); };
+    window.addEventListener('keydown', exit);
+    return () => window.removeEventListener('keydown', exit);
+  }, [focusMode]);
   const [folders, setFolders] = useState([]);
   const [selectedFolderId, setSelectedFolderId] = useState(null);
   const [openFile, setOpenFile] = useState(initialFile);
@@ -1014,6 +1022,7 @@ export default function WorkspacePanel({
   };
 
   const closeEditor = () => {
+    setFocusMode(false);
     if (!readOnly) {
       onBlurSave();
       saveOpenFileNow().catch(() => {});
@@ -1513,7 +1522,7 @@ export default function WorkspacePanel({
       {/* Editor window — inline when inlineEditor=true, fixed modal otherwise */}
       {openFile && !isMinimized && (
         <div
-          className={isDoc ? `pe-shell${darkMode ? ' pe-dark' : ''}` : undefined}
+          className={isDoc ? `pe-shell${darkMode ? ' pe-dark' : ''}${focusMode ? ' pe-focus-mode' : ''}` : undefined}
           role={isDoc ? 'dialog' : undefined}
           aria-label={isDoc ? openFile.name : undefined}
           style={isDoc ? undefined : inlineEditor ? {
@@ -1591,6 +1600,9 @@ export default function WorkspacePanel({
                   </div>
                 </div>
                 <div className="pe-head-right">
+                  <button type="button" className="pe-head-btn pe-focus-toggle" aria-pressed={focusMode} onClick={() => setFocusMode((v) => !v)}>
+                    {focusMode ? 'Exit focus mode' : 'Focus mode'}
+                  </button>
                   <span className={`pe-pill pe-pill-${docState.tone}`} role="status" aria-live="polite" data-tour="doc-status">
                     <span className={`pe-dot pe-dot-${docState.tone}`} aria-hidden="true" />
                     {docState.label}
@@ -1783,10 +1795,10 @@ export default function WorkspacePanel({
               )}
               {/* Live collaborators (Google Docs style) */}
               {!readOnly && openFile && (
-                <div data-tour="doc-people" style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 10, color: '#5f6368', fontWeight: 600 }}>Editing:</span>
+                <div className="pe-people" data-tour="doc-people" style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexWrap: 'wrap' }}>
+                    <span className="pe-people-label" style={{ fontSize: 10, color: '#5f6368', fontWeight: 600 }}>Editing:</span>
                   <div
-                    title={`${userName} (you)`}
+                    className="pe-person" title={`${userName} (you)`}
                     style={{
                       width: 26, height: 26, borderRadius: '50%', background: '#1D9E75',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1796,13 +1808,13 @@ export default function WorkspacePanel({
                   >
                     {(userName || 'Y').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
                   </div>
-                  {presenceUsers.map((u, i) => {
+                  {presenceUsers.slice(0, 4).map((u, i) => {
                     const colors = ['#4facfe', '#f093fb', '#ffc107', '#e74c3c', '#a29bfe'];
                     const bg = u.color || colors[i % colors.length];
                     const initials = (u.displayName || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
                     return (
                       <div
-                        key={u.id}
+                        key={u.id} className="pe-person"
                         title={`${u.displayName} is editing this file`}
                         style={{
                           width: 26, height: 26, borderRadius: '50%', background: bg,
@@ -1814,6 +1826,7 @@ export default function WorkspacePanel({
                       </div>
                     );
                   })}
+                  {presenceUsers.length > 4 && <span className="pe-people-extra" title={presenceUsers.slice(4).map((u) => u.displayName).join(', ')}>+{presenceUsers.length - 4}</span>}
                   {presenceUsers.length === 0 && (
                     <span style={{ fontSize: 10, color: '#9aa0a6' }}>only you</span>
                   )}
@@ -1903,6 +1916,27 @@ export default function WorkspacePanel({
                 />
               ) : isDoc ? (
                 <WorkspaceEditor
+                  documentLayout
+                  fileActions={[
+                    ...(canChangeFile(openFile) ? [{ label: 'Rename document', run: () => setRenaming({ id: openFile.id, value: openFile.name, original: openFile.name, where: 'head' }) }] : []),
+                    ...(previewAvailable ? [{ label: 'Merge & Preview', run: () => setDocView('preview') }] : []),
+                    ...(docxExportEnabled ? [{ label: 'Download Word', disabled: Boolean(downloading), run: () => downloadAs('word') }] : []),
+                    { label: 'Close document', run: closeEditor },
+                  ]}
+                  sectionsPanel={sectionsOn && sectionList.sections.length > 0 ? (
+                    <SectionTabBar
+                      sections={sectionList.sections}
+                      activeId={sectionList.activeId}
+                      activeTone={docState.tone}
+                      editors={liveEditors}
+                      members={sectionMembers}
+                      uid={currentUser?.uid}
+                      canChange={!(editingLocked || openFile.submitted)}
+                      actions={sectionList}
+                      onSelect={sectionList.select}
+                      onError={(m) => pushToast?.(m)}
+                    />
+                  ) : null}
                   tourActive={editorTourActive}
                   // A section opens again when its write access changes (useSectionDocs).
                   key={
@@ -1927,20 +1961,6 @@ export default function WorkspacePanel({
                   hideFooter
                   belowToolbar={
                     <>
-                      {sectionsOn && sectionList.sections.length > 0 && (
-                        <SectionTabBar
-                          sections={sectionList.sections}
-                          activeId={sectionList.activeId}
-                          activeTone={docState.tone}
-                          editors={liveEditors}
-                          members={sectionMembers}
-                          uid={currentUser?.uid}
-                          canChange={!(editingLocked || openFile.submitted)}
-                          actions={sectionList}
-                          onSelect={sectionList.select}
-                          onError={(m) => pushToast?.(m)}
-                        />
-                      )}
                       {sectionsOn && sectionList.error && (
                         <p className="pe-section-note" role="alert">
                           The sections could not be loaded ({sectionList.error}). You are seeing the last saved copy.
