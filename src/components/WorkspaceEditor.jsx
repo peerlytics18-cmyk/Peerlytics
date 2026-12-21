@@ -17,6 +17,7 @@ import { MAX_NOTES, NOTE_MARK, citeHref, newRefId } from '../utils/citations';
 import FindBar from '../editor/FindBar';
 import ShortcutsDialog from '../editor/ShortcutsDialog';
 import Outline from '../editor/Outline';
+import FloatingFormat from '../editor/FloatingFormat';
 import SlashMenu from '../editor/SlashMenu';
 import { HeaderFooter, pageVars } from '../editor/PageFrame';
 import PageSetupDialog from '../editor/PageSetupDialog';
@@ -65,6 +66,9 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // toolbar, and shows its own status instead of the footer.
     belowToolbar = null,
     tourActive = false,
+    documentLayout = false,
+    fileActions = [],
+    sectionsPanel = null,
     hideFooter = false,
     // Paper, margins, header and footer (PEER-47); without onPageSetup they can't be changed.
     pageSetup = null,
@@ -108,6 +112,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [refOpen, setRefOpen] = useState(null); // { kind, range } of the citation, footnote or equation box
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1050);
   const setup = useMemo(() => normalizePageSetup(pageSetup), [pageSetup]);
   const pageCount = pages.pages;
   const [currentPage, setCurrentPage] = useState(1);
@@ -502,10 +507,21 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
 
   const onScroll = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const page = 1 + [...pages.lines, ...pages.breaks].filter((top) => top < canvas.scrollTop).length;
+    const paper = pageRef.current;
+    if (!canvas || !paper) return;
+    const paperTop = paper.getBoundingClientRect().top - canvas.getBoundingClientRect().top + canvas.scrollTop;
+    const page = Math.min(pageCount, 1 + [...pages.lines, ...pages.breaks].filter((top) => top <= canvas.scrollTop - paperTop + 24).length);
     setCurrentPage(page);
     onPageChange?.(page, pageCount);
+  };
+  const goToPage = (number) => {
+    const canvas = canvasRef.current;
+    const page = pageRef.current;
+    if (!canvas || !page || number < 1 || number > pageCount) return;
+    const offsets = [...pages.lines, ...pages.breaks].sort((a, b) => a - b);
+    const pageTop = page.getBoundingClientRect().top - canvas.getBoundingClientRect().top + canvas.scrollTop;
+    const top = number === 1 ? 0 : Math.max(0, pageTop + (offsets[number - 2] || 0) - 16);
+    canvas.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
 
   const view = viewRef.current;
@@ -520,7 +536,13 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} tourActive={tourActive} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} onShortcuts={() => setShortcutsOpen(true)} />
+        <EditorToolbar editor={toolbarEditor} documentLayout={documentLayout} fileActions={fileActions} onSections={sectionsPanel ? () => setSectionsOpen((v) => !v) : undefined} sectionsOpen={sectionsOpen} tourActive={tourActive} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} onShortcuts={() => setShortcutsOpen(true)} />
+      )}
+      {readOnly && documentLayout && (
+        <nav className="pe-menus" aria-label="Document navigation">
+          {sectionsPanel && <button type="button" aria-pressed={sectionsOpen} onClick={() => setSectionsOpen((v) => !v)}>Sections</button>}
+          <button type="button" aria-pressed={outlineOpen} onClick={() => setOutlineOpen((v) => !v)}>Outline</button>
+        </nav>
       )}
       {editable && findOpen && (
         <FindBar
@@ -626,7 +648,16 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
       )}
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={onImageChosen} />
       <div className="pe-work">
-      {outlineOpen && editable && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
+      {documentLayout && ((sectionsPanel && (sectionsOpen || tourActive)) || (outlineOpen && view && editorState)) && (
+        <aside className="pe-navigation-sidebar" aria-label="Document navigation">
+          {sectionsPanel && (sectionsOpen || tourActive) && <>
+            <div className="pe-sections-heading"><strong>Sections</strong><button type="button" onClick={() => setSectionsOpen(false)} aria-label="Close sections">×</button></div>
+            {sectionsPanel}
+          </>}
+          {outlineOpen && view && editorState && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
+        </aside>
+      )}
+      {!documentLayout && outlineOpen && editable && <Outline view={view} state={editorState} onClose={() => setOutlineOpen(false)} />}
       {/* PEER-61: the page scrolls here, so keyboard users can reach and scroll it. */}
       <div className="workspace-editor-canvas" ref={canvasRef} onScroll={onScroll} tabIndex={0} role="region" aria-label="Document pages">
         <div className="workspace-editor-gdoc-column" style={pageVars(setup)}>
@@ -640,6 +671,14 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
           </div>
         </div>
       </div>
+      {documentLayout && pageCount > 1 && (
+        <nav className="pe-page-nav" aria-label="Document pages">
+          <button type="button" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)} aria-label="Previous page">‹</button>
+          <span>Page {Math.min(currentPage, pageCount)} of {pageCount}</span>
+          <button type="button" disabled={currentPage >= pageCount} onClick={() => goToPage(currentPage + 1)} aria-label="Next page">›</button>
+        </nav>
+      )}
+      {documentLayout && editable && <FloatingFormat view={view} state={editorState} onLink={() => setLinkOpen(true)} />}
       {side === 'comments' && comments && (
         <CommentsPanel
           {...comments}
