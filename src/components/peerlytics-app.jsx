@@ -2182,6 +2182,7 @@ const PeerlyticsDashboard = () => {
                 <span style={{ fontSize: 13, fontWeight: 600, color: darkMode ? '#ededed' : '#222' }}>{openFile.name}</span>
               </div>
               <WorkspacePanel
+                editorTourActive={editorTour}
                 darkMode={darkMode}
                 onToggleDarkMode={toggleThemeSaved}
                 onStartEditorTour={onboarding.enabled ? () => setEditorTour(true) : undefined}

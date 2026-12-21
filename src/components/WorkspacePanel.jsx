@@ -229,6 +229,7 @@ export default function WorkspacePanel({
   // Shown under a document's title: e.g. "ADS101 · Group 1" (the workspace's name otherwise).
   workspaceLabel = '',
   onStartEditorTour,
+  editorTourActive = false,
   // PEER-43: the assignment's Tasks weight, for the Tasks part of the student's suggested grade.
   tasksWeight = DEFAULT_RUBRIC.tasks,
   // PEER-50: { min, max } words the lecturer asked for, or null.
@@ -1585,7 +1586,7 @@ export default function WorkspacePanel({
                       <h1 className="pe-head-title" title={openFile.name}>{openFile.name}</h1>
                     )}
                     <span className="pe-head-sub">
-                      {[workspaceLabel, 'Document', readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
+                      {[workspaceLabel, readOnly ? 'View only' : editingLocked ? 'Locked' : openFile.submitted ? 'Submitted' : null].filter(Boolean).join(' · ')}
                     </span>
                   </div>
                 </div>
@@ -1902,6 +1903,7 @@ export default function WorkspacePanel({
                 />
               ) : isDoc ? (
                 <WorkspaceEditor
+                  tourActive={editorTourActive}
                   // A section opens again when its write access changes (useSectionDocs).
                   key={
                     collab

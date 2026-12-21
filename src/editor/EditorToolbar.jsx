@@ -252,7 +252,7 @@ const STYLE_OPTIONS = [
  * onPickImage(): opens the picture chooser. onLink(): opens the link form.
  * onPageSetup(): opens paper, margins, header and footer; left out where it can't be saved.
  */
-export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onRef, onFind, onOutline, outlineOpen, onShortcuts }) {
+export default function EditorToolbar({ editor, disabled, onPickImage, onLink, onPageSetup, onCaption, onRef, onFind, onOutline, outlineOpen, onShortcuts, tourActive = false }) {
   // PEER-55: on a phone only the main tools show; "More" opens the rest (editor.css).
   const [more, setMore] = useState(false);
   if (!editor?.view || !editor.state) return null;
@@ -274,7 +274,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
   const image = selectedImage(state);
 
   return (
-    <div className={`pe-toolbar${more ? ' is-more-open' : ''}`} role="toolbar" aria-label="Formatting">
+    <div className={`pe-toolbar${more || tourActive ? ' is-more-open' : ''}`} role="toolbar" aria-label="Formatting">
       <Btn label="Undo" icon="undo" shortcut="Ctrl+Z" disabled={!can(undoCommand(live))} onRun={run(undoCommand(live))} />
       <Btn label="Redo" icon="redo" shortcut="Ctrl+Y" disabled={!can(redoCommand(live))} onRun={run(redoCommand(live))} />
       <Divider />
@@ -298,7 +298,6 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
           </option>
         ))}
       </select>
-      <span className="pe-more">
       <label className="pe-sr" htmlFor="pe-font">
         Font
       </label>
@@ -339,13 +338,13 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
           </option>
         ))}
       </select>
-      </span>
       <Divider />
       <Btn tour="tb-bold" label="Bold" icon="bold" shortcut="Ctrl+B" active={markActive(state, marks.bold)} disabled={!can(toggleMark(marks.bold))} onRun={run(toggleMark(marks.bold))} />
       <Btn label="Italic" icon="italic" shortcut="Ctrl+I" active={markActive(state, marks.italic)} disabled={!can(toggleMark(marks.italic))} onRun={run(toggleMark(marks.italic))} />
       <Btn label="Underline" icon="underline" shortcut="Ctrl+U" active={markActive(state, marks.underline)} disabled={!can(toggleMark(marks.underline))} onRun={run(toggleMark(marks.underline))} />
       <span className="pe-more">
       <Btn label="Strikethrough" icon="strike" shortcut="Ctrl+Shift+X" active={markActive(state, marks.strike)} disabled={!can(toggleMark(marks.strike))} onRun={run(toggleMark(marks.strike))} />
+      </span>
       <Swatches
         label="Text colour"
         icon="textColor"
@@ -381,6 +380,7 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
           onRun={run(setTextAlign(a))}
         />
       ))}
+      <span className="pe-more">
       <Spacing attrs={block.attrs} disabled={!can(setLineHeight(null))} onRun={(cmd) => cmd(view.state, view.dispatch)} />
       <Btn label="Less indent" icon="outdent" shortcut="Ctrl+[" disabled={!can(changeIndent(-1))} onRun={run(changeIndent(-1))} />
       <Btn label="More indent" icon="indent" shortcut="Ctrl+]" disabled={!can(changeIndent(1))} onRun={run(changeIndent(1))} />
@@ -394,15 +394,15 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       </span>
       <Divider />
       <Btn tour="tb-link" label="Link" icon="link" shortcut="Ctrl+K" active={!!linkRange(state) || markActive(state, marks.link)} disabled={disabled || isCode} onRun={onLink} />
+      <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
+      <Btn tour="tb-find" label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
       <span className="pe-more">
       <Btn tour="tb-cite" label="Cite a source" icon="cite" active={!!citeAt(state)} disabled={disabled || isCode || !onRef} onRun={() => onRef('cite')} />
       <Btn label="Footnote" icon="footnote" disabled={disabled || isCode || !onRef} onRun={() => onRef('fn')} />
       <Btn label="Equation" icon="equation" disabled={disabled || isCode || !onRef} onRun={() => onRef('eq')} />
       <Btn tour="tb-table" label="Insert table" icon="table" disabled={!can(insertTable(3, 3))} onRun={run(insertTable(3, 3))} />
-      <Btn label="Insert picture" icon="image" disabled={disabled || isCode || !onPickImage} onRun={onPickImage} />
       <Btn label="Divider line" icon="divider" disabled={!can(insertHorizontalRule)} onRun={run(insertHorizontalRule)} />
       <Btn label="Start on a new page" why={can(togglePageBreak) ? undefined : 'Start on a new page: not inside a list, table or quote'} icon="pageBreak" shortcut="Ctrl+Shift+Enter" active={!!block.attrs.pageBreak} disabled={!can(togglePageBreak)} onRun={run(togglePageBreak)} />
-      <Btn tour="tb-find" label="Find and replace" icon="find" shortcut="Ctrl+F" onRun={onFind} />
       <Btn label="Outline" icon="outline" active={!!outlineOpen} onRun={onOutline} />
       {onShortcuts && <Btn tour="tb-shortcuts" label="Keyboard shortcuts" icon="keyboard" shortcut="Ctrl+/" onRun={onShortcuts} />}
       {onPageSetup && (
@@ -412,11 +412,11 @@ export default function EditorToolbar({ editor, disabled, onPickImage, onLink, o
       <button
         type="button"
         className="pe-btn pe-btn-wide pe-more-toggle"
-        aria-expanded={more}
+        aria-expanded={more || tourActive}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setMore((v) => !v)}
       >
-        {more ? 'Fewer tools' : 'More tools'}
+        {more || tourActive ? 'Fewer tools' : 'More tools'}
       </button>
       {image && !disabled && (
         <span className="pe-table-tools" role="group" aria-label="Picture">
