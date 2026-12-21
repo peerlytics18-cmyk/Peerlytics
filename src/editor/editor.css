@@ -200,6 +200,7 @@
 /* PEER-55: on a phone the main tools show and "More tools" opens the rest on more rows,
    instead of one long row that ran off the screen. */
 .pe-more { display: contents; }
+.pe-mobile-secondary { display: contents; }
 .pe-more-toggle { display: none; }
 @media (max-width: 640px) {
   .pe-toolbar { flex-wrap: wrap; row-gap: 4px; }

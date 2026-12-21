@@ -1,0 +1,155 @@
+/* Document navigation and writing surfaces. */
+.pe-shell:not(.pe-dark) { --pl-canvas: #edf1ef; --pe-hover: #edf5f0; }
+.pe-shell .pe-menus {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 12px;
+  position: relative;
+  z-index: 40;
+  background: var(--pl-surface, #fff);
+}
+.pe-menu-wrap { position: relative; }
+.pe-menus button, .pe-navigation-sidebar button, .pe-floating-format button { color: inherit; cursor: pointer; }
+.pe-menus > .pe-menu-wrap > button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+.pe-menus > button { padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 13px; }
+.pe-menus button:hover, .pe-menus button[aria-expanded='true'] { background: var(--pe-hover, #edf5f0); }
+.pe-menu-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 190px;
+  padding: 5px;
+  border: 1px solid var(--pl-border, #dce5e0);
+  border-radius: 9px;
+  background: var(--pl-surface, #fff);
+  box-shadow: 0 8px 24px rgba(28, 47, 37, .16);
+}
+.pe-menu-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pe-menu-list button:disabled { opacity: .45; cursor: default; }
+.pe-menu-list small { color: var(--pl-text-muted, #5f6f66); }
+.pe-shell .pe-navigation-sidebar {
+  flex: none;
+  width: 224px;
+  overflow: auto;
+  padding: 10px 8px;
+  background: var(--pl-surface, #fff);
+  border-right: 1px solid var(--pl-border, #dce5e0);
+}
+.pe-sections-heading, .pe-outline-head { display: flex; align-items: center; justify-content: space-between; }
+.pe-sections-heading { padding: 2px 8px 8px; font-size: 13px; }
+.pe-sections-heading button { border: 0; background: transparent; border-radius: 5px; font-size: 20px; line-height: 1; }
+.pe-navigation-sidebar .pe-tabbar-wrap { border: 0; }
+.pe-navigation-sidebar .pe-tabbar { flex-direction: column; gap: 3px; padding: 0; overflow: visible; }
+.pe-navigation-sidebar .pe-tab {
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  max-width: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+}
+.pe-navigation-sidebar .pe-tab.is-active { background: var(--pe-active, #e0f2ea); border-color: var(--pe-active-border, #b8dcc8); }
+.pe-navigation-sidebar .pe-tab-main { padding: 7px 4px 7px calc(8px + var(--depth, 0) * 10px); }
+.pe-navigation-sidebar .pe-tab-sub {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  overflow: hidden;
+  font-size: 10px;
+}
+.pe-navigation-sidebar .pe-tab-more { margin: 0 3px 0 0; }
+.pe-navigation-sidebar .pe-tab-menu { position: static; width: 100%; min-width: 0; box-shadow: none; }
+.pe-navigation-sidebar .pe-tab-add { align-self: stretch; margin: 5px 0; }
+.pe-navigation-sidebar .pe-outline { width: auto; margin-top: 12px; padding: 10px 4px; border: 0; border-top: 1px solid var(--pl-border, #dce5e0); }
+.pe-shell .workspace-editor-gdoc-page {
+  box-shadow: 0 2px 8px rgba(36, 54, 43, .10), 0 0 0 1px rgba(36, 54, 43, .06);
+}
+.pe-shell .pe-doc { caret-color: #14795b; }
+.pe-shell .workspace-editor-gdoc-page:not(.pe-apa) .ProseMirror p { margin-bottom: .8em; }
+.pe-page-nav {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--pl-border, #dce5e0);
+  border-radius: 18px;
+  background: var(--pl-surface, #fff);
+  box-shadow: 0 2px 8px rgba(28, 47, 37, .12);
+  font-size: 12px;
+}
+.pe-page-nav button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+.pe-page-nav button:disabled { opacity: .4; cursor: default; }
+.pe-page-nav button:hover:not(:disabled) { background: var(--pe-hover, #edf5f0); }
+.pe-shell .pe-people .pe-person + .pe-person { margin-left: -5px; }
+.pe-people-extra { font-size: 11px; font-weight: 600; color: var(--pl-text-muted, #5f6f66); }
+.pe-shell .pe-mobile-secondary { display: contents; }
+.pe-shell.pe-dark .pe-doc { caret-color: #63d3a8; }
+.pe-floating-format {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--pl-border, #dce5e0);
+  border-radius: 8px;
+  background: var(--pl-surface, #fff);
+  box-shadow: 0 4px 14px rgba(28, 47, 37, .18);
+}
+.pe-floating-format button { display: grid; place-items: center; width: 34px; height: 32px; border: 0; border-radius: 5px; background: transparent; }
+.pe-floating-format button:hover, .pe-floating-format button[aria-pressed='true'] { background: var(--pe-active, #e0f2ea); }
+.pe-focus-mode .pe-docbar, .pe-focus-mode .pe-menus, .pe-focus-mode .pe-toolbar,
+.pe-focus-mode .pe-navigation-sidebar, .pe-focus-mode .pe-strip, .pe-focus-mode .pe-head-sub,
+.pe-focus-mode .pe-head-right > :not(.pe-focus-toggle):not(.pe-pill) { display: none !important; }
+.pe-focus-mode .workspace-editor-canvas { padding-top: 24px; }
+@media (max-width: 900px) {
+  .pe-shell .pe-navigation-sidebar { position: absolute; inset: 0 auto 0 0; z-index: 25; box-shadow: 4px 0 16px rgba(28, 47, 37, .14); }
+  .pe-shell .pe-head-right { gap: 3px; }
+  .pe-shell .pe-people-label { display: none; }
+}
+@media (max-width: 600px) {
+  .pe-shell .pe-head { gap: 4px; padding: 5px 8px; }
+  .pe-shell .pe-head-btn { padding: 0 6px; font-size: 12px; }
+  .pe-shell .pe-head-right .ob-tour-btn { font-size: 0; }
+  .pe-shell .pe-head-right .ob-tour-btn svg { width: 17px; }
+  .pe-shell .pe-pill { max-width: 95px; padding: 4px 6px; font-size: 10px; }
+  .pe-shell .pe-toolbar { gap: 1px; }
+  .pe-shell .pe-toolbar .pe-btn { width: 29px; }
+  .pe-shell .pe-toolbar .pe-btn-wide { width: auto; }
+  .pe-shell .pe-toolbar .pe-mobile-secondary { display: none; }
+  .pe-shell .pe-toolbar.is-more-open .pe-mobile-secondary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; order: 3; }
+  .pe-shell .pe-head-sub { display: none; }
+  .pe-shell .pe-head-right .pe-focus-toggle { font-size: 11px; }
+  .pe-shell .pe-docbar { flex-wrap: nowrap; overflow-x: auto; }
+  .pe-shell .pe-docbar > * { flex: none; white-space: nowrap; }
+  .pe-shell .workspace-editor-canvas { padding: 10px 6px 24px; }
+  .pe-shell .pe-strip { font-size: 11px; }
+}
