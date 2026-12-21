@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { capState, costOf, formatUsd, hasPrices, usedAnything } from './aiCost.js';
+import { capState, costOf, formatUsd, hasPrices, rateAge, usedAnything } from './aiCost.js';
 
 const PRICING = { pangramUsdPer1000Words: 0.5, openaiInputUsdPer1M: 0.25, openaiOutputUsdPer1M: 2, usdToNu: 86.5, rateOn: '2026-12-01', monthlyCapUsd: 100 };
+
+test('rate age uses calendar days and warns only after day 30', () => {
+  assert.equal(rateAge('2026-10-12', Date.parse('2026-11-11T23:59:00Z')), 30);
+  assert.equal(rateAge('2026-10-12', Date.parse('2026-11-12T00:00:00Z')), 31);
+  assert.equal(rateAge('2026-02-30', Date.now()), null);
+  assert.equal(rateAge(null, Date.now()), null);
+});
 
 test('PEER-74: the cost of one analysis from Pangram words and OpenAI tokens, in USD and Nu', () => {
   const c = costOf({ pangramWords: 3000, openaiInputTokens: 4000, openaiOutputTokens: 500 }, PRICING);

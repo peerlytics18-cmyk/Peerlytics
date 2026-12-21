@@ -55,6 +55,37 @@ function seed(more = {}) {
 const inboxIds = async (db, uid) => (await db.collection('users').doc(uid).collection('notifications').get()).docs.map((d) => d.id).sort();
 const get = (db, path) => db.store.get(path);
 
+test('AI spending notices are once per stage, limit and month for super admins', async () => {
+  const pricing = { pangramUsdPer1000Words: 0.5, openaiInputUsdPer1M: 1, openaiOutputUsdPer1M: 2, monthlyCapUsd: 100 };
+  const db = fakeFirestore({
+    'aiPricing/current': pricing,
+    'aiSpend/2026-12': { usd: 79 },
+    'users/s1': { role: 'superAdmin', email: 's1@example.test' },
+    'users/s2': { role: 'superAdmin', email: 's2@example.test' },
+    'users/l1': { role: 'lecturer', email: 'l1@example.test' },
+  });
+  const sent = [];
+  const mailer = { send: async (to) => sent.push(to) };
+  const tick = () => runPlanReminders({ db, mailer, nowMs: NOW, site: SITE });
+  assert.equal((await tick()).notices, 0);
+  db.store.set('aiSpend/2026-12', { usd: 80 });
+  assert.deepEqual([(await tick()).notices, sent.length], [2, 2]);
+  assert.equal((await tick()).notices, 0);
+  db.store.set('aiSpend/2026-12', { usd: 100 });
+  assert.equal((await tick()).notices, 2);
+  assert.equal((await tick()).emails, 0);
+  db.store.set('aiPricing/current', { ...pricing, monthlyCapUsd: 125 });
+  assert.equal((await tick()).notices, 2);
+  assert.deepEqual(await inboxIds(db, 'l1'), []);
+  assert.deepEqual(await inboxIds(db, 's1'), ['spend_2026-12_100_near', 'spend_2026-12_100_reached', 'spend_2026-12_125_near']);
+  db.store.set('aiPricing/current', { ...pricing, monthlyCapUsd: null });
+  assert.equal((await tick()).notices, 0);
+  db.store.set('aiPricing/current', { monthlyCapUsd: 100 });
+  assert.equal((await tick()).notices, 0);
+  db.store.delete('aiPricing/current');
+  assert.equal((await tick()).notices, 0);
+});
+
 test('stages: a week, a day, ended in the last week; pools at 80% and 100%', () => {
   assert.equal(planStage(NOW + 8 * DAY, NOW), null);
   assert.equal(planStage(NOW + 7 * DAY, NOW), 'week');

@@ -10,12 +10,13 @@
 // size, and the stage, so a renewal or a top-up starts again, and a restart or a second server never
 // sends one twice. With a mailer the admin also gets an email the first time.
 import { FieldValue } from 'firebase-admin/firestore';
-import { DAY_MS, ENDING_SOON_DAYS, LIMIT_WARNING, poolOf, toMillis } from '../../../../src/utils/billing.js';
-import { inbox, notice } from '../../notifications/notice.js';
+import { DAY_MS, ENDING_SOON_DAYS, LIMIT_WARNING, monthKey, poolOf, toMillis } from '../../../../src/utils/billing.js';
+import { capState, formatUsd, hasPrices } from '../../../../src/utils/aiCost.js';
+import { inbox, notice, superAdminIds } from '../../notifications/notice.js';
 import { createMailer } from '../../billing/mailer.js';
 import { collegeAdminIds } from '../../billing/collegeAdmins.js';
 import { releaseStale } from '../../billing/meter.js';
-import { planEnding, poolWarning } from '../../email/templates.js';
+import { planEnding, poolWarning, spendWarning } from '../../email/templates.js';
 import { siteOf } from '../../email/layout.js';
 
 const ALREADY_EXISTS = 6;
@@ -70,6 +71,39 @@ async function once(ref, data) {
   }
 }
 
+/** Notify each super admin once for each month, cap and spending stage. */
+async function spendNotices({ db, mailer, nowMs, site, log, out }) {
+  const month = monthKey(nowMs);
+  const [pricing, spend] = await Promise.all([
+    db.collection('aiPricing').doc('current').get(),
+    db.collection('aiSpend').doc(month).get(),
+  ]);
+  const p = pricing.exists ? pricing.data() : null;
+  if (!hasPrices(p) || p.monthlyCapUsd == null) return;
+  const spent = spend.exists ? spend.data().usd || 0 : 0;
+  const { level } = capState(spent, p.monthlyCapUsd);
+  if (level !== 'near' && level !== 'reached') return;
+  const limit = Number(p.monthlyCapUsd);
+  const message = level === 'reached'
+    ? `AI spending has reached the monthly limit of ${formatUsd(limit)}. Work is still handed in without the AI check.`
+    : `AI spending is at 80% or more of the monthly limit of ${formatUsd(limit)}. Spent so far: ${formatUsd(spent)}.`;
+  for (const uid of await superAdminIds(db)) {
+    const wrote = await once(inbox(db, uid).doc(`spend_${month}_${limit}_${level}`), notice({ type: 'payment', message }));
+    if (!wrote) continue;
+    out.notices += 1;
+    if (!mailer) continue;
+    const profile = (await db.collection('users').doc(uid).get()).data() || {};
+    if (!profile.email || profile.suspended === true) continue;
+    try {
+      const mail = spendWarning({ name: profile.name, month, level, spent, limit, site });
+      await mailer.send(profile.email, mail.subject, mail.text, mail.html);
+      out.emails += 1;
+    } catch (err) {
+      log(`[billing-job] spending email failed: ${err.message}`);
+    }
+  }
+}
+
 /**
  * One pass. Returns { expired, notices, emails, released }.
  * @param {{ db: object, mailer?: { send: Function } | null, nowMs?: number, site?: string, log?: Function }} input
@@ -118,6 +152,7 @@ export async function runPlanReminders({ db, mailer = null, nowMs = Date.now(), 
     }
   }
 
+  await spendNotices({ db, mailer, nowMs, site, log, out });
   out.released = await releaseStale({ db, now: nowMs });
   if (out.expired || out.notices || out.released) log(`[billing-job] expired ${out.expired}, wrote ${out.notices} notices, sent ${out.emails} emails, released ${out.released} reservations`);
   return out;
