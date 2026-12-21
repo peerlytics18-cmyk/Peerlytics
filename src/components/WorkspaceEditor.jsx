@@ -64,6 +64,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
     // The full-screen document view (WorkspacePanel) puts its tabs and status strip under the
     // toolbar, and shows its own status instead of the footer.
     belowToolbar = null,
+    tourActive = false,
     hideFooter = false,
     // Paper, margins, header and footer (PEER-47); without onPageSetup they can't be changed.
     pageSetup = null,
@@ -519,7 +520,7 @@ const WorkspaceEditor = forwardRef(function WorkspaceEditor(
   return (
     <div className="workspace-editor-root pe-root">
       {!readOnly && (
-        <EditorToolbar editor={toolbarEditor} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} onShortcuts={() => setShortcutsOpen(true)} />
+        <EditorToolbar editor={toolbarEditor} tourActive={tourActive} disabled={!editable} onPickImage={pickImage} onLink={() => setLinkOpen(true)} onPageSetup={onPageSetup ? () => setSetupOpen(true) : undefined} onCaption={() => setCaptionOpen(true)} onRef={onSaveRef ? openRef : undefined} onFind={() => setFindOpen((v) => !v)} onOutline={() => setOutlineOpen((v) => !v)} outlineOpen={outlineOpen} onShortcuts={() => setShortcutsOpen(true)} />
       )}
       {editable && findOpen && (
         <FindBar
