@@ -10,8 +10,7 @@
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const ENDING_SOON_DAYS = 7;
 export const LIMIT_WARNING = 0.8; // warn when this share of a pool is used
-// Free accounts: this many workspaces of their own, with this many students in each.
-export const FREE_WORKSPACES = 2;
+// Free accounts can create any number of workspaces, with this many people in each.
 export const FREE_PEOPLE = 5;
 // Students in a workspace made by a lecturer at an institution with a running subscription.
 export const PAID_PEOPLE = 10;

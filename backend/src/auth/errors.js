@@ -38,7 +38,6 @@ const MESSAGES = {
   PAYMENTS_CHANGED: 'The payments changed while this was open, so nothing was deleted. Look again and retry.',
   ALREADY_LECTURER: 'That person is already a lecturer at your institution.',
   IS_ADMIN: 'That address belongs to an administrator.',
-  FREE_LIMIT: 'A free account can have 2 workspaces. Delete one to make another.',
   DOMAIN_TAKEN: 'Another institution already uses that email domain.',
   WRONG_DOMAIN: "That address isn't at your institution's email domain.",
   LECTURER_NOT_FOUND: 'That lecturer does not exist.',

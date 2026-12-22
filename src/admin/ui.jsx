@@ -1,6 +1,7 @@
 // Building blocks for the admin screens: page heading, cards, pills, tabs, modals, toasts and
 // the data hooks. Styles are in admin.css, under .pl-admin.
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import Notice from '../components/Notice';
 
 export function Page({ title, intro, crumb, actions, children }) {
   return (
@@ -268,9 +269,9 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div aria-live="polite" role="status">
-        {toast && <div className={`toast${toast.tone === 'bad' ? ' bad' : ''}`}>{toast.message}</div>}
-      </div>
+      {toast && <div className="pn-toast-stack">
+        <Notice type={toast.tone === 'bad' ? 'error' : 'success'} message={toast.message} onDismiss={() => setToast(null)} />
+      </div>}
     </ToastContext.Provider>
   );
 }

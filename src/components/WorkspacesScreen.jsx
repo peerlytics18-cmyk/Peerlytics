@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import DeadlineInput from '../courses/DeadlineInput';
 import { effectiveDeadline, isExtended } from '../deadlines/effectiveDeadline';
-import { FREE_PEOPLE, FREE_WORKSPACES } from '../utils/billing';
+import { FREE_PEOPLE } from '../utils/billing';
 import { canDeleteWorkspace } from '../utils/ownership';
 import { formatDate } from '../utils/workspaceHelpers';
 import { workspaceSections } from '../utils/workspaceSections';
@@ -86,7 +86,7 @@ export default function WorkspacesScreen({
         </div>
         {!isLecturer && (
           <p style={{ margin: '12px 0 0', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
-            You have made {groups.filter((g) => g.ownerId === currentUser?.uid).length} of {FREE_WORKSPACES} free workspaces, with up to {FREE_PEOPLE} people in each. Workspaces your lecturer sets up don&apos;t count.
+            You can create unlimited free workspaces, with up to {FREE_PEOPLE} people in each.
           </p>
         )}
       </div>
