@@ -103,7 +103,7 @@ test('an assignment, from its link to a place in a group', async ({ page: lectur
   // PEER-42: a reload reopens the workspace named in the address, so go to the list from there.
   // PEER-56: after a reload the dashboard is fetched on its own, so allow it longer.
   await student.getByRole('button', { name: 'Workspaces', exact: true }).click({ timeout: 20_000 });
-  await expect(student.getByText(/made 0 of 2 free workspaces/)).toBeVisible({ timeout: 20_000 });
+  await expect(student.getByText(/create unlimited free workspaces/)).toBeVisible({ timeout: 20_000 });
   await expect(student.getByText('Group 10').first()).toBeVisible();
 
   // The lecturer sees the place taken and moves the student, but has no way into the workspace.

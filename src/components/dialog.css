@@ -19,7 +19,11 @@
 .pd-small { max-width: 400px; }
 .pd-large { max-width: 760px; height: min(600px, 100%); }
 .pd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
-.pd-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.pd-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; font-weight: 700; }
+.pd-tone-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.pd-tone-icon[data-tone='warning'] { background: #fff0d1; color: #805300; }
+.pd[data-theme='dark'] .pd-tone-icon[data-tone='warning'] { background: #44351e; color: #ffda8b; }
+.pd-tone-icon .pn-icon { display: grid; place-items: center; }
 .pd-large > .pd-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .pd-x { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .pd-x:hover { background: var(--surface-2); color: var(--fg); }

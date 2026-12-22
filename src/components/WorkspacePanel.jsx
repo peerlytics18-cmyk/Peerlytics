@@ -8,6 +8,7 @@ import {
   CHANGE_TYPE_LABELS,
 } from '../utils/workspaceHelpers';
 import WorkspaceEditor from './WorkspaceEditor';
+import Dialog from './Dialog';
 import ReportCard from './ReportCard';
 import SheetsEditor from './SheetsEditor';
 import SlidesEditor from './SlidesEditor';
@@ -1835,7 +1836,7 @@ export default function WorkspacePanel({
                   <button
                     type="button"
                     onClick={() => { setShareEmail(''); setShareRole('member'); setShowShareModal(true); }}
-                    title="Add people to this workspace"
+                    title="Invite people to this workspace"
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 4,
                       padding: '5px 12px', borderRadius: 16, border: '1px solid #1D9E75',
@@ -1847,7 +1848,7 @@ export default function WorkspacePanel({
                       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
                       <circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" />
                     </svg>
-                    Share
+                    Invite members
                   </button>
                   )}
                 </div>
@@ -2122,14 +2123,7 @@ export default function WorkspacePanel({
 
       {/* ── Share / Add member modal (Google-Docs style) ── */}
       {showShareModal && (
-        <div className="pl-fade-in" onClick={() => setShowShareModal(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 550, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div className="pl-modal-enter" onClick={(e) => e.stopPropagation()}
-            style={{ background: darkMode ? '#1c1c1c' : '#fff', border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 16, padding: 26, width: '100%', maxWidth: 440, boxShadow: '0 20px 60px rgba(0,0,0,0.4)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 18, fontWeight: 700, color: darkMode ? '#ededed' : '#222' }}>Add people</span>
-              <button type="button" onClick={() => setShowShareModal(false)} style={{ background: 'none', border: 'none', color: darkMode ? '#9a9a9a' : '#888', cursor: 'pointer', fontSize: 20 }}>×</button>
-            </div>
+        <Dialog title="Invite members" darkMode={darkMode} onClose={() => setShowShareModal(false)}>
             <p style={{ margin: '0 0 16px', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
               Invite someone to collaborate in this workspace. They’ll get a notification to join.
             </p>
@@ -2155,11 +2149,10 @@ export default function WorkspacePanel({
               <button type="button" onClick={handleShareInvite} disabled={sharing || !shareEmail.trim()}
                 style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: (sharing || !shareEmail.trim()) ? '#9aa0a6' : 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', fontSize: 13, fontWeight: 700, cursor: (sharing || !shareEmail.trim()) ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 {sharing && <span className="pl-spinner" style={{ width: 12, height: 12 }} />}
-                {sharing ? 'Adding…' : 'Add'} <span style={{ opacity: 0.7, fontSize: 11 }}>↵</span>
+                {sharing ? 'Adding…' : 'Invite'} <span style={{ opacity: 0.7, fontSize: 11 }}>↵</span>
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {showSubmitModal && (

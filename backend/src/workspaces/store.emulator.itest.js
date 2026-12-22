@@ -1,4 +1,4 @@
-// The free workspace limit against the Firestore emulator. Run from the repo root: npm run test:stores
+// Workspace creation against the Firestore emulator.
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
 import { DAY_MS } from '../../../src/utils/billing.js';
@@ -20,19 +20,17 @@ beforeEach(async () => {
 
 const make = (user, name, extra) => createWorkspace({ db, user, name, ...extra });
 
-test('a free account gets two workspaces, and another one after deleting one', async () => {
-  const first = await make(student, 'One');
+test('a free account can create more than two workspaces', async () => {
+  await make(student, 'One');
   await make(student, 'Two');
-  await assert.rejects(make(student, 'Three'), { code: 'FREE_LIMIT' });
-  await db.doc(`groups/${first.id}`).delete();
   await make(student, 'Three');
+  assert.equal((await db.collection('groups').where('ownerId', '==', 'stu-1').get()).size, 3);
 });
 
-test('two requests at once cannot both take the last place', async () => {
+test('two requests at once can both create workspaces', async () => {
   await make(student, 'One');
-  const results = await Promise.allSettled([make(student, 'Two'), make(student, 'Three')]);
-  assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
-  assert.equal((await db.collection('groups').where('ownerId', '==', 'stu-1').get()).size, 2);
+  await Promise.all([make(student, 'Two'), make(student, 'Three')]);
+  assert.equal((await db.collection('groups').where('ownerId', '==', 'stu-1').get()).size, 3);
 });
 
 test('workspaces someone else made do not count', async () => {
@@ -51,16 +49,16 @@ test('the workspace has its deadline timestamp, owner, size limit and first memb
   await assert.rejects(make(student, 'Late', { deadline: new Date(Date.now() - 1000).toISOString() }), { code: 'DEADLINE_IN_PAST' });
 });
 
-test('a lecturer is unlimited only while their institution has a running subscription (PEER-73)', async () => {
+test('a lecturer gets paid workspace features only with a running subscription (PEER-73)', async () => {
   const at = (ms) => new Date(Date.now() + ms);
   await make(lecturer, 'One');
   await make(lecturer, 'Two');
-  await assert.rejects(make(lecturer, 'Three'), { code: 'FREE_LIMIT' });
+  assert.equal((await make(lecturer, 'Three')).maxPeople, 5);
   await db.doc('subscriptions/s1').set({ kind: 'semester', collegeId: 'cst', status: 'pending', plan: { name: 'Semester' }, startsAt: at(-DAY_MS), endsAt: at(DAY_MS), seats: 10, studentsCounted: 0, wordsTotal: 10_000, wordsUsed: 0, wordsReserved: 0 });
-  await assert.rejects(make(lecturer, 'Three'), { code: 'FREE_LIMIT' }, 'one nobody paid for is not enough');
+  assert.equal((await make(lecturer, 'Pending')).maxPeople, 5);
   await db.doc('subscriptions/s1').update({ status: 'active' });
   const paid = await make(lecturer, 'Three');
   assert.deepEqual([paid.maxPeople, paid.memberIds, paid.lecturerIds, paid.collegeId], [10, [], ['lec-1'], 'cst']);
   await db.doc('subscriptions/s1').update({ endsAt: at(-DAY_MS) });
-  await assert.rejects(make(lecturer, 'Four'), { code: 'FREE_LIMIT' });
+  assert.equal((await make(lecturer, 'Expired')).maxPeople, 5);
 });

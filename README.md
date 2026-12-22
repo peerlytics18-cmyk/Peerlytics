@@ -11,7 +11,7 @@ Group writing for schools, colleges and universities. Students write together, t
 - **Handing in.** A group hands in once. The work is checked for AI likelihood, writing and grammar, and every paste is listed. If a checking service is down, the work is still handed in. AI detection is a signal, not proof.
 - **Grading.** A suggested grade for each student, which the lecturer can change.
 - **Subscriptions.** An institution registers, a super admin approves it, and its college admin buys a monthly plan and invites lecturers. Handing in and the AI check need a plan.
-- **Free accounts** get 2 workspaces with 5 students in each, for writing only.
+- **Free accounts** get unlimited workspaces with 5 people in each, for writing only.
 
 Nobody chooses a role when signing up:
 

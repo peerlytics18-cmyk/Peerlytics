@@ -54,9 +54,9 @@ test('the body is checked, and the owner and limits cannot be sent', async () =>
   assert.equal(made.length, 0);
 });
 
-test('the free limit is answered with 409 and a message', async () => {
-  refuse = new WorkspaceError(409, 'FREE_LIMIT');
+test('a past deadline is answered with 400 and a message', async () => {
+  refuse = new WorkspaceError(400, 'DEADLINE_IN_PAST');
   const r = await post('stu', { name: 'Third' });
-  assert.deepEqual([r.status, r.body.code], [409, 'FREE_LIMIT']);
-  assert.match(r.body.error, /2 workspaces/);
+  assert.deepEqual([r.status, r.body.code], [400, 'DEADLINE_IN_PAST']);
+  assert.match(r.body.error, /deadline must be in the future/);
 });

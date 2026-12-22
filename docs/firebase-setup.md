@@ -80,7 +80,7 @@ Someone with a verified account opens `/register-institution` (linked from the s
 
 ### Lecturers are invited
 
-Nobody chooses a role at sign-up. The college admin invites a lecturer's exact address (Lecturers → Invite lecturer). When that address is verified, the account becomes a lecturer there. Someone who already had an account sees the invitation on the dashboard and accepts it. Everyone else gets a free account: 2 workspaces of their own, 5 students in each.
+Nobody chooses a role at sign-up. The college admin invites a lecturer's exact address (Lecturers → Invite lecturer). When that address is verified, the account becomes a lecturer there. Someone who already had an account sees the invitation on the dashboard and accepts it. Everyone else gets a free account with unlimited workspaces of their own and up to 5 people in each.
 
 The institution's email domain is optional. When it is set, it only stops typing mistakes in invitations.
 

@@ -4,13 +4,14 @@
 // closes only the dialog on top.
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { NoticeIcon } from './Notice';
 import './dialog.css';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const open = []; // the dialogs on screen, the top one last
 
-export default function Dialog({ title, darkMode = false, onClose, children, footer, size = 'small', role = 'dialog' }) {
+export default function Dialog({ title, darkMode = false, onClose, children, footer, size = 'small', role = 'dialog', tone }) {
   const box = useRef(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -63,7 +64,7 @@ export default function Dialog({ title, darkMode = false, onClose, children, foo
     >
       <div ref={box} className={`pd-box pd-${size}`} role={role} aria-modal="true" aria-labelledby={titleId} onKeyDown={(e) => e.stopPropagation()}>
         <div className="pd-head">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId}>{tone && <span className="pd-tone-icon" data-tone={tone}><NoticeIcon type={tone} /></span>}{title}</h2>
           <button type="button" className="pd-x" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
@@ -83,6 +84,7 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Ca
       title={title}
       darkMode={darkMode}
       role="alertdialog"
+      tone={danger ? 'warning' : 'info'}
       onClose={onClose}
       footer={
         <>
