@@ -205,6 +205,7 @@ const PeerlyticsDashboard = () => {
   }, [currentUser?.uid, currentUser?.theme, currentUser?.language, setTheme, setLanguage]);
   // Someone who came with a class code (join link or sign-up) lands on Modules to use it.
   const [activeTab, setActiveTab] = useState(() => (readPendingJoinCode() ? 'courses' : 'projects'));
+  const [showGettingStarted, setShowGettingStarted] = useState(false);
   // PEER-71: what the ? menu offers here. Only tours with something behind them are listed.
   const startMarkingTour = () => { onboarding.seeMarking(); setHelpTour({ id: `marking-${Date.now()}`, steps: MARKING_TOUR, label: 'Marking tour' }); };
   const thisScreen = activeTab === 'editor' ? [] : screenTour(activeTab, isLecturer ? 'lecturer' : 'student');
@@ -212,6 +213,7 @@ const PeerlyticsDashboard = () => {
     ...(thisScreen.length ? [{ id: 'screen', label: 'Tour of this screen', hint: `${thisScreen[0].title}: what each part does`, run: () => setHelpTour({ id: `screen-${activeTab}-${Date.now()}`, steps: thisScreen, label: 'Screen tour' }) }] : []),
     ...(isLecturer ? [{ id: 'marking', label: 'Marking tour', hint: 'From a hand-in to releasing grades', run: startMarkingTour }] : []),
     { id: 'practice', label: 'Editor practice page', hint: 'Try the editor’s tools; nothing is saved', run: () => setPractice(true) },
+    { id: 'checklist', label: 'Getting started checklist', hint: 'Review your first steps', run: () => { setActiveTab('projects'); setShowGettingStarted(true); } },
     { id: 'welcome', label: 'Welcome tour', hint: 'The first-time tour again', run: () => { setDemoStep('intro'); tour.again(); } },
   ];
   const [selectedGroup, setSelectedGroup] = useState(null);
@@ -2238,7 +2240,7 @@ const PeerlyticsDashboard = () => {
           )}
 
           {/* WORKSPACES — drive-style list */}
-          {activeTab === 'projects' && demoOn && !onboarding.checklistDone && (
+          {activeTab === 'projects' && (showGettingStarted || (demoOn && !onboarding.checklistDone)) && (
             <Suspense fallback={null}>
               <GettingStarted
                 role={isLecturer ? 'lecturer' : 'student'}
@@ -2249,7 +2251,7 @@ const PeerlyticsDashboard = () => {
                 darkMode={darkMode}
                 onGo={(tab) => { setActiveTab(tab); if (tab === 'courses') setOpenCourseId(null); }}
                 onDone={onboarding.markSteps}
-                onDismiss={onboarding.dismissChecklist}
+                onDismiss={() => { setShowGettingStarted(false); onboarding.dismissChecklist(); }}
               />
             </Suspense>
           )}

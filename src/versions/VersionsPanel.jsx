@@ -44,6 +44,8 @@ export default function VersionsPanel({ groupId, fileId, sectionId, sectionTitle
   const [message, setMessage] = useState('');
   const [open, setOpen] = useState(null); // { version, now }
   const [problem, setProblem] = useState('');
+  const [query, setQuery] = useState('');
+  const visible = (list || []).filter((v) => [versionLabel(v), v.byName].some((s) => String(s || '').toLowerCase().includes(query.trim().toLowerCase())));
 
   useEffect(() => {
     setList(null);
@@ -95,10 +97,12 @@ export default function VersionsPanel({ groupId, fileId, sectionId, sectionTitle
         </form>
       )}
       {message && <p className="pc-hint" role="status">{message}</p>}
+      {Boolean(list?.length) && <input className="pv-name" type="search" aria-label="Search versions" placeholder="Search versions or authors" value={query} onChange={(e) => setQuery(e.target.value)} />}
       <ul className="pc-list">
         {list === null && <li className="pc-hint">Loading…</li>}
         {list?.length === 0 && !message && <li className="pc-hint">No versions yet.</li>}
-        {list?.map((v) => (
+        {list?.length > 0 && visible.length === 0 && <li className="pc-hint">No loaded versions match.</li>}
+        {visible.map((v) => (
           <li key={v.id} className="pv-item">
             <button type="button" onClick={() => { setProblem(''); setOpen({ version: v, now: getText() }); }}>
               <strong>{versionLabel(v)}</strong>

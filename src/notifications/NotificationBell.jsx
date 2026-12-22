@@ -51,6 +51,7 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, onSett
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('all');
+  const [query, setQuery] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const wrapRef = useRef(null);
   const panelRef = useRef(null);
@@ -87,7 +88,7 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, onSett
 
   const list = useMemo(() => raw.map((n) => noticeView(n, now)), [raw, now]);
   const unread = unreadCount(list);
-  const shown = shownIn(list, tab);
+  const shown = shownIn(list, tab).filter((n) => [n.message, n.actorName, KIND[n.type]].some((s) => String(s || '').toLowerCase().includes(query.trim().toLowerCase())));
 
   const press = (n) => {
     if (!n.read) markUserNotificationRead(uid, n.id).catch(() => {});
@@ -126,10 +127,11 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, onSett
               <button key={id} type="button" role="tab" aria-selected={tab === id} className="nb-tab" onClick={() => setTab(id)}>{label}</button>
             ))}
           </div>
+          <input className="nb-search" type="search" aria-label="Search notifications" placeholder="Search notifications" value={query} onChange={(e) => setQuery(e.target.value)} />
           <ul className="nb-list" aria-live="polite">
             {error && <li className="nb-empty">Notifications could not be loaded. Check your connection.</li>}
             {!error && shown.length === 0 && (
-              <li className="nb-empty">{tab === 'unread' ? "You're all caught up." : 'No notifications yet.'}</li>
+              <li className="nb-empty">{query ? 'No matching notifications.' : tab === 'unread' ? "You're all caught up." : 'No notifications yet.'}</li>
             )}
             {shown.map((n) => (
               <li key={n.id} className={`nb-item ${n.read ? '' : 'is-unread'}`}>

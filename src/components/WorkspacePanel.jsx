@@ -8,7 +8,7 @@ import {
   CHANGE_TYPE_LABELS,
 } from '../utils/workspaceHelpers';
 import WorkspaceEditor from './WorkspaceEditor';
-import Dialog from './Dialog';
+import Dialog, { ConfirmDialog } from './Dialog';
 import ReportCard from './ReportCard';
 import SheetsEditor from './SheetsEditor';
 import SlidesEditor from './SlidesEditor';
@@ -79,6 +79,29 @@ import '../editor/editor-experience.css';
 
 
 const PASTE_MSG = 'Large content pasted in short time';
+
+function DraftRecovery({ storageKey, savedHtml, onRecover }) {
+  const [review, setReview] = useState(false);
+  const [draft, setDraft] = useState(() => {
+    try {
+      const copy = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      return copy?.html && copy.html !== savedHtml ? copy : null;
+    } catch { return null; }
+  });
+  if (!draft) return null;
+  return (
+    <div className="pe-recovery" role="status">
+      <span>A local draft is available on this device.</span>
+      <button type="button" onClick={() => setReview(true)}>Review local draft</button>
+      <button type="button" onClick={() => setDraft(null)}>Dismiss</button>
+      {review && <ConfirmDialog title="Restore local draft?" confirmLabel="Restore draft" onClose={() => setReview(false)}
+        onConfirm={() => { onRecover(draft); setReview(false); setDraft(null); }}>
+        <p>This replaces the text currently open in the editor.</p>
+        <pre className="pe-recovery-preview">{draft.text || 'This draft has no plain text preview.'}</pre>
+      </ConfirmDialog>}
+    </div>
+  );
+}
 
 const HIGHLIGHT_STYLES = {
   paste: { background: 'rgba(231, 76, 60, 0.35)', color: '#b71c1c', borderBottom: '2px solid #e74c3c' },
@@ -1568,7 +1591,14 @@ export default function WorkspacePanel({
               overflow: 'hidden',
             }}
           >
-            {/* Document header: the whole screen belongs to the document, like Google Docs */}
+            {isDoc && !readOnly && !liveWanted && currentUser?.uid && (
+              <DraftRecovery key={openFile.id} storageKey={`peerlytics-doc-${openFile.id}`}
+                savedHtml={editorHtml} onRecover={({ html, text }) => {
+                  editorRef.current?.setContent?.(html);
+                  handleEditorChange({ html, text: text || '' });
+                }} />
+            )}
+            {/* Document header */}
             {isDoc && (
               <header className="pe-head">
                 <div className="pe-head-left">
@@ -1831,6 +1861,13 @@ export default function WorkspacePanel({
                   {presenceUsers.length === 0 && (
                     <span style={{ fontSize: 10, color: '#9aa0a6' }}>only you</span>
                   )}
+                  <details className="pe-collaborators">
+                    <summary>People</summary>
+                    <ul>
+                      <li>{userName || 'You'} (you)</li>
+                      {othersHere.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}
+                    </ul>
+                  </details>
                   {/* Google-Docs-style Share / add member */}
                   {canInvite && (
                   <button
@@ -2124,6 +2161,10 @@ export default function WorkspacePanel({
       {/* ── Share / Add member modal (Google-Docs style) ── */}
       {showShareModal && (
         <Dialog title="Invite members" darkMode={darkMode} onClose={() => setShowShareModal(false)}>
+            <div className="pe-invite-members">
+              <strong>Workspace members</strong>
+              <span>{(groupMembers || []).map((m) => m.name || m.email).filter(Boolean).join(', ') || 'No member names available yet.'}</span>
+            </div>
             <p style={{ margin: '0 0 16px', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
               Invite someone to collaborate in this workspace. They’ll get a notification to join.
             </p>

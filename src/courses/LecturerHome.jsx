@@ -69,6 +69,7 @@ export default function LecturerHome({ api, language = 'en', darkMode = false, s
         <Tile ui={ui} title={t('homeWaiting')} action={go('storage', t('homeReview'))}>
           <p className="m-0 mb-2 text-2xl font-bold tabular-nums">{s.waiting}</p>
           <p className={`m-0 text-xs ${ui.sub}`}>{s.waiting === 0 ? t('homeNothingWaiting') : t('homeWaitingHelp')}</p>
+          {s.waiting > 0 && <p className={`m-0 mt-2 text-xs ${ui.sub}`}>Open the inbox to review and release grades.</p>}
         </Tile>
         <Tile ui={ui} title={t('upcoming')} action={go('calendar', t('homeCalendar'))}>
           {s.deadlines.length === 0 ? (

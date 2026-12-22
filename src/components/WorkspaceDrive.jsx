@@ -44,6 +44,7 @@ export default function WorkspaceDrive({
   const [tree, setTree] = useState([]); // array of folders, with .folders and .rootFiles props
   const [members, setMembers] = useState([]);
   const [tab, setTab] = useState('files'); // 'files' | 'tasks' | 'members' | 'settings'
+  const [fileSearch, setFileSearch] = useState('');
   const [currentFolderId, setCurrentFolderId] = useState(null); // null = root (desktop)
 
   const [createFile, setCreateFile] = useState(null); // { type } when the New-file modal is open
@@ -93,6 +94,14 @@ export default function WorkspaceDrive({
 
   // Desktop items in view: at root → folders + root files; inside a folder → that folder's files.
   const items = useMemo(() => {
+    const query = fileSearch.trim().toLowerCase();
+    if (query) {
+      return [
+        ...folders.map((f) => ({ kind: 'folder', ...f })),
+        ...rootFiles.map((f) => ({ kind: 'file', ...f })),
+        ...folders.flatMap((folder) => (folder.files || []).map((f) => ({ kind: 'file', ...f }))),
+      ].filter((item) => String(item.name || '').toLowerCase().includes(query));
+    }
     if (currentFolder) {
       return (currentFolder.files || []).map((f) => ({ kind: 'file', ...f }));
     }
@@ -100,7 +109,7 @@ export default function WorkspaceDrive({
       ...folders.map((f) => ({ kind: 'folder', ...f })),
       ...rootFiles.map((f) => ({ kind: 'file', ...f })),
     ];
-  }, [currentFolder, folders, rootFiles]);
+  }, [currentFolder, folders, rootFiles, fileSearch]);
 
   const bg = darkMode ? '#0d0d0d' : '#ffffff';
   const panel = darkMode ? 'rgba(28, 28, 28, 0.6)' : '#f7f8fc';
@@ -208,6 +217,7 @@ export default function WorkspaceDrive({
   }, [inviteEmail, inviteRole, currentUser, workspace, workspaceId, pushToast]);
 
   const openItem = (item) => {
+    setFileSearch('');
     if (item.kind === 'folder') setCurrentFolderId(item.id);
     else onOpenFile?.(item);
   };
@@ -221,7 +231,7 @@ export default function WorkspaceDrive({
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: bg, color: txt }}>
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 22px', borderBottom: `1px solid ${border}` }}>
+      <div className="px-drive-header" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 22px', borderBottom: `1px solid ${border}` }}>
         {backLabel && (
           <button type="button" onClick={onBack} title={backLabel} aria-label={backLabel}
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, flex: 'none', borderRadius: 8, border: `1px solid ${border}`, background: 'transparent', color: txt, cursor: 'pointer', fontSize: 16 }}>
@@ -278,13 +288,16 @@ export default function WorkspaceDrive({
           </div>
 
           {/* Desktop surface — right-click empty space for the create menu */}
+          <div className="px-file-search">
+            <input type="search" aria-label="Search workspace files" placeholder="Search files and folders" value={fileSearch} onChange={(e) => setFileSearch(e.target.value)} />
+          </div>
           <div style={{ flex: 1, overflowY: 'auto', padding: 22 }} onContextMenu={openEmptyCtx}>
             {items.length === 0 ? (
               <div
                 onContextMenu={openEmptyCtx}
                 style={{ color: sub, fontSize: 13, textAlign: 'center', padding: '60px 0', border: `1px dashed ${border}`, borderRadius: 12 }}
               >
-                {currentFolder ? 'This folder is empty.' : 'Empty workspace.'}
+                {fileSearch.trim() ? 'No matching files or folders.' : currentFolder ? 'This folder is empty.' : 'Empty workspace.'}
                 {!isReadOnly && <div style={{ marginTop: 6, fontSize: 12 }}>Right-click here, or use “+ New file” / “+ Folder”.</div>}
               </div>
             ) : (
@@ -313,6 +326,8 @@ export default function WorkspaceDrive({
                     </div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: txt, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>{item.name}</div>
                     <div style={{ fontSize: 10, color: sub, textTransform: 'capitalize' }}>{item.kind === 'folder' ? 'Folder' : item.type}</div>
+                    <button type="button" onClick={() => { setFileSearch(''); openItem(item); }}
+                      style={{ border: 0, background: 'transparent', color: '#16825f', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Open</button>
                   </div>
                 ))}
               </div>

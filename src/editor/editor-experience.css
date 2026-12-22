@@ -153,3 +153,12 @@
   .pe-shell .workspace-editor-canvas { padding: 10px 6px 24px; }
   .pe-shell .pe-strip { font-size: 11px; }
 }
+.pe-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; background: #fff4d7; color: #604309; font-size: 13px; }
+.pe-recovery span { flex: 1; }
+.pe-recovery button { border: 1px solid #b28c3f; border-radius: 6px; background: transparent; color: inherit; padding: 5px 9px; cursor: pointer; }
+.pe-recovery-preview { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--surface-2, #f5f8f6); border-radius: 8px; }
+.pe-invite-members { display: grid; gap: 3px; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; background: var(--surface-2); }
+.pe-collaborators { position: relative; font-size: 12px; }
+.pe-collaborators summary { cursor: pointer; padding: 4px 6px; }
+.pe-collaborators ul { position: absolute; z-index: 40; top: 100%; right: 0; min-width: 150px; margin: 0; padding: 10px 16px; list-style: none; border: 1px solid var(--pl-border, #dce5e0); border-radius: 8px; background: var(--pl-surface, #fff); box-shadow: 0 6px 18px #0002; }
+.pe-collaborators li { padding: 3px 0; }

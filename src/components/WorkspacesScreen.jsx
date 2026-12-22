@@ -8,6 +8,8 @@ import { FREE_PEOPLE } from '../utils/billing';
 import { canDeleteWorkspace } from '../utils/ownership';
 import { formatDate } from '../utils/workspaceHelpers';
 import { workspaceSections } from '../utils/workspaceSections';
+import StudentOverview from './StudentOverview';
+import './workspace-overview.css';
 
 // Deterministic, distinct gradient per workspace so each card reads differently
 // instead of every tile showing the same "WS".
@@ -52,9 +54,16 @@ export default function WorkspacesScreen({
   name, onName, deadline, onDeadline, creating = false, onCreate,
 }) {
   const [hoveredWsId, setHoveredWsId] = useState(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const visible = groups.filter((g) => {
+    const matches = [g.name, g.courseCode, g.assignmentTitle].some((v) => String(v || '').toLowerCase().includes(query.trim().toLowerCase()));
+    return matches && (filter === 'all' || (filter === 'owned' ? g.ownerId === currentUser?.uid : Boolean(effectiveDeadline(g))));
+  });
   return (
-    <div style={{ padding: 32, overflow: 'auto' }}>
+    <div className="px-workspaces" style={{ overflow: 'auto' }}>
       {lecturerHome}
+      {!isLecturer && <StudentOverview groups={groups} onOpen={onOpen} darkMode={darkMode} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
         <div>
           <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>
@@ -92,6 +101,15 @@ export default function WorkspacesScreen({
       </div>
 
       {/* Workspace grid */}
+      <div className="px-search">
+        <input type="search" aria-label="Search workspaces" placeholder="Search workspaces" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label="Filter workspaces" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="all">All workspaces</option>
+          <option value="owned">Created by me</option>
+          <option value="deadline">With deadlines</option>
+        </select>
+      </div>
+      {groups.length > 0 && visible.length === 0 && <p role="status">No workspaces match your search. <button type="button" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</button></p>}
       {groups.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 24px', color: darkMode ? '#9a9a9a' : '#888' }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: darkMode ? '#9a9a9a' : '#888', marginBottom: 16 }}>No workspaces</div>
@@ -100,7 +118,7 @@ export default function WorkspacesScreen({
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 28 }}>
-        {workspaceSections(groups).map((section, index, all) => (
+        {workspaceSections(visible).map((section, index, all) => (
         <section key={section.key} aria-label={section.title}>
           {(all.length > 1 || section.assignment) && (
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12 }}>
@@ -108,7 +126,7 @@ export default function WorkspacesScreen({
               {section.subtitle && <span style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>{section.subtitle} · {section.items.length} {section.items.length === 1 ? 'group' : 'groups'}</span>}
             </div>
           )}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+        <div className="px-card-grid">
           {section.items.map(ws => {
             const isActive = activeWorkspaceId === ws.id;
             return (
