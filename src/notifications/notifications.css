@@ -246,3 +246,4 @@
 }
 
 .nb-foot { padding: 10px 14px; border-top: 1px solid var(--nb-line); text-align: center; }
+.nb-search { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 7px 10px; border: 1px solid var(--nb-line, #a8b6af); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
