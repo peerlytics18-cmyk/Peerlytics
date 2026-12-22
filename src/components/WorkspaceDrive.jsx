@@ -231,6 +231,12 @@ export default function WorkspaceDrive({
         <div style={{ fontSize: 16, fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {workspace?.name || 'Workspace'}
         </div>
+        {!isReadOnly && !workspace?.assignmentId && (
+          <button type="button" onClick={() => setTab('members')}
+            style={{ background: '#117a58', color: '#fff', border: 0, borderRadius: 8, fontSize: 13, fontWeight: 700, padding: '8px 14px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            Invite members
+          </button>
+        )}
         <div style={{ display: 'flex', gap: 4, background: panel, borderRadius: 8, padding: 3 }}>
           {['files', 'tasks', 'members', 'settings'].map((t) => (
             <button key={t} type="button" onClick={() => setTab(t)}
@@ -329,7 +335,8 @@ export default function WorkspaceDrive({
           )}
           {!isReadOnly && !workspace?.assignmentId && (
             <div style={{ padding: 14, border: `1px solid ${border}`, borderRadius: 10, background: panel, marginBottom: 18 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: txt, marginBottom: 8 }}>Invite</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: txt, marginBottom: 4 }}>Invite members</div>
+              <p style={{ fontSize: 13, color: sub, margin: '0 0 10px' }}>Enter a registered member’s email to add them to this workspace.</p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleInvite()} placeholder="someone@email.com"

@@ -1,0 +1,28 @@
+.pn-notice, .pn-icon { box-sizing: border-box; }
+.pn-notice {
+  --pn-bg: #f1f8f4; --pn-line: #c3e2d0; --pn-ink: #174c35; --pn-badge: #d8eee1;
+  display: flex; align-items: flex-start; gap: 12px; padding: 13px 15px;
+  border: 1px solid var(--pn-line); border-radius: 12px; background: var(--pn-bg);
+  color: var(--pn-ink); text-align: left; font: 500 14px/1.45 "Segoe UI", Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.pn-notice[data-type='error'] { --pn-bg: #fff3f1; --pn-line: #f0c8c1; --pn-ink: #8b3026; --pn-badge: #f9ddd7; }
+.pn-notice[data-type='info'] { --pn-bg: #eff6ff; --pn-line: #c5d9f1; --pn-ink: #244e7e; --pn-badge: #dbeafa; }
+.pn-notice[data-type='warning'] { --pn-bg: #fff7e6; --pn-line: #ebd39c; --pn-ink: #72500a; --pn-badge: #f6e7c0; }
+.pn-notice[data-theme='dark'] { --pn-bg: #20362b; --pn-line: #345543; --pn-ink: #c3ead2; --pn-badge: #304e3c; }
+.pn-notice[data-theme='dark'][data-type='error'] { --pn-bg: #3c2624; --pn-line: #69413b; --pn-ink: #ffd0c7; --pn-badge: #57332d; }
+.pn-notice[data-theme='dark'][data-type='info'] { --pn-bg: #203249; --pn-line: #354e6b; --pn-ink: #c7dfff; --pn-badge: #304760; }
+.pn-notice[data-theme='dark'][data-type='warning'] { --pn-bg: #3b301c; --pn-line: #66532b; --pn-ink: #f8df9e; --pn-badge: #514124; }
+.pl-admin[data-theme='dark'] .pn-notice { --pn-bg: #20362b; --pn-line: #345543; --pn-ink: #c3ead2; --pn-badge: #304e3c; }
+.pl-admin[data-theme='dark'] .pn-notice[data-type='error'] { --pn-bg: #3c2624; --pn-line: #69413b; --pn-ink: #ffd0c7; --pn-badge: #57332d; }
+.pn-notice .pn-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--pn-badge); color: var(--pn-ink); }
+.pn-copy { display: grid; gap: 2px; align-self: center; flex: 1; min-width: 0; }
+.pn-copy strong { font-size: 14px; font-weight: 700; }
+.pn-dismiss { border: 0; background: transparent; color: inherit; font: 22px/1 "Segoe UI", Arial, sans-serif; cursor: pointer; padding: 2px 5px; border-radius: 6px; }
+.pn-dismiss:hover { background: var(--pn-badge); }
+.pn-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.pn-toast-stack { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 1300; display: grid; gap: 8px; width: min(390px, calc(100vw - 40px)); pointer-events: none; }
+.pn-toast-stack .pn-notice { box-shadow: 0 8px 28px rgba(20, 35, 28, .18); pointer-events: auto; }
+.pn-toast-stack .pn-notice { animation: pn-appear .18s ease-out; }
+@keyframes pn-appear { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .pn-toast-stack .pn-notice { animation: none; } }

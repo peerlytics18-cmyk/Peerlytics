@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense, Fragment } from 'react';
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import Toast from './Toast';
+import { noticeType } from './Notice';
 import Logo from './Logo';
 import UserAvatar from './UserAvatar';
 // Heavy panels are code-split: the editor (WorkspacePanel/Drive), Recharts (AnalyticsPanel),
@@ -357,11 +358,14 @@ const PeerlyticsDashboard = () => {
     return () => window.removeEventListener('peerlytics:view-report', onViewReport);
   }, [submissions, isLecturer]);
 
-  const pushToast = useCallback((message) => {
-    const id = `toast-${Date.now()}`;
-    setToasts((prev) => [...prev, { id, message, type: 'success' }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+  const pushToast = useCallback((message, type = noticeType(message)) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => dismissToast(id), type === 'error' ? 8000 : 4000);
+  }, [dismissToast]);
 
   /** Apply a theme or language at once and keep it in the profile. */
   const savePreferences = useCallback((prefs) => {
@@ -2451,7 +2455,7 @@ const PeerlyticsDashboard = () => {
         </Suspense>
       )}
 
-      <Toast toasts={toasts} darkMode={darkMode} />
+      <Toast toasts={toasts} darkMode={darkMode} onDismiss={dismissToast} />
     </div>
    </Suspense>
   );

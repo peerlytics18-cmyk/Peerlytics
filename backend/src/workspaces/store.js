@@ -1,8 +1,6 @@
-// Workspaces people make for themselves. Firestore rules can't count documents, so the limit for
-// free accounts is kept here and clients can't create groups/{id} directly.
-// Workspaces for an assignment are made in courses/workspaces.js and don't count.
+// Workspaces people make for themselves. Assignment workspaces are made in courses/workspaces.js.
 import { FieldValue } from 'firebase-admin/firestore';
-import { FREE_PEOPLE, FREE_WORKSPACES, PAID_PEOPLE } from '../../../src/utils/billing.js';
+import { FREE_PEOPLE, PAID_PEOPLE } from '../../../src/utils/billing.js';
 import { lecturerCovered } from '../billing/meter.js';
 
 export class WorkspaceError extends Error {
@@ -34,12 +32,7 @@ export async function createWorkspace({ db, user, name, deadline = null, now = D
     submittedToLecturers: [],
   };
   await db.runTransaction(async (tx) => {
-    // Read inside the transaction, so two requests at once can't both take the last place.
-    const [own, profile] = await Promise.all([
-      tx.get(db.collection('groups').where('ownerId', '==', user.uid)),
-      tx.get(userRef),
-    ]);
-    if (!covered && own.size >= FREE_WORKSPACES) throw new WorkspaceError(409, 'FREE_LIMIT');
+    const profile = await tx.get(userRef);
     tx.create(ref, { ...group, deadlineAt: deadline ? new Date(deadline) : null, createdAt: FieldValue.serverTimestamp() });
     if (!profile.exists || !profile.get('groupId')) tx.set(userRef, { groupId: ref.id }, { merge: true });
     if (!teaches) {
