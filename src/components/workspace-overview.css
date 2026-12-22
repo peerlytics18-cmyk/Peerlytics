@@ -1,0 +1,22 @@
+.px-workspaces { padding: clamp(16px, 3vw, 32px); }
+.px-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; margin-bottom: 26px; }
+.px-overview h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+.px-metrics { display: flex; gap: 24px; }
+.px-metrics div, .px-deadlines button { display: grid; gap: 3px; }
+.px-metrics strong { font-size: 26px; line-height: 1.2; }
+.px-metrics span, .px-deadlines span { font-size: 12px; }
+.px-deadlines { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.px-deadlines button { width: 100%; text-align: left; border: 0; border-radius: 8px; background: transparent; color: inherit; padding: 6px 8px; cursor: pointer; }
+.px-deadlines button:hover { background: rgba(29, 158, 117, .1); }
+.px-search { display: flex; gap: 10px; margin: 0 0 20px; flex-wrap: wrap; }
+.px-search input, .px-search select { min-height: 40px; padding: 8px 12px; border: 1px solid #8b9f94; border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.px-search input { flex: 1; min-width: min(220px, 100%); }
+.px-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+.px-file-search { padding: 10px 22px 0; }
+.px-file-search input { width: min(360px, 100%); padding: 8px 12px; border: 1px solid #8b9f94; border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+@media (max-width: 640px) {
+  .px-overview { grid-template-columns: 1fr; }
+  .px-search select { width: 100%; }
+  .px-drive-header { flex-wrap: wrap; padding: 10px !important; gap: 8px !important; }
+  .px-drive-header > :last-child { width: 100%; overflow-x: auto; }
+}

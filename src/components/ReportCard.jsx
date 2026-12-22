@@ -53,6 +53,10 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
       <h3 className={`m-0 mb-4 font-semibold ${compact ? 'text-base' : 'text-lg'}`}>
         Submission Analysis Report
       </h3>
+      <details className={`mb-4 rounded-lg border p-3 text-sm ${tile}`}>
+        <summary className="cursor-pointer font-semibold">How to read this report</summary>
+        <p className={`mt-2 mb-0 ${sub}`}>Review the highlighted passages and their explanations alongside the document. Automated scores can be wrong. The lecturer makes the final grading decision.</p>
+      </details>
 
       {aiUnavailable ? (
         <div className="mb-5 p-4 rounded-lg border border-amber-400/40 bg-amber-400/10 flex items-start gap-3">
