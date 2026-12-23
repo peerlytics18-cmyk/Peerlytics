@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { getMyProgress } from '../firebase/firestoreService';
 import { byModule, formatMinutes, progressRow, progressTotals } from './progress';
+import { ProgressBars, ProgressLayout, ProgressRing } from './ProgressCharts';
 
 export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }) {
   const [rows, setRows] = useState(null);
@@ -64,8 +65,27 @@ export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }
               </li>
             ))}
           </ul>
+          <ProgressLayout darkMode={darkMode}>
+            <ProgressRing title="Hand-in progress" description="Workspaces handed in to your lecturer."
+              center={`${totals.handedIn}/${totals.workspaces}`} caption="handed in"
+              segments={[
+                { label: 'Handed in', value: totals.handedIn },
+                { label: 'Not yet', value: totals.workspaces - totals.handedIn },
+              ]} />
+            <ProgressBars title="Writing time" description="Recorded writing time by workspace."
+              format={formatMinutes} items={[...rows].sort((a, b) => b.minutes - a.minutes).map((r) => ({
+                id: r.id, label: r.workspace || r.title, value: r.minutes,
+              }))} />
+          </ProgressLayout>
+          {totals.tasksAssigned > 0 && (
+            <div className="pg-task-progress">
+              <strong>Tasks completed</strong>
+              <span>{totals.tasksDone} of {totals.tasksAssigned} ({Math.round(totals.tasksDone / totals.tasksAssigned * 100)}%)</span>
+              <progress aria-label="Tasks completed" value={totals.tasksDone} max={totals.tasksAssigned} />
+            </div>
+          )}
           {byModule(rows).map(({ module, rows: list }) => (
-            <section key={module || 'none'} aria-label={module || 'Not in a module'} style={{ ...card, marginBottom: 16, overflowX: 'auto' }}>
+            <section className="pg-rows" key={module || 'none'} aria-label={module || 'Not in a module'} style={{ ...card, marginBottom: 16, overflowX: 'auto' }}>
               <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 700 }}>{module || 'Not in a module'}</h2>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
@@ -88,12 +108,12 @@ export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }
                         ) : r.title}
                         {r.workspace && r.workspace !== r.title && <div style={{ fontSize: 11, color: sub }}>{r.workspace}</div>}
                       </td>
-                      <td style={num}>{formatMinutes(r.minutes)}</td>
-                      <td style={num}>{r.edits}</td>
-                      <td style={num}>{r.tasksAssigned ? `${r.tasksDone} of ${r.tasksAssigned}` : '–'}</td>
-                      <td style={num}>{r.pastes}</td>
-                      <td style={td}>{r.handedIn ? 'Yes' : 'Not yet'}</td>
-                      <td style={num}>{r.gradeHidden ? <span style={{ color: sub }}>Not released yet</span> : r.grade == null ? <span style={{ color: sub }}>No grade yet</span> : `${r.grade}/10`}</td>
+                      <td data-label="Writing time" style={num}>{formatMinutes(r.minutes)}</td>
+                      <td data-label="Edits" style={num}>{r.edits}</td>
+                      <td data-label="Tasks done" style={num}>{r.tasksAssigned ? `${r.tasksDone} of ${r.tasksAssigned}` : '–'}</td>
+                      <td data-label="Pastes" style={num}>{r.pastes}</td>
+                      <td data-label="Handed in" style={td}>{r.handedIn ? 'Yes' : 'Not yet'}</td>
+                      <td data-label="Grade" style={num}>{r.gradeHidden ? <span style={{ color: sub }}>Not released yet</span> : r.grade == null ? <span style={{ color: sub }}>No grade yet</span> : `${r.grade}/10`}</td>
                     </tr>
                   ))}
                 </tbody>
