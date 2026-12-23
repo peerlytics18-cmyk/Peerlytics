@@ -18,6 +18,7 @@ import DeadlineInput from '../courses/DeadlineInput';
 import TasksPanel from './TasksPanel';
 import { logger } from '../utils/logger';
 import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME, workspaceClosed } from '../utils/ownership';
+import { workspaceTitle } from '../utils/workspaceTitle';
 
 
 // Convert a stored deadline into the value a datetime-local input expects.
@@ -60,7 +61,8 @@ export default function WorkspaceDrive({
   const [deadlineInput, setDeadlineInput] = useState('');
   const [savingDeadline, setSavingDeadline] = useState(false);
 
-  const isReadOnly = currentUser?.role === 'lecturer';
+  const ownWritingSpace = workspace?.ownerId === currentUser?.uid && !workspace?.assignmentId;
+  const isReadOnly = currentUser?.role === 'lecturer' && !ownWritingSpace;
   // Renaming and deleting are the owner's (utils/ownership.js; firestore.rules enforces it).
   const uid = currentUser?.uid;
   const canChange = (item) => canChangeItem(uid, item, { canWrite: !isReadOnly });
@@ -239,7 +241,7 @@ export default function WorkspaceDrive({
           </button>
         )}
         <div style={{ fontSize: 16, fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {workspace?.name || 'Workspace'}
+          {workspaceTitle(workspace)}
         </div>
         {!isReadOnly && !workspace?.assignmentId && (
           <button type="button" onClick={() => setTab('members')}

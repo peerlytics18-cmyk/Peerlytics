@@ -51,5 +51,6 @@ export function noticeView(n, now = Date.now()) {
 
 export const unreadCount = (list) => list.filter((n) => !n.read).length;
 export const shownIn = (list, tab) => (tab === 'unread' ? list.filter((n) => !n.read) : list);
+export const isGradeRelease = (notice) => /^released the grades for\b/i.test(notice?.message || '');
 /** The badge: 1 to 9, then "9+". */
 export const badgeText = (count) => (count > 9 ? '9+' : String(count));

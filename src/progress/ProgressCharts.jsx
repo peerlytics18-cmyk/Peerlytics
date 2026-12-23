@@ -30,9 +30,9 @@ export function ProgressRing({ title, description, segments, center, caption }) 
   );
 }
 
-export function ProgressBars({ title, description, items, format = (n) => n.toLocaleString() }) {
+export function ProgressBars({ title, description, items, format = (n) => n.toLocaleString(), maxValue }) {
   const [all, setAll] = useState(false);
-  const max = Math.max(1, ...items.map((item) => item.value));
+  const max = maxValue || Math.max(1, ...items.map((item) => item.value));
   return (
     <section className="pg-card">
       <h2>{title}</h2>
