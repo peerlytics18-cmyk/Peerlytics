@@ -14,9 +14,11 @@ import {
 import { formatNu, monthKey, toMillis } from '../../utils/billing.js';
 import { superHome, waitingFor, words } from '../billingLogic';
 import EmailCheck from './EmailCheck';
+import { ProgressBars, ProgressLayout, ProgressRing } from '../../progress/ProgressCharts';
+import { downloadCsv } from '../csv';
 import { Banner, Button, Card, Empty, ErrorNote, Kpi, Loading, Page, Pill, formatDate, useApi, useLive } from '../ui';
 
-export default function Overview({ go, user }) {
+export default function Overview({ go, user, darkMode }) {
   const unpaid = useLive((cb) => subscribeUnpaidInvoices(cb), []);
   const requests = useLive((cb) => subscribePendingRequests(cb), []);
   const subs = useLive((cb) => subscribeSubscriptions(cb), []);
@@ -38,6 +40,13 @@ export default function Overview({ go, user }) {
   const owed = home.invoices.reduce((sum, i) => sum + (Number(i.totalNu) || 0), 0);
   const first = (user?.name || '').split(/\s+/)[0];
   const today = new Date(now).toISOString().slice(0, 10);
+  const revenue = Array.from({ length: 6 }, (_, i) => {
+    const date = new Date(now);
+    const key = monthKey(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - i, 1));
+    const total = (invoices.data || []).filter((inv) => inv.status === 'paid' && String(inv.payment?.paidOn || '').startsWith(key))
+      .reduce((sum, inv) => sum + (Number(inv.payment?.amountNu ?? inv.totalNu) || 0), 0);
+    return { id: key, label: key, value: total };
+  }).reverse();
 
   return (
     <Page title={first ? `Hello, ${first}` : 'Overview'} intro="What is waiting for you, and how Peerlytics is doing this month.">
@@ -54,6 +63,25 @@ export default function Overview({ go, user }) {
           <Kpi label="Institution requests" value={home.requests.length} detail={home.requests.length ? `oldest ${waitingFor(toMillis(home.requests[0].createdAt ?? home.requests[0].requestedAt), now)}` : 'None'} />
           <Kpi label="Received this month" value={received == null ? '…' : formatNu(received)} detail="Invoices marked paid" />
           <Kpi label="AI-check words this month" value={month.data ? words(month.data.words) : '…'} detail={`${(colleges.data || []).length} institutions · ${month.data ? month.data.accounts.toLocaleString('en-IN') : '…'} accounts`} />
+        </div>
+        {invoices.data && (
+          <ProgressLayout darkMode={darkMode}>
+            <ProgressBars title="Revenue by month" description="Payments received in the last six months."
+              items={revenue} format={formatNu} />
+            <ProgressRing title="Invoice status" description="Current invoice totals."
+              center={invoices.data.length} caption="invoices" segments={[
+                { label: 'Paid', value: invoices.data.filter((i) => i.status === 'paid').length },
+                { label: 'Unpaid', value: invoices.data.filter((i) => i.status === 'unpaid').length },
+                { label: 'Void', value: invoices.data.filter((i) => i.status === 'void').length },
+              ]} />
+          </ProgressLayout>
+        )}
+        <div className="quick" role="group" aria-label="Platform actions">
+          <Button variant="secondary" onClick={() => go('sa-feedback')}>Review feedback</Button>
+          <Button variant="secondary" onClick={() => go('sa-costs')}>AI costs</Button>
+          <Button variant="secondary" onClick={() => go('sa-reports')}>Revenue reports</Button>
+          <Button variant="secondary" disabled={!invoices.data} onClick={() => downloadCsv('peerlytics-monthly-revenue', revenue,
+            [{ key: 'label', label: 'Month' }, { key: 'value', label: 'Received Nu' }])}>Export monthly revenue</Button>
         </div>
 
         <div className="grid2">

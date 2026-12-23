@@ -3,6 +3,12 @@
 // text highlighted in the document.
 import React, { useState } from 'react';
 
+const COMMENT_TEMPLATES = [
+  'Please support this point with a source.',
+  'Explain how this example connects to your argument.',
+  'This section is clear and well supported.',
+  'Please review the wording for clarity.',
+];
 export default function FeedbackPanel({ items = [], canComment = false, currentUid, getSelectionAnchor, onAdd, onDelete }) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState(null);
@@ -31,6 +37,15 @@ export default function FeedbackPanel({ items = [], canComment = false, currentU
   return (
     <section aria-label="Lecturer feedback" style={{ padding: '10px 16px', borderTop: '1px solid rgba(127,127,127,0.2)', fontSize: 12 }}>
       <div style={{ fontWeight: 700, marginBottom: 6 }}>Lecturer feedback{items.length ? ` (${items.length})` : ''}</div>
+      {canComment && (
+        <label style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
+          Feedback template
+          <select style={{ ...box, color: 'inherit' }} value="" onChange={(e) => setDraft((d) => d ? `${d} ${e.target.value}` : e.target.value)}>
+            <option value="">Choose a reusable comment</option>
+            {COMMENT_TEMPLATES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
+      )}
       {canComment && (
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
           <input

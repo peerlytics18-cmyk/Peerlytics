@@ -11,6 +11,7 @@ export default function Students() {
   const list = useApi(() => collegeApi.getCollegeStudents(), []);
   const { busy, run } = useAction();
   const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState('all');
   const [adding, setAdding] = useState(null); // { email, classId, error }
   const [asking, setAsking] = useState(null); // { student } or { email }: confirm before it happens
   const [importing, setImporting] = useState(false); // PEER-54
@@ -19,7 +20,8 @@ export default function Students() {
   if (list.loading && !list.data) return <Loading />;
   const { students = [], invites = [], classes = [], pilot = false } = list.data || {};
   const q = search.trim().toLowerCase();
-  const shown = students.filter((s) => !q || `${s.name} ${s.email} ${s.className}`.toLowerCase().includes(q));
+  const shown = students.filter((s) => (classFilter === 'all' || s.classId === classFilter) &&
+    (!q || `${s.name} ${s.email} ${s.className}`.toLowerCase().includes(q)));
 
   const add = async () => {
     const email = adding.email.trim().toLowerCase();
@@ -67,10 +69,16 @@ export default function Students() {
                 <label className="sr-only" htmlFor="student-search">Search students</label>
                 <input id="student-search" className="in" placeholder="Search name, email or class" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
+              <label className="f-sel"><span>Class</span>
+                <select className="in" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+                  <option value="all">All classes</option>
+                  {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
             </div>
           )}
           {shown.length === 0 ? (
-            <Empty title={q ? 'No matching students' : 'No students yet'}>{q ? null : 'They appear here once they have signed up.'}</Empty>
+            <Empty title={q || classFilter !== 'all' ? 'No matching students' : 'No students yet'}>{q || classFilter !== 'all' ? null : 'They appear here once they have signed up.'}</Empty>
           ) : (
             <div className="tw">
               <table className="table">

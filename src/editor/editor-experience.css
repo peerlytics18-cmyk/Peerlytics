@@ -162,3 +162,4 @@
 .pe-collaborators summary { cursor: pointer; padding: 4px 6px; }
 .pe-collaborators ul { position: absolute; z-index: 40; top: 100%; right: 0; min-width: 150px; margin: 0; padding: 10px 16px; list-style: none; border: 1px solid var(--pl-border, #dce5e0); border-radius: 8px; background: var(--pl-surface, #fff); box-shadow: 0 6px 18px #0002; }
 .pe-collaborators li { padding: 3px 0; }
+.pe-submission-receipt { display: grid; gap: 4px; padding: 14px 18px; margin-bottom: 12px; border: 1px solid #83b9ad; border-radius: 12px; background: #e7f5ee; color: #174c35; font-size: 13px; overflow-wrap: anywhere; }

@@ -76,6 +76,12 @@ export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }
               format={formatMinutes} items={[...rows].sort((a, b) => b.minutes - a.minutes).map((r) => ({
                 id: r.id, label: r.workspace || r.title, value: r.minutes,
               }))} />
+            {rows.filter((r) => !r.gradeHidden && r.grade != null).length > 0 && (
+              <ProgressBars title="Released grades" description="Grades out of 10 for each workspace."
+                format={(n) => `${n}/10`} items={rows.filter((r) => !r.gradeHidden && r.grade != null).map((r) => ({
+                  id: r.id, label: r.title, value: r.grade,
+                }))} />
+            )}
           </ProgressLayout>
           {totals.tasksAssigned > 0 && (
             <div className="pg-task-progress">

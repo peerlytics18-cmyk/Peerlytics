@@ -56,6 +56,16 @@ export default function WorkspacesScreen({
   const [hoveredWsId, setHoveredWsId] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const recentKey = `peerlytics-recent-workspaces-${currentUser?.uid || 'guest'}`;
+  const [recentIds, setRecentIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(recentKey) || '[]'); } catch { return []; }
+  });
+  const openWorkspace = (g) => {
+    const next = [g.id, ...recentIds.filter((id) => id !== g.id)].slice(0, 4);
+    setRecentIds(next);
+    try { localStorage.setItem(recentKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
+    onOpen(g);
+  };
   const visible = groups.filter((g) => {
     const matches = [g.name, g.courseCode, g.assignmentTitle].some((v) => String(v || '').toLowerCase().includes(query.trim().toLowerCase()));
     return matches && (filter === 'all' || (filter === 'owned' ? g.ownerId === currentUser?.uid : Boolean(effectiveDeadline(g))));
@@ -63,7 +73,8 @@ export default function WorkspacesScreen({
   return (
     <div className="px-workspaces" style={{ overflow: 'auto' }}>
       {lecturerHome}
-      {!isLecturer && <StudentOverview groups={groups} onOpen={onOpen} darkMode={darkMode} />}
+      {!isLecturer && <StudentOverview groups={groups} onOpen={openWorkspace} darkMode={darkMode}
+        recent={recentIds.map((id) => groups.find((g) => g.id === id)).filter(Boolean)} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
         <div>
           <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>
@@ -131,7 +142,7 @@ export default function WorkspacesScreen({
             const isActive = activeWorkspaceId === ws.id;
             return (
               <div key={ws.id}
-                onClick={() => onOpen(ws)}
+                onClick={() => openWorkspace(ws)}
                 onContextMenu={(e) => onContextMenu(e, ws)}
                 onMouseEnter={() => setHoveredWsId(ws.id)}
                 onMouseLeave={() => setHoveredWsId((id) => (id === ws.id ? null : id))}
