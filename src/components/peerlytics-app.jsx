@@ -13,6 +13,7 @@ const AnalyticsPanel = lazy(() => import('./AnalyticsPanel'));
 const ReportCard = lazy(() => import('./ReportCard'));
 const LecturerComments = lazy(() => import('../feedback/LecturerComments'));
 const ProgressPanel = lazy(() => import('../progress/ProgressPanel'));
+const LecturerProgress = lazy(() => import('../progress/LecturerProgress'));
 const FirstTour = lazy(() => import('../tour/FirstTour'));
 // PEER-64: the first-time demo for new students and lecturers.
 const WelcomeIntro = lazy(() => import('../onboarding/WelcomeIntro'));
@@ -1207,7 +1208,7 @@ const PeerlyticsDashboard = () => {
             // Students can view their own AI report; lecturers use the review screen instead.
             ...(isLecturer ? [] : [{ id: 'aiReport', label: t('aiReport'), icon: NavIconReport }]),
             // PEER-57: a student's own numbers across all their workspaces.
-            ...(isLecturer ? [] : [{ id: 'progress', label: t('progress'), icon: NavIconAnalytics }]),
+            { id: 'progress', label: isLecturer ? 'Class progress' : t('progress'), icon: NavIconAnalytics },
             { id: 'calendar', label: t('calendar'), icon: NavIconCalendar },
           ].map(item => {
             const unread = item.id === 'storage' ? submissions.filter(s => !s.reviewedAt).length : 0;
@@ -2359,6 +2360,11 @@ const PeerlyticsDashboard = () => {
           )}
 
           {/* MY PROGRESS — students (PEER-57) */}
+          {activeTab === 'progress' && isLecturer && (
+            <Suspense fallback={<p role="status">Loading progress…</p>}>
+              <LecturerProgress groups={shownGroups} submissions={submissions} uid={currentUser?.uid} darkMode={darkMode} />
+            </Suspense>
+          )}
           {activeTab === 'progress' && !isLecturer && (
             <ProgressPanel
               uid={currentUser?.uid}
