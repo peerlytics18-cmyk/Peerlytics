@@ -75,18 +75,8 @@ export function buildSubmissionReport({ text, ai, plagiarism, meta = {} }) {
   //
   // YELLOW = copy-pasted: built ONLY from real paste events (each carries the author who
   // pasted it). No EyeSift/similarity guessing.
-  const pasteFlags = pasteEvents
-    .filter((p) => p.userId && (p.contentSnippet || '').trim().length > 12)
-    .map((p, i) => ({
-      id: `paste-${i}`,
-      type: 'plagiarism',
-      highlight: 'yellow',
-      text: (p.contentSnippet || '').trim(),
-      reason: p.changeType === 'paste-large' ? 'Large block pasted into the document' : 'Pasted content',
-      authorId: p.userId,
-      authorName: p.userName,
-      authorInitials: toInitials(p.userName),
-    }));
+  const pasteFlags = recordedPasteFlags(pasteEvents);
+
 
   // RED = AI-generated (real spans from the AI provider). Attribute each to WHOEVER WROTE
   // that text: 1) the version-history entry whose content contains the span (best signal
@@ -165,7 +155,7 @@ export function buildSubmissionReport({ text, ai, plagiarism, meta = {} }) {
  * message and plagiarism results only — no writing/AI scores, no suggested grade.
  */
 function buildUnavailableReport({ plagiarism, plagiarismScore, meta, textLength, message }) {
-  const flaggedContent = (plagiarism.flaggedSegments || [])
+  const flaggedContent = [...recordedPasteFlags(meta.pasteEvents || []), ...(plagiarism.flaggedSegments || [])]
     .map((f) => ({ ...f, highlight: 'yellow' }))
     .sort((a, b) => a.startIndex - b.startIndex);
 
@@ -204,6 +194,13 @@ function buildUnavailableReport({ plagiarism, plagiarismScore, meta, textLength,
     aiEvaluation: 'unavailable',
     aiUnavailableMessage: message,
   };
+}
+
+function recordedPasteFlags(pasteEvents) {
+  return pasteEvents.filter((p) => p.userId && (p.contentSnippet || '').trim().length > 12)
+    .map((p, i) => ({ id: `paste-${i}`, type: 'plagiarism', highlight: 'yellow',
+      text: p.contentSnippet.trim(), reason: p.changeType === 'paste-large' ? 'Large block pasted into the document' : 'Pasted content',
+      authorId: p.userId, authorName: p.userName, authorInitials: toInitials(p.userName) }));
 }
 
 // A service that didn't answer is named as not checked, never shown as a score.

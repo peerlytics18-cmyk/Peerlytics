@@ -3,6 +3,15 @@
 
 const PREVIEW = 120;
 
+/** Recorded paste excerpts, with the writer supplied by the paste event. */
+export function recordedPasteFlags(events = []) {
+  return (events || []).filter((e) => e?.contentSnippet?.trim().length > 12).map((e, i) => ({
+    id: `paste-${i}`, type: 'plagiarism', highlight: 'yellow', text: e.contentSnippet.trim(),
+    authorName: e.userName || 'Unrecorded writer', authorId: e.userId,
+    reason: e.changeType === 'paste-large' ? 'Large recorded paste' : 'Recorded paste',
+  }));
+}
+
 const millis = (v) => {
   if (typeof v === 'number') return v;
   if (v?.toMillis) return v.toMillis();
