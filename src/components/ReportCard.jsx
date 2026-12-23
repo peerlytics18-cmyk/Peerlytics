@@ -200,6 +200,7 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
                   AI-generated content
                 </span>
               </div>
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <div
                 className="px-5 py-4 rounded-lg bg-white text-slate-900 text-[13px] leading-[1.8] max-h-[360px] overflow-y-auto border border-slate-200 whitespace-pre-wrap break-words"
                 style={{ fontFamily: '"Times New Roman", Times, serif' }}
@@ -211,6 +212,15 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
                     : injectHighlightsIntoText(docText, flaggedContent || [])),
                 }}
               />
+              <aside className={`rounded-lg border p-3 text-xs ${tile}`}>
+                <strong>Review notes</strong>
+                <p className={sub}>{feedback?.summary || 'No summary available.'}</p>
+                {(flaggedContent || []).map((f, i) => <p key={f.id || i} className="break-words">
+                  <strong>{f.type === 'ai-generated' ? 'AI signal' : 'Flagged passage'}</strong>
+                  {f.reason && <> · {f.reason}</>}
+                </p>)}
+              </aside>
+              </div>
               {(!flaggedContent || flaggedContent.length === 0) && (
                 <div className={`text-[11px] mt-1 ${sub}`}>No flagged spans — document shown without highlights.</div>
               )}

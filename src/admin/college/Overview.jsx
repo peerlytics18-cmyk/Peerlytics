@@ -6,8 +6,10 @@ import { STATUS_PILL, day, needsAttention, planHeadline, words } from '../billin
 import { Banner, Button, Card, Empty, ErrorNote, Kpi, Loading, Meter, Page, Pill, formatDate, useApi } from '../ui';
 import Icon from '../icons';
 import { useCollegePlan } from './useCollegePlan';
+import { ProgressBars, ProgressLayout, ProgressRing } from '../../progress/ProgressCharts';
+import { downloadCsv } from '../csv';
 
-export default function Overview({ go, user }) {
+export default function Overview({ go, user, darkMode }) {
   const plan = useCollegePlan(user?.collegeId);
   const overview = useApi(() => collegeApi.getCollegeOverview(), []);
   const classes = useApi(() => collegeApi.getCollegeClasses(), []);
@@ -53,7 +55,19 @@ export default function Overview({ go, user }) {
           <Button variant="secondary" onClick={() => go('ca-classes')}><Icon name="building" size={18} /> See classes</Button>
           <Button variant="secondary" onClick={() => go('ca-usage')}><Icon name="chart" size={18} /> AI-check usage</Button>
           <Button variant="secondary" onClick={() => go('ca-activity')}><Icon name="list" size={18} /> Activity log</Button>
+          <Button variant="secondary" disabled={classes.loading || !classList.length} onClick={() => downloadCsv(
+            'peerlytics-class-summary', classList.map((c) => ({ name: c.name, students: c.students, modules: c.modules.length })),
+            [{ key: 'name', label: 'Class' }, { key: 'students', label: 'Students' }, { key: 'modules', label: 'Modules' }],
+          )}><Icon name="download" size={18} /> Export class summary</Button>
         </div>
+
+        <ProgressLayout darkMode={darkMode}>
+          <ProgressRing title="Student seats" description="Current semester seat usage."
+            center={seats ? `${Math.round(counted / seats * 100)}%` : '—'} caption="used"
+            segments={[{ label: 'Taken', value: counted }, { label: 'Available', value: Math.max(0, seats - counted) }]} />
+          <ProgressBars title="Students by class" description="Current class enrollment."
+            items={[...classList].sort((a, b) => b.students - a.students).map((c) => ({ id: c.id, label: c.name, value: c.students || 0 }))} />
+        </ProgressLayout>
         <div className="grid4">
           <Kpi label="Student seats taken" value={seats ? `${counted} / ${seats}` : counted} detail={seats ? `${Math.max(0, seats - counted)} free` : 'No subscription yet'} />
           <Kpi label="Lecturers" value={o?.lecturers ?? 0} detail={summary ? 'All can make assignments while it runs' : 'Need a subscription for assignments'} />

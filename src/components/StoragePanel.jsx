@@ -77,6 +77,7 @@ export default function StoragePanel({
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('newest');
   const [confirmDelete, setConfirmDelete] = useState(null); // submission pending deletion
 
   const workspaceLookup = useMemo(() => {
@@ -108,7 +109,7 @@ export default function StoragePanel({
     }
     const list = [];
     for (const [workspaceId, items] of groups) {
-      items.sort((a, b) => submissionTime(b) - submissionTime(a));
+      items.sort((a, b) => sortOrder === 'oldest' ? submissionTime(a) - submissionTime(b) : submissionTime(b) - submissionTime(a));
       const ws = workspaceLookup.get(workspaceId);
       const latest = items[0] ? submissionTime(items[0]) : 0;
       list.push({
@@ -119,9 +120,9 @@ export default function StoragePanel({
         latest,
       });
     }
-    list.sort((a, b) => b.latest - a.latest);
+    list.sort((a, b) => sortOrder === 'oldest' ? a.latest - b.latest : b.latest - a.latest);
     return list;
-  }, [filtered, workspaceLookup]);
+  }, [filtered, workspaceLookup, sortOrder]);
 
   const total = submissions.length;
   const counts = useMemo(() => {
@@ -192,6 +193,11 @@ export default function StoragePanel({
           <option value="pending">Pending</option>
           <option value="submitted">Submitted</option>
           <option value="reviewed">Reviewed</option>
+        </select>
+        <select aria-label="Sort submissions" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}
+          className={`px-3 py-2.5 rounded-lg border text-[13px] ${inputCls}`}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
         </select>
       </div>
 

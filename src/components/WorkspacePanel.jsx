@@ -2152,6 +2152,10 @@ export default function WorkspacePanel({
       {showReportModal && submissionReport && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ maxWidth: 720, width: '100%', maxHeight: '90vh', overflow: 'auto' }}>
+            <div className="pe-submission-receipt" role="status">
+              <strong>Submission recorded</strong>
+              <span>Your lecturer can review this submission.{submissionReport.id ? ` Receipt: ${submissionReport.id}` : ''}</span>
+            </div>
             <ReportCard report={submissionReport} documentHtml={submittedHtml} suggestedGradeOverride={myReportGrade(submissionReport)} gradeHidden={gradesHidden} darkMode={darkMode} />
             <button type="button" onClick={() => setShowReportModal(false)} style={{ marginTop: 12, width: '100%', padding: 10, borderRadius: 8, border: 'none', background: '#1D9E75', color: '#fff', cursor: 'pointer' }}>Close</button>
           </div>
