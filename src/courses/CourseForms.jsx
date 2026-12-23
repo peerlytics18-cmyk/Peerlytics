@@ -200,6 +200,14 @@ export function AssignmentForm({ t, ui, onSubmit }) {
         </label>
         <p id={`${id}-anon-help`} className={`m-0 text-xs ${ui.sub}`}>{t('anonMarkingHelp')}</p>
       </div>
+      <details className={`rounded-xl border p-3 ${ui.divider}`}>
+        <summary className="cursor-pointer font-semibold text-sm">Preview assignment</summary>
+        <div className="mt-3 grid gap-2 text-sm">
+          <strong>{values.title.trim() || 'Untitled assignment'}</strong>
+          <p className="m-0 whitespace-pre-wrap">{values.brief.trim() || 'Instructions will appear here.'}</p>
+          <span className={ui.sub}>{values.date ? `Due ${values.date} ${values.time || '23:59'}` : 'No deadline selected'} · {values.individual ? 'Individual work' : 'Group work'}</span>
+        </div>
+      </details>
       <FormFooter ui={ui} busy={busy} label={t('createAssignment')} busyLabel={t('creating')} formError={formError} />
     </form>
   );

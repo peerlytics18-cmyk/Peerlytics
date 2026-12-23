@@ -14,11 +14,15 @@ export default function Feedback() {
   const feedback = useLive((cb) => subscribeFeedback(cb), []);
   const { busy, run } = useAction();
   const [filters, setFilters] = useState({ status: 'new', kind: 'all', pilot: 'all' });
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState('all');
   const set = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
 
   if (feedback.loading) return <Loading />;
   const all = feedback.data || [];
-  const shown = filterFeedback(all, filters);
+  const shown = filterFeedback(all, filters).filter((f) =>
+    (role === 'all' || f.role === role) &&
+    [f.message, f.name, f.email, f.collegeName].some((v) => String(v || '').toLowerCase().includes(query.trim().toLowerCase())));
   const newCount = all.filter((f) => (f.status || 'new') === 'new').length;
   const mark = (f, status) => run(() => billingApi.setFeedbackStatus(f.id, status), status === 'done' ? 'Marked as handled.' : 'Marked as new again.');
 
@@ -28,6 +32,15 @@ export default function Feedback() {
         <ErrorNote error={feedback.error} />
         <Card>
           <div className="filters" role="group" aria-label="Filter feedback">
+            <label className="f-search"><span className="sr-only">Search feedback</span>
+              <input className="in" type="search" placeholder="Search feedback" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            <label className="f-sel"><span>Role</span>
+              <select className="in" value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="all">All roles</option>
+                {Object.entries(ROLE).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
             <label className="f-sel"><span>Status</span>
               <select className="in" value={filters.status} onChange={set('status')}>
                 <option value="new">New</option><option value="done">Handled</option><option value="all">All</option>
