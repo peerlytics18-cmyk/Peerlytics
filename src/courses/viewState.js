@@ -11,6 +11,7 @@ const SERVER_MESSAGES = new Set([
 
 /** The text to show for a failed call: the server's own message, or one from ./strings.js. */
 export function errorText(t, err) {
+  if (err?.code === 'CLASS_NOT_EMPTY') return t('classDeleteBlocked');
   return SERVER_MESSAGES.has(err?.code) && err.message ? err.message : t(errorKey(err));
 }
 
