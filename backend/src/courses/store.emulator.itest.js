@@ -32,6 +32,23 @@ const oneOf = (results, errorCode) => {
   assert.equal(results.find((r) => r.status === 'rejected').reason.code, errorCode);
 };
 
+test('ending an assignment closes joining and schedules open workspaces without deleting them', async () => {
+  const owner = person('end-owner', 'lecturer');
+  const klass = await store.createClass(owner, { name: 'ENDTEST', collegeRef: 'cst' });
+  const module = await store.createCourse(owner, { classId: klass.id, code: 'END1', title: 'Course' });
+  const assignment = await store.createAssignment(owner, module.id, {
+    title: 'Work', brief: 'Write', deadline: new Date(clock + DAY).toISOString(), rubric: RUBRIC, groupCount: 2, groupSize: 2,
+  });
+  const ended = await store.updateAssignment(owner.uid, assignment.id, { terminate: true });
+  assert.equal(ended.terminated, true);
+  assert.equal(ended.joinOpen, false);
+  assert.equal(Date.parse(ended.deadline), clock);
+  const groups = await db.collection('groups').where('assignmentId', '==', assignment.id).get();
+  assert.equal(groups.size, 2);
+  for (const group of groups.docs) assert.equal(group.get('deadlineAt').toMillis(), clock);
+  assert.equal((await db.doc(`assignments/${assignment.id}`).get()).exists, true);
+});
+
 test('deleting a class removes its unused modules, codes and memberships', async () => {
   const owner = person('delete-owner', 'lecturer');
   const student = person('delete-student', 'student');

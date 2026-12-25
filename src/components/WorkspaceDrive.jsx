@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   subscribeWorkspace,
   saveWorkspaceFile,
@@ -19,6 +19,7 @@ import TasksPanel from './TasksPanel';
 import { logger } from '../utils/logger';
 import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME, workspaceClosed } from '../utils/ownership';
 import { workspaceTitle } from '../utils/workspaceTitle';
+import { MAX_TEXT_IMPORT_BYTES, textDocument } from '../utils/textImport';
 
 
 // Convert a stored deadline into the value a datetime-local input expects.
@@ -50,6 +51,8 @@ export default function WorkspaceDrive({
 
   const [createFile, setCreateFile] = useState(null); // { type } when the New-file modal is open
   const [newFileName, setNewFileName] = useState('');
+  const [importing, setImporting] = useState(false);
+  const importInput = useRef(null);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [renameTarget, setRenameTarget] = useState(null); // { type, id }
@@ -140,6 +143,37 @@ export default function WorkspaceDrive({
       onOpenFile?.(file);
     } catch (err) { pushToast?.(err.message || 'Could not create file'); }
   }, [newFileName, currentFolderId, workspaceId, currentUser, pushToast, pushActivity, onOpenFile]);
+
+  const importTextFiles = async (event) => {
+    const selected = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!selected.length || isReadOnly) return;
+    setImporting(true);
+    let lastFile = null;
+    let count = 0;
+    try {
+      for (const file of selected) {
+        if (!/\.txt$/i.test(file.name) || file.size > MAX_TEXT_IMPORT_BYTES) {
+          pushToast?.('Choose TXT files smaller than 200 KB.');
+          continue;
+        }
+        const doc = {
+          id: `file-${crypto.randomUUID()}`, ...textDocument(file.name, await file.text()),
+          type: 'document', folderId: currentFolderId || null, ownerId: currentUser?.uid || null,
+          ownerName: currentUser?.name || null, submitted: false, createdAt: Date.now(), lastEditedAt: Date.now(),
+        };
+        await saveWorkspaceFile(workspaceId, doc);
+        lastFile = doc;
+        count += 1;
+      }
+    } catch (err) {
+      pushToast?.(err.message || 'Could not import file');
+    } finally {
+      setImporting(false);
+      if (count) pushToast?.(`Imported ${count} ${count === 1 ? 'file' : 'files'}.`);
+      if (lastFile) onOpenFile?.(lastFile);
+    }
+  };
 
   const doCreateFolder = useCallback(async () => {
     const name = newFolderName.trim();
@@ -281,6 +315,11 @@ export default function WorkspaceDrive({
                   style={{ background: 'transparent', border: `1px solid ${border}`, color: txt, borderRadius: 6, fontSize: 12, padding: '6px 12px', cursor: 'pointer' }}>
                   + Folder
                 </button>
+                <button type="button" disabled={importing} onClick={() => importInput.current?.click()}
+                  style={{ background: 'transparent', border: `1px solid ${border}`, color: txt, borderRadius: 6, fontSize: 12, padding: '6px 12px', cursor: 'pointer' }}>
+                  {importing ? 'Importing…' : '+ Import TXT'}
+                </button>
+                <input ref={importInput} type="file" accept=".txt,text/plain" multiple disabled={importing} onChange={importTextFiles} hidden />
                 <button type="button" onClick={() => { setNewFileName(''); setCreateFile({ type: 'document' }); }}
                   style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, padding: '6px 14px', cursor: 'pointer' }}>
                   + New file

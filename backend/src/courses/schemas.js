@@ -63,6 +63,7 @@ export const assignmentBody = z
 export const assignmentPatch = z
   .object({
     joinOpen: z.boolean().optional(),
+    terminate: z.literal(true).optional(),
     newCode: z.literal(true).optional(),
     title: text(2, 200).optional(),
     brief: text(1, 20_000).optional(),
@@ -70,7 +71,8 @@ export const assignmentPatch = z
     anonymousMarking: z.boolean().optional(),
   })
   .strict()
-  .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');
+  .refine((b) => Object.keys(b).length > 0, 'Nothing to change.')
+  .refine((b) => !b.terminate || Object.keys(b).length === 1, 'End the assignment separately from other changes.');
 
 export const groupId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** The code is for students who are not in the class. Classmates join from the module page.

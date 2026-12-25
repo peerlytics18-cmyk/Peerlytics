@@ -44,6 +44,7 @@ const assignmentView = (id, a, teaches) => ({
   groupCount: a.groupCount,
   groupSize: a.groupSize,
   joinOpen: a.joinOpen,
+  ...(a.terminatedAt ? { terminated: true } : {}),
   ...(teaches ? { joinCode: a.joinCode } : {}), // only its lecturers get the code
 });
 
@@ -558,9 +559,26 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
      * The title, word goal and anonymous marking (PEER-65) are also kept on every workspace of the assignment. Deadlines change through
      * extensions (jobs/deadlines/extensions.js), one group at a time.
      */
-    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace, title, brief, wordGoal, anonymousMarking }) {
+    async updateAssignment(uid, assignmentId, { joinOpen, terminate, newCode: replace, title, brief, wordGoal, anonymousMarking }) {
       return db.runTransaction(async (tx) => {
         const { a } = await teachingAssignment(tx, assignmentId, uid);
+        if (terminate) {
+          if (a.terminatedAt) return assignmentView(assignmentId, a, true);
+          const groups = await tx.get(col('groups').where('assignmentId', '==', assignmentId));
+          tooMany(groups.size);
+          const endedAt = Timestamp.fromMillis(now());
+          const deadline = iso(endedAt);
+          groups.docs.filter((g) => g.get('locked') !== true).forEach((g) => {
+            tx.update(g.ref, { deadline, deadlineAt: endedAt });
+          });
+          const change = { terminatedAt: endedAt, deadline: endedAt, joinOpen: false };
+          tx.update(assignmentRef(assignmentId), change);
+          audit(tx, { uid, collegeId: a.collegeId }, 'Assignment ended', {
+            target: a.title, details: { assignmentId, courseId: a.courseId, collegeId: a.collegeId ?? null },
+          });
+          return assignmentView(assignmentId, { ...a, ...change }, true);
+        }
+        if (a.terminatedAt && joinOpen === true) fail(409, 'DEADLINE_PASSED');
         const change = {};
         if (title !== undefined && title !== a.title) change.title = title;
         if (wordGoal !== undefined) change.wordGoal = wordGoal;
