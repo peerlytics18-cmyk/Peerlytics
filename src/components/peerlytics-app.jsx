@@ -14,6 +14,10 @@ const ReportCard = lazy(() => import('./ReportCard'));
 const LecturerComments = lazy(() => import('../feedback/LecturerComments'));
 const ProgressPanel = lazy(() => import('../progress/ProgressPanel'));
 const LecturerProgress = lazy(() => import('../progress/LecturerProgress'));
+const GradeNotice = lazy(() => import('../grading/GradeNotice'));
+const GradeOversight = lazy(() => import('../grading/GradeOversight'));
+import { isGradeRelease } from '../notifications/notificationLogic';
+import { workspaceTitle } from '../utils/workspaceTitle';
 const FirstTour = lazy(() => import('../tour/FirstTour'));
 // PEER-64: the first-time demo for new students and lecturers.
 const WelcomeIntro = lazy(() => import('../onboarding/WelcomeIntro'));
@@ -37,7 +41,7 @@ import FeedbackButton from '../feedback/FeedbackButton';
 import { useFirstTour } from '../tour/useFirstTour';
 import { useOnboarding } from '../onboarding/useOnboarding';
 import { EDITOR_TOUR, MARKING_TOUR, screenTour, shouldWelcome } from '../onboarding/onboarding';
-import { isAnonymous, maskActivity, maskGroup, maskMembers, maskReport, maskSubmission, namerFor } from '../utils/anonymous';
+import { isAnonymous, maskActivity, maskGroup, maskMembers, maskPastes, maskReport, maskSubmission, namerFor } from '../utils/anonymous';
 import { MenuButton, SignOutButton } from './HeaderButtons';
 import LogoutConfirm from './LogoutConfirm';
 import { enrichMembers } from '../utils/scoring';
@@ -270,6 +274,7 @@ const PeerlyticsDashboard = () => {
   // Read-only viewer for a submitted file (lecturer), shown workspace-style.
   const [fileViewer, setFileViewer] = useState(null); // { name, html, text } | null
   const [authorView, setAuthorView] = useState(false); // PEER-40: "Who wrote what" open
+  const [gradeNotice, setGradeNotice] = useState(null);
   // Workspace-centric state
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(null);
   // Defined here (after activeWorkspaceId) so it can reference it without a TDZ error.
@@ -477,7 +482,11 @@ const PeerlyticsDashboard = () => {
   const backTo = location.state?.backTo || null;
 
   /** Where a notification leads (PEER-38). Only links that passed cleanLink() get here. */
-  const openNotice = useCallback(async (link) => {
+  const openNotice = useCallback(async (link, notice) => {
+    if (link.view === 'progress') {
+      setActiveTab('progress');
+      return;
+    }
     if (link.view === 'admin') {
       pushToast('Sign out and in again to open your admin screens.');
       return;
@@ -494,6 +503,10 @@ const PeerlyticsDashboard = () => {
     ]);
     if (!group) {
       pushToast('That workspace is no longer available to you.');
+      return;
+    }
+    if (isGradeRelease(notice)) {
+      setGradeNotice(group);
       return;
     }
     backFrom.current = backLabel(here.current.tab, { courseId: here.current.courseId }) || 'Back';
@@ -692,6 +705,8 @@ const PeerlyticsDashboard = () => {
       pasteEvents: frozen?.pasteEvents || r0?.pasteEvents || [],
     };
   }, [effectiveLecturerSubmission, displayReports, workspaceReports, docContentFallback, workspaceSubmissions]);
+  const lecturerPasteEvents = useMemo(() => maskPastes(lecturerDocContent.pasteEvents, namerOf(activeGroupId)),
+    [lecturerDocContent.pasteEvents, namerOf, activeGroupId]);
 
   useEffect(() => {
     if (!isLecturer || !activeGroupId) return;
@@ -745,7 +760,7 @@ const PeerlyticsDashboard = () => {
       storage: 'Submitted Work',
       calendar: 'Calendar',
       files: 'Files',
-      analyticsTools: 'Analytics Tools',
+      analyticsTools: 'Review & grading',
       online: 'Online',
     },
     dz: {
@@ -1136,13 +1151,17 @@ const PeerlyticsDashboard = () => {
       )}
 
       {/* READ-ONLY FILE VIEWER (workspace-style) */}
+      {gradeNotice && <Suspense fallback={<p role="status">Loading grade…</p>}>
+        <GradeNotice group={gradeNotice} uid={currentUser?.uid} darkMode={darkMode} onClose={() => setGradeNotice(null)}
+          onProgress={() => { setGradeNotice(null); markBack(); setActiveTab('progress'); }} />
+      </Suspense>}
       {authorView && isLecturer && lecturerDocContent.authorship && (
         <Suspense fallback={null}>
           <ContributionReview
             authorship={lecturerDocContent.authorship}
             html={lecturerDocContent.authorHtml}
             sections={lecturerDocContent.sections}
-            pasteEvents={lecturerDocContent.pasteEvents}
+            pasteEvents={lecturerPasteEvents}
             title={effectiveLecturerSubmission?.fileName || effectiveLecturerSubmission?.folderName || 'Submission'}
             subtitle={effectiveLecturerSubmission?.submittedAt ? `Handed in ${formatDateTime(effectiveLecturerSubmission.submittedAt)}` : null}
             darkMode={darkMode}
@@ -1254,15 +1273,12 @@ const PeerlyticsDashboard = () => {
           })}
 
           {/* Active workspace section */}
-          {activeWorkspaceId && groupMeta && (
+          {activeWorkspaceId && groupMeta && ['drive', 'editor'].includes(activeTab) && (
             <div className="mt-3">
-              <div className={`text-[10px] font-bold uppercase tracking-[0.08em] px-1 mb-1.5 ${darkMode ? 'text-ink-400' : 'text-slate-500'}`}>
-                {t('workspace')}
-              </div>
               <div className={`px-3 py-2.5 rounded-lg border-l-[3px] border-brand-500 mb-1.5 ${
                 darkMode ? 'bg-brand-500/10' : 'bg-brand-50'
               }`}>
-                <div className={`text-xs font-bold truncate ${darkMode ? 'text-ink-100' : 'text-slate-900'}`}>{groupMeta.name}</div>
+                <div className={`text-xs font-bold ${darkMode ? 'text-ink-100' : 'text-slate-900'}`}>{workspaceTitle(groupMeta)}</div>
               </div>
               {[
                 { id: 'drive', label: t('files'), icon: NavIconFiles },
@@ -1711,6 +1727,7 @@ const PeerlyticsDashboard = () => {
                         report={displayReports[0] || workspaceReports[0]}
                         documentHtml={lecturerDocContent.html}
                         documentText={lecturerDocContent.text}
+                        pasteEvents={lecturerPasteEvents}
                         suggestedGradeOverride={gradeForReport(displayReports[0] || workspaceReports[0])}
                         darkMode={darkMode}
                       />
@@ -1837,6 +1854,12 @@ const PeerlyticsDashboard = () => {
               </div>
 
               {/* PEER-59: grades reach the students together, when the lecturer releases them. */}
+              <Suspense fallback={null}>
+                <GradeOversight key={activeGroupId} darkMode={darkMode} studentCount={studentMembers.length}
+                  gradedCount={studentMembers.filter((m) => gradeOverrides[m.id] !== undefined).length}
+                  onReport={() => setActiveTab('aiReport')} onDocument={() => setAuthorView(true)}
+                  canViewDocument={Boolean(lecturerDocContent.authorship)} />
+              </Suspense>
               <ReleaseGradesBar
                 groupId={activeGroupId}
                 released={gradesReleasedFor(groupMeta)}
@@ -2195,6 +2218,7 @@ const PeerlyticsDashboard = () => {
                 onStartEditorTour={onboarding.enabled ? () => setEditorTour(true) : undefined}
                 onFileRenamed={(id, name) => setOpenFile((f) => (f?.id === id ? { ...f, name } : f))}
                 currentUser={currentUser}
+                editableWorkspace={groupMeta?.ownerId === currentUser?.uid && !groupMeta?.assignmentId}
                 groupId={activeGroupId}
                 groupMembers={groupMembers}
                 pushToast={pushToast}
@@ -2205,7 +2229,7 @@ const PeerlyticsDashboard = () => {
                 submissions={submissionReports}
                 workspaceSubmissions={workspaceSubmissions}
                 lecturerIds={groupMeta?.lecturerIds || []}
-                canSubmit={Boolean(groupMeta?.collegeId)}
+                canSubmit={!isLecturer && Boolean(groupMeta?.collegeId)}
                 tasksWeight={groupMeta?.rubric?.tasks ?? DEFAULT_RUBRIC.tasks}
                 wordGoal={cleanWordGoal(groupMeta?.wordGoal)}
                 individual={groupMeta?.individual === true}
@@ -2215,7 +2239,7 @@ const PeerlyticsDashboard = () => {
                 initialFile={openFile}
                 inlineEditor={true}
                 onEditorClose={() => { setOpenFile(null); setActiveTab('drive'); }}
-                workspaceLabel={[groupMeta?.courseCode, groupMeta?.groupNumber ? `Group ${groupMeta.groupNumber}` : groupMeta?.name].filter(Boolean).join(' · ')}
+                workspaceLabel={workspaceTitle(groupMeta)}
               />
             </div>
           )}
@@ -2362,13 +2386,15 @@ const PeerlyticsDashboard = () => {
           {/* MY PROGRESS — students (PEER-57) */}
           {activeTab === 'progress' && isLecturer && (
             <Suspense fallback={<p role="status">Loading progress…</p>}>
-              <LecturerProgress groups={shownGroups} submissions={submissions} uid={currentUser?.uid} darkMode={darkMode} />
+              <LecturerProgress groups={shownGroups} submissions={submissions} uid={currentUser?.uid} darkMode={darkMode}
+                nameOf={(groupId, uid, name) => namerOf(groupId)(uid, name)} />
             </Suspense>
           )}
           {activeTab === 'progress' && !isLecturer && (
             <ProgressPanel
               uid={currentUser?.uid}
               groups={availableGroups}
+              submissions={submissions}
               darkMode={darkMode}
               onOpenWorkspace={(id) => {
                 markBack();

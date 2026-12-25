@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { injectHighlightsIntoHtml, injectHighlightsIntoText } from '../utils/highlightHelpers';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
+import { recordedPasteFlags } from '../review/pasteEvents';
 
 const scoreText = (score, invert = false) => {
   const v = invert ? 100 - score : score;
@@ -9,11 +10,15 @@ const scoreText = (score, invert = false) => {
   return 'text-rose-500';
 };
 
-export default function ReportCard({ report, documentHtml = '', documentText = '', suggestedGradeOverride = null, darkMode = true, compact = false, gradeHidden = false }) {
+export default function ReportCard({ report, documentHtml = '', documentText = '', pasteEvents, suggestedGradeOverride = null, darkMode = true, compact = false, gradeHidden = false }) {
   const [showDocViewer, setShowDocViewer] = useState(false);
   if (!report) return null;
 
-  const { scores, feedback, recommendation, flaggedContent, audit } = report;
+  const { scores, feedback, recommendation, flaggedContent: originalFlags, audit } = report;
+  const flags = originalFlags || [];
+  const events = pasteEvents || report.meta?.pasteEvents || [];
+  const recorded = recordedPasteFlags(events);
+  const flaggedContent = [...flags, ...recorded.filter((p) => !flags.some((f) => f.text?.trim() === p.text && f.authorId === p.authorId))];
   // Prefer the behaviour-grader result (same source as the Grading tab) so the two
   // views always agree; fall back to the report's own suggestedGrade if not provided.
   const suggestedGrade = suggestedGradeOverride != null ? suggestedGradeOverride : report.suggestedGrade;
@@ -216,7 +221,7 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
                 <strong>Review notes</strong>
                 <p className={sub}>{feedback?.summary || 'No summary available.'}</p>
                 {(flaggedContent || []).map((f, i) => <p key={f.id || i} className="break-words">
-                  <strong>{f.type === 'ai-generated' ? 'AI signal' : 'Flagged passage'}</strong>
+                  <strong>{f.type === 'ai-generated' ? 'AI signal' : 'Recorded passage'}{f.authorName ? ` · ${f.authorName}` : ''}</strong>
                   {f.reason && <> · {f.reason}</>}
                 </p>)}
               </aside>
@@ -224,6 +229,7 @@ export default function ReportCard({ report, documentHtml = '', documentText = '
               {(!flaggedContent || flaggedContent.length === 0) && (
                 <div className={`text-[11px] mt-1 ${sub}`}>No flagged spans — document shown without highlights.</div>
               )}
+              {recorded.length > 0 && <p className={`text-[11px] ${sub}`}>Recorded paste excerpts are highlighted when they match the submitted text uniquely. Edited or repeated excerpts may only appear in the notes.</p>}
             </div>
           )}
         </div>
