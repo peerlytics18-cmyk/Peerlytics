@@ -1,11 +1,10 @@
 import React, { useMemo } from 'react';
 import { ProgressBars, ProgressLayout, ProgressRing } from './ProgressCharts';
-import LecturerAssignments from './LecturerAssignments';
 
-export default function LecturerProgress({ groups = [], submissions = [], uid, darkMode, nameOf }) {
+export default function LecturerProgress({ groups = [], submissions = [], uid, darkMode }) {
   const data = useMemo(() => {
     const handedIn = new Set(submissions.map((s) => s.workspaceId).filter(Boolean));
-    const mine = groups.filter((g) => g.assignmentId && (g.lecturerIds || []).includes(uid));
+    const mine = groups.filter((g) => (g.lecturerIds || []).includes(uid));
     const modules = new Map();
     let done = 0;
     for (const g of mine) {
@@ -41,8 +40,6 @@ export default function LecturerProgress({ groups = [], submissions = [], uid, d
             <strong>{m.label}</strong><span>{m.value} of {m.total} handed in</span>
           </div>)}
         </section>
-        <LecturerAssignments groups={groups.filter((g) => g.assignmentId && (g.lecturerIds || []).includes(uid))}
-          submissions={submissions} nameOf={nameOf} darkMode={darkMode} />
       </> : <p>No workspaces are available for your classes yet.</p>}
     </div>
   );

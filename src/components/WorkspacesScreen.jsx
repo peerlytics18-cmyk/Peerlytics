@@ -56,7 +56,6 @@ export default function WorkspacesScreen({
   const [hoveredWsId, setHoveredWsId] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
-  const [createOpen, setCreateOpen] = useState(false);
   const recentKey = `peerlytics-recent-workspaces-${currentUser?.uid || 'guest'}`;
   const [recentIds, setRecentIds] = useState(() => {
     try { return JSON.parse(localStorage.getItem(recentKey) || '[]'); } catch { return []; }
@@ -78,22 +77,22 @@ export default function WorkspacesScreen({
         recent={recentIds.map((id) => groups.find((g) => g.id === id)).filter(Boolean)} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
         <div>
-          <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>{isLecturer ? 'Workspaces' : 'My Workspaces'}</h1>
+          <h1 style={{ margin: '0 0 6px', fontSize: 26, fontWeight: 700 }}>My Workspaces</h1>
           <p style={{ margin: 0, fontSize: 13, color: darkMode ? '#9a9a9a' : '#666' }}>
             {isLecturer ? 'Manage your workspaces, invite students, and review submissions.' : 'Your collaborative workspaces. Click a workspace to open its files.'}
           </p>
         </div>
-        <button type="button" data-tour="ws-new" onClick={() => setCreateOpen(true)} disabled={creating} aria-expanded={createOpen}
+        <button type="button" data-tour="ws-new" onClick={onCreate} disabled={creating}
           style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: creating ? 'wait' : 'pointer' }}>
           {creating ? 'Creating…' : '+ New Workspace'}
         </button>
       </div>
 
       {/* Create workspace form */}
-      {createOpen && <div style={{ background: darkMode ? 'rgba(28, 28, 28,0.6)' : '#fff', border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 14, padding: 20, marginBottom: 28, backdropFilter: 'blur(10px)' }}>
+      <div style={{ background: darkMode ? 'rgba(28, 28, 28,0.6)' : '#fff', border: `1px solid ${darkMode ? '#2e2e2e' : '#e0e0e0'}`, borderRadius: 14, padding: 20, marginBottom: 28, backdropFilter: 'blur(10px)' }}>
         <h3 style={{ margin: '0 0 14px', fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#222' }}>Create a new Workspace</h3>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <input autoFocus value={name} onChange={e => onName(e.target.value)}
+          <input value={name} onChange={e => onName(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && onCreate()}
             placeholder="Workspace name"
             style={{ flex: 2, minWidth: 180, padding: '10px 12px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fafafa', color: darkMode ? '#ededed' : '#111', fontSize: 13 }} />
@@ -104,14 +103,13 @@ export default function WorkspacesScreen({
             style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: creating ? 'not-allowed' : 'pointer' }}>
             Create
           </button>
-          <button type="button" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</button>
         </div>
         {!isLecturer && (
           <p style={{ margin: '12px 0 0', fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }}>
             You can create unlimited free workspaces, with up to {FREE_PEOPLE} people in each.
           </p>
         )}
-      </div>}
+      </div>
 
       {/* Workspace grid */}
       <div className="px-search">

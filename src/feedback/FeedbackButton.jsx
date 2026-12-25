@@ -31,7 +31,7 @@ export default function FeedbackButton({ darkMode = false }) {
     if (error) return setState((s) => ({ ...s, error }));
     setState({ busy: true, error: '', sent: false });
     try {
-      await sendFeedback({ kind, message: message.trim() });
+      await sendFeedback({ kind, message: message.trim(), page: window.location.pathname });
       setMessage('');
       setState({ busy: false, error: '', sent: true });
     } catch (err) {
@@ -61,10 +61,7 @@ export default function FeedbackButton({ darkMode = false }) {
             <p role="status">Your feedback was sent to the Peerlytics team.</p>
           ) : (
             <>
-              <p>Tell us what went wrong or what would help.</p>
-              <p role="note" style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(29,158,117,.1)' }}>
-                Anonymous feedback. Your name, email and role are not included. Avoid adding personal details to your message.
-              </p>
+              <p>Tell us what went wrong or what would help. The team sees your name, email and role with it.</p>
               <fieldset style={{ border: 0, padding: 0, margin: '0 0 10px', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                 <legend className="sr-only">Kind of feedback</legend>
                 {FEEDBACK_KINDS.map(([id, label]) => (

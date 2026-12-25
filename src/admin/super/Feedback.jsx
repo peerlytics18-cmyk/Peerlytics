@@ -73,7 +73,7 @@ export default function Feedback() {
                   <p style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap' }}>{f.message}</p>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                     <span className="hint">
-                      {f.anonymous ? 'Anonymous feedback' : `${f.name || 'No name'}${f.email ? ` · ${f.email}` : ''} · ${ROLE[f.role] || 'No role'}${f.collegeName ? ` · ${f.collegeName}` : ''}${f.page ? ` · on ${f.page}` : ''}`}
+                      {f.name || 'No name'}{f.email ? ` · ${f.email}` : ''} · {ROLE[f.role] || 'No role'}{f.collegeName ? ` · ${f.collegeName}` : ''}{f.page ? ` · on ${f.page}` : ''}
                     </span>
                     <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
                       {f.email && <a className="btn sec sm" href={`mailto:${f.email}?subject=${encodeURIComponent('Your Peerlytics feedback')}`}>Reply by email</a>}

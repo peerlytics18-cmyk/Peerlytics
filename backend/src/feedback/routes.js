@@ -46,11 +46,21 @@ export function createFeedbackRouter({ getClients = getAdmin, now = Date.now } =
     const db = getClients()?.db;
     if (!db) return sendError(res, 503, 'DATABASE_UNAVAILABLE');
     try {
+      const profile = await db.collection('users').doc(req.user.uid).get();
+      const collegeId = req.user.collegeId || (profile.exists && profile.get('collegeId')) || null;
+      const college = collegeId ? await db.collection('colleges').doc(collegeId).get() : null;
       const ref = db.collection('feedback').doc();
       await ref.set({
         kind: body.data.kind,
         message: body.data.message,
-        anonymous: true,
+        page: body.data.page || null,
+        uid: req.user.uid,
+        name: (profile.exists && profile.get('name')) || null,
+        email: req.user.email || null,
+        role: req.user.role || null,
+        collegeId,
+        collegeName: (college?.exists && college.get('name')) || null,
+        pilot: Boolean(college?.exists && college.get('pilot') === true),
         status: 'new',
         createdAt: FieldValue.serverTimestamp(),
       });

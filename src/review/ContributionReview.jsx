@@ -5,7 +5,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import { formatDateTime } from '../utils/workspaceHelpers';
-import { highlightRecordedPastes } from './pasteHighlights';
 import {
   BLOCK_SELECTOR,
   MAX_COLOURED,
@@ -64,7 +63,6 @@ function Swatch({ a, dark }) {
 
 export default function ContributionReview({ authorship, html, sections = [], pasteEvents = [], title, subtitle, darkMode = false, onClose }) {
   const [on, setOn] = useState(true);
-  const [showPastes, setShowPastes] = useState(true);
   const [selected, setSelected] = useState(null); // { index, text }
   const [unmatched, setUnmatched] = useState(0);
   const page = useRef(null);
@@ -75,11 +73,8 @@ export default function ContributionReview({ authorship, html, sections = [], pa
   const details = selected ? blockDetails(authorship, selected.index, { blockText: selected.text, sections, pasteEvents }) : null;
 
   useLayoutEffect(() => {
-    if (page.current) {
-      setUnmatched(paint(page.current, authorship, { on, dark: darkMode }));
-      if (showPastes) highlightRecordedPastes(page.current, pasteEvents);
-    }
-  }, [authorship, on, showPastes, darkMode, clean, pasteEvents]);
+    if (page.current) setUnmatched(paint(page.current, authorship, { on, dark: darkMode }));
+  }, [authorship, on, darkMode, clean]);
 
   useEffect(() => {
     if (!page.current) return;
@@ -113,15 +108,13 @@ export default function ContributionReview({ authorship, html, sections = [], pa
           <input type="checkbox" role="switch" checked={on} onChange={(e) => setOn(e.target.checked)} />
           <span>Highlight by student</span>
         </label>
-        <label className="pl-switch"><input type="checkbox" checked={showPastes} onChange={(e) => setShowPastes(e.target.checked)} />
-          <span>Show recorded pastes</span></label>
         <button ref={closeButton} type="button" className="pl-review-btn" onClick={onClose}>Close</button>
       </header>
 
       <div className="pl-review-body">
         <div className="pl-review-canvas">
           <article
-            key={`${on}-${showPastes}-${darkMode}`}
+            key={`${on}-${darkMode}`}
             ref={page}
             className="pl-review-page"
             onClick={pick}
@@ -207,15 +200,6 @@ export default function ContributionReview({ authorship, html, sections = [], pa
           ) : (
             <p className="pl-hint">Select a paragraph to see who wrote it, when, and any pastes in it.</p>
           )}
-
-          <section className="pl-paste-list">
-            <h3>Recorded pastes ({pasteEvents.length})</h3>
-            {pasteEvents.length ? pasteEvents.map((p, i) => <div key={i}>
-              <strong>{p.userName || 'Writer not recorded'}</strong> · {p.changeType === 'paste-large' ? 'Large paste' : 'Paste'}
-              <p>{String(p.contentSnippet || '').slice(0, 180) || 'Excerpt unavailable'}{p.contentSnippet?.length > 180 ? '…' : ''}</p>
-            </div>) : <p className="pl-muted">No paste events were recorded for this submission.</p>}
-            <p className="pl-muted">Yellow marks show uniquely matched excerpts. Edited or repeated text may only appear in this list.</p>
-          </section>
 
           <section>
             <h3>By section</h3>

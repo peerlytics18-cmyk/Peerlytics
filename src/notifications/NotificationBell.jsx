@@ -9,7 +9,7 @@ import {
   markUserNotificationsRead,
   subscribeUserNotifications,
 } from '../firebase/firestoreService';
-import { badgeText, isGradeRelease, noticeView, shownIn, unreadCount } from './notificationLogic';
+import { badgeText, noticeView, shownIn, unreadCount } from './notificationLogic';
 import './notifications.css';
 
 const PATHS = {
@@ -94,10 +94,7 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, onSett
     if (!n.read) markUserNotificationRead(uid, n.id).catch(() => {});
     if (n.link) {
       setOpen(false);
-      onOpen(n.link, n);
-    } else if (isGradeRelease(n)) {
-      setOpen(false);
-      onOpen({ view: 'progress' }, n);
+      onOpen(n.link);
     }
   };
   const markAll = () => markUserNotificationsRead(uid, list.filter((n) => !n.read).map((n) => n.id)).catch(() => {});
@@ -142,11 +139,11 @@ export default function NotificationBell({ uid, darkMode = false, onOpen, onSett
                   <TypeIcon type={n.type} />
                   <span className="nb-text">
                     <span className="nb-msg">
-                      {isGradeRelease(n) ? <b>Lecturer </b> : n.actorName && <b>{n.actorName} </b>}
+                      {n.actorName && <b>{n.actorName} </b>}
                       {n.message}
                     </span>
                     <span className="nb-meta">
-                      {isGradeRelease(n) ? 'Grade released' : KIND[n.type]} · <time dateTime={n.at ? new Date(n.at).toISOString() : undefined}>{n.when}</time>
+                      {KIND[n.type]} · <time dateTime={n.at ? new Date(n.at).toISOString() : undefined}>{n.when}</time>
                       {!n.read && <span className="nb-sr"> · unread</span>}
                     </span>
                   </span>

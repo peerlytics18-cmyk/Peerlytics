@@ -162,13 +162,6 @@ export function injectHighlightsIntoText(text, flaggedContent) {
   for (const flag of flaggedContent) {
     const raw = (flag?.text || '').trim();
     if (!raw) continue;
-    // A recorded paste may have been edited or repeated. Only mark an exact, unique match.
-    if (String(flag.id || '').startsWith('paste-')) {
-      const needle = raw.replace(/\s+/g, ' ').trim().toLowerCase();
-      const first = norm.indexOf(needle);
-      if (first >= 0 && norm.indexOf(needle, first + needle.length) < 0) addRange(raw, flag);
-      continue;
-    }
     // 1) Exact whole-snippet match (best). 2) Longest contiguous run from the start.
     // 3) Longest matching word-window anywhere. 4) Per-sentence fragments (last resort).
     if (addRange(raw, flag)) continue;

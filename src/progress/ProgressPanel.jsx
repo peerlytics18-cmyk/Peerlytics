@@ -3,11 +3,10 @@
 // lecturer sees after hand-in; counts only.
 import React, { useEffect, useState } from 'react';
 import { getMyProgress } from '../firebase/firestoreService';
-import { formatMinutes, progressRow, progressTotals } from './progress';
-import AssignmentBrowser from './AssignmentBrowser';
+import { byModule, formatMinutes, progressRow, progressTotals } from './progress';
 import { ProgressBars, ProgressLayout, ProgressRing } from './ProgressCharts';
 
-export default function ProgressPanel({ uid, groups, submissions = [], darkMode, onOpenWorkspace }) {
+export default function ProgressPanel({ uid, groups, darkMode, onOpenWorkspace }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const ids = (groups || []).filter((g) => g.memberIds?.includes(uid)).map((g) => g.id).join(',');
@@ -33,17 +32,20 @@ export default function ProgressPanel({ uid, groups, submissions = [], darkMode,
     ? [
         ['Writing time', formatMinutes(totals.minutes)],
         ['Edits', totals.edits.toLocaleString()],
-        ['Tasks completed', totals.tasksAssigned ? `${totals.tasksDone} of ${totals.tasksAssigned}` : 'None assigned'],
+        ['Tasks done', totals.tasksAssigned ? `${totals.tasksDone} of ${totals.tasksAssigned}` : 'None given'],
         ['Pastes recorded', totals.pastes.toLocaleString()],
-        ['Assignments submitted', `${totals.handedIn} of ${totals.workspaces}`],
+        ['Handed in', `${totals.handedIn} of ${totals.workspaces}`],
       ]
     : [];
+  const th = { textAlign: 'left', fontSize: 12, fontWeight: 600, color: sub, padding: '6px 10px 6px 0', borderBottom: `1px solid ${line}` };
+  const td = { fontSize: 13, padding: '8px 10px 8px 0', borderBottom: `1px solid ${line}`, verticalAlign: 'top' };
+  const num = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
 
   return (
     <div>
       <h1 style={{ margin: '0 0 6px', fontSize: 28, fontWeight: 700 }}>My progress</h1>
       <p style={{ margin: '0 0 20px', fontSize: 13, color: sub, maxWidth: 720 }}>
-        See what you have submitted, how your writing is progressing, and where to find each report. Open an assignment below for its details.
+        Your own numbers in every workspace. These are the same records your lecturer sees after you hand in. Peerlytics counts time, edits and pastes; it never records the keys you press.
       </p>
       {error && <p role="alert" style={{ color: '#b42318', fontSize: 13 }}>{error}</p>}
       {!rows && !error && <p role="status" style={{ color: sub }}>Loading…</p>}
@@ -76,7 +78,7 @@ export default function ProgressPanel({ uid, groups, submissions = [], darkMode,
               }))} />
             {rows.filter((r) => !r.gradeHidden && r.grade != null).length > 0 && (
               <ProgressBars title="Released grades" description="Grades out of 10 for each workspace."
-                maxValue={10} format={(n) => `${n}/10`} items={rows.filter((r) => !r.gradeHidden && r.grade != null).map((r) => ({
+                format={(n) => `${n}/10`} items={rows.filter((r) => !r.gradeHidden && r.grade != null).map((r) => ({
                   id: r.id, label: r.title, value: r.grade,
                 }))} />
             )}
@@ -88,8 +90,42 @@ export default function ProgressPanel({ uid, groups, submissions = [], darkMode,
               <progress aria-label="Tasks completed" value={totals.tasksDone} max={totals.tasksAssigned} />
             </div>
           )}
-          <AssignmentBrowser uid={uid} darkMode={darkMode} onOpenWorkspace={onOpenWorkspace}
-            rows={rows.map((r) => ({ ...r, submissions: submissions.filter((s) => s.workspaceId === r.id) }))} />
+          {byModule(rows).map(({ module, rows: list }) => (
+            <section className="pg-rows" key={module || 'none'} aria-label={module || 'Not in a module'} style={{ ...card, marginBottom: 16, overflowX: 'auto' }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 700 }}>{module || 'Not in a module'}</h2>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th scope="col" style={th}>Work</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Writing time</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Edits</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Tasks done</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Pastes</th>
+                    <th scope="col" style={th}>Handed in</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Grade</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((r) => (
+                    <tr key={r.id}>
+                      <td style={td}>
+                        {onOpenWorkspace ? (
+                          <button type="button" className="pe-text-btn" style={{ fontSize: 13, padding: 0, textAlign: 'left' }} onClick={() => onOpenWorkspace(r.id)}>{r.title}</button>
+                        ) : r.title}
+                        {r.workspace && r.workspace !== r.title && <div style={{ fontSize: 11, color: sub }}>{r.workspace}</div>}
+                      </td>
+                      <td data-label="Writing time" style={num}>{formatMinutes(r.minutes)}</td>
+                      <td data-label="Edits" style={num}>{r.edits}</td>
+                      <td data-label="Tasks done" style={num}>{r.tasksAssigned ? `${r.tasksDone} of ${r.tasksAssigned}` : '–'}</td>
+                      <td data-label="Pastes" style={num}>{r.pastes}</td>
+                      <td data-label="Handed in" style={td}>{r.handedIn ? 'Yes' : 'Not yet'}</td>
+                      <td data-label="Grade" style={num}>{r.gradeHidden ? <span style={{ color: sub }}>Not released yet</span> : r.grade == null ? <span style={{ color: sub }}>No grade yet</span> : `${r.grade}/10`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
           <p style={{ fontSize: 12, color: sub, maxWidth: 720 }}>
             Writing time and edits are counted while you write; a paste is listed when text is pasted in. These numbers are part of how a grade is suggested, and your lecturer decides the grade.
           </p>

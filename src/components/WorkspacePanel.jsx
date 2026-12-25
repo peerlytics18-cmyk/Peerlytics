@@ -225,7 +225,6 @@ export default function WorkspacePanel({
   onToggleDarkMode,
   onFileRenamed,
   currentUser,
-  editableWorkspace = false,
   groupId,
   groupMembers,
   pushToast,
@@ -316,8 +315,8 @@ export default function WorkspacePanel({
   const [shareRole, setShareRole] = useState('member');
   const [sharing, setSharing] = useState(false);
   const userName = currentUser?.name || 'You';
-  const readOnly = currentUser?.role === 'lecturer' && !editableWorkspace;
-  const isStudent = currentUser?.role !== 'lecturer';
+  const readOnly = currentUser?.role === 'lecturer';
+  const isStudent = !readOnly;
   const [deadlinePassed, setDeadlinePassed] = useState(() => deadlineStage(deadline) === 'closed');
   useEffect(() => {
     const check = () => setDeadlinePassed(deadlineStage(deadline) === 'closed');
@@ -1792,7 +1791,7 @@ export default function WorkspacePanel({
               )}
               {!readOnly && !canSubmit && (
                 <span style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#666' }} title="To submit, join your lecturer's assignment with its code. A paid AI check only checks a document; it does not submit it.">
-                  {currentUser?.role === 'lecturer' ? 'Personal workspace' : 'Free workspace: writing only'}
+                  Free workspace: writing only
                 </span>
               )}
               {!readOnly && canSubmit && (
