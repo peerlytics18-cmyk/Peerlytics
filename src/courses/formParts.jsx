@@ -53,13 +53,25 @@ export function FormFooter({ ui, busy, disabled, label, busyLabel, formError, de
 }
 
 /** A button that asks once more before it acts: the first press only changes its text. */
-export function ConfirmButton({ label, confirmLabel, onConfirm, ui, disabled, 'aria-label': ariaLabel }) {
+export function ConfirmButton({ label, confirmLabel, onConfirm, ui, disabled, description, cancelLabel = 'Cancel', 'aria-label': ariaLabel }) {
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     if (!asking) return undefined;
+    if (description) return undefined;
     const timer = setTimeout(() => setAsking(false), 5000);
     return () => clearTimeout(timer);
-  }, [asking]);
+  }, [asking, description]);
+  if (asking && description) {
+    return (
+      <div className={`w-full rounded-lg border p-3 ${ui.notice}`} role="group" aria-label={label}>
+        <p className="m-0 mb-3 text-sm">{description}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={disabled} className={`${ui.ghostBtn} ${ui.error}`} onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
+          <button type="button" disabled={disabled} className={ui.ghostBtn} onClick={() => setAsking(false)}>{cancelLabel}</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <button
       type="button"

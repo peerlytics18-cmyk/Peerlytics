@@ -32,6 +32,36 @@ const oneOf = (results, errorCode) => {
   assert.equal(results.find((r) => r.status === 'rejected').reason.code, errorCode);
 };
 
+test('deleting a class removes its unused modules, codes and memberships', async () => {
+  const owner = person('delete-owner', 'lecturer');
+  const student = person('delete-student', 'student');
+  const klass = await store.createClass(owner, { name: 'DELETE1', collegeRef: 'cst' });
+  const module = await store.createCourse(owner, { classId: klass.id, code: 'DEL1', title: 'Unused' });
+  await store.postAnnouncement(owner, module.id, { body: 'Notice' });
+  await store.joinClass(student, klass.joinCode);
+  await store.deleteClass(owner.uid, klass.id);
+  assert.equal((await db.doc(`classes/${klass.id}`).get()).exists, false);
+  assert.equal((await db.doc(`courses/${module.id}`).get()).exists, false);
+  assert.equal((await db.collection(`courses/${module.id}/announcements`).get()).empty, true);
+  assert.equal((await db.doc(`studentClasses/${student.uid}`).get()).exists, false);
+  assert.equal((await db.doc(`joinCodes/${klass.joinCode}`).get()).exists, false);
+  assert.equal((await db.collection(`classes/${klass.id}/members`).get()).empty, true);
+  await store.createClass(owner, { name: 'DELETE1', collegeRef: 'cst' });
+});
+
+test('deleting a class with assignments leaves its records intact', async () => {
+  const owner = person('protected-owner', 'lecturer');
+  const klass = await store.createClass(owner, { name: 'PROTECT1', collegeRef: 'cst' });
+  const module = await store.createCourse(owner, { classId: klass.id, code: 'PRO1', title: 'Course' });
+  const assignment = await store.createAssignment(owner, module.id, {
+    title: 'Work', brief: 'Write', deadline: new Date(clock + DAY).toISOString(), rubric: RUBRIC, individual: true,
+  });
+  await assert.rejects(store.deleteClass(owner.uid, klass.id), code('CLASS_NOT_EMPTY'));
+  assert.equal((await db.doc(`classes/${klass.id}`).get()).exists, true);
+  assert.equal((await db.doc(`courses/${module.id}`).get()).exists, true);
+  assert.equal((await db.doc(`assignments/${assignment.id}`).get()).exists, true);
+});
+
 describe('classes and modules on Firestore', () => {
   let it1;
   let ee1;

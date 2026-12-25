@@ -520,7 +520,7 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
             <button type="button" className={onBanner.ghostBtn} disabled={courseAction.busy} onClick={() => setEditingCourse(true)}>{t('editCourse')}</button>
             {/* Only a module without assignments can go (the server checks again). */}
             {owns && (course.assignments || []).length === 0 && (
-              <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} onConfirm={deleteCourse} />
+              <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} description={t('deleteModuleWarning')} cancelLabel={t('cancel')} onConfirm={deleteCourse} />
             )}
           </div>
         )}
