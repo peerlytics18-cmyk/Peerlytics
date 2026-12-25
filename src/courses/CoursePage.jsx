@@ -162,8 +162,15 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
               disabled={busy}
               label={t('deleteAssignment')}
               confirmLabel={t('deleteAssignmentConfirm')}
+              description={t('deleteAssignmentWarning')}
+              cancelLabel={t('cancel')}
               onConfirm={() => run(() => actions.deleteAssignment(a))}
             />
+          )}
+          {!closed && !a.terminated && (
+            <ConfirmButton ui={ui} disabled={busy} label={t('endAssignment')} confirmLabel={t('endAssignmentConfirm')}
+              description={t('endAssignmentWarning')} cancelLabel={t('cancel')}
+              onConfirm={() => run(() => actions.endAssignment(a))} />
           )}
         </div>
       )}
@@ -409,6 +416,10 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
       }));
       if (['title', 'brief', 'wordGoal', 'anonymousMarking'].some((k) => body[k] !== undefined)) pushToast(t('changesSaved'));
       if (body.anonymousMarking !== undefined) await load(); // PEER-65: the Grades tab shows names or labels
+    },
+    endAssignment: async (a) => {
+      await actions.update(a.id, { terminate: true });
+      pushToast(t('assignmentEnded', { title: a.title }));
     },
     deleteAssignment: async (a) => {
       await api.deleteAssignment(a.id);
