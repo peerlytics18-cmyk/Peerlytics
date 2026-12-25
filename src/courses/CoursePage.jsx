@@ -541,6 +541,16 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
             onSubmit={saveCourse}
             onCancel={() => setEditingCourse(false)}
           />
+          {owns && (
+            <div className={`mt-5 border-t pt-4 ${ui.divider}`}>
+              <h2 className="m-0 mb-2 text-sm font-bold">{t('deleteCourse')}</h2>
+              {(course.assignments || []).length === 0 ? (
+                <ConfirmButton ui={ui} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} description={t('deleteModuleWarning')} cancelLabel={t('cancel')} onConfirm={deleteCourse} />
+              ) : (
+                <p className={`m-0 text-sm ${ui.sub}`}>{t('moduleDeleteBlocked')}</p>
+              )}
+            </div>
+          )}
         </section>
       )}
 

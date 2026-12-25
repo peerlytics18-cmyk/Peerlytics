@@ -48,6 +48,7 @@ const CLASS_TEXT = Object.freeze({
   deleteClass: 'Delete class',
   deleteClassWarning: 'This permanently deletes the class and its modules, and removes class memberships. Classes with assignments cannot be deleted.',
   deleteModuleWarning: 'This permanently deletes the module and its announcements.',
+  moduleDeleteBlocked: 'This module contains assignments and cannot be deleted. Keep it to preserve student work.',
   classDeleteBlocked: 'This class contains assignments and cannot be deleted. Keep it to preserve student work.',
   deleteConfirm: 'Delete for sure?',
   classDeleted: '{name} was deleted.',
