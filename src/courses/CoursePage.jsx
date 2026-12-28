@@ -91,12 +91,12 @@ function Overview({ course, t, ui, isLecturer, onPost, actions }) {
       </section>
       <section aria-labelledby="course-announcements" className={ui.card}>
         <h2 id="course-announcements" className="m-0 mb-3 text-base font-bold">{t('announcements')}</h2>
-        {isLecturer && <div className={`pb-4 mb-4 border-b ${ui.divider}`}><AnnouncementForm t={t} ui={ui} onSubmit={onPost} /></div>}
+      {isLecturer && !course.archived && <div className={`pb-4 mb-4 border-b ${ui.divider}`}><AnnouncementForm t={t} ui={ui} onSubmit={onPost} /></div>}
         {announcements.length === 0
           ? <Empty ui={ui}>{t('noAnnouncements')}</Empty>
           : (
             <ul className="m-0 p-0 list-none grid gap-3">
-              {announcements.map((a) => <Announcement key={a.id} a={a} t={t} ui={ui} isLecturer={isLecturer} actions={actions} />)}
+              {announcements.map((a) => <Announcement key={a.id} a={a} t={t} ui={ui} isLecturer={isLecturer && !course.archived} actions={actions} />)}
             </ul>
           )}
       </section>
@@ -153,7 +153,7 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
       </div>
       <p className="m-0 mt-2 text-sm whitespace-pre-wrap break-words">{a.brief}</p>
       {a.wordGoal && <p className="m-0 mt-2 text-sm font-semibold">{t('wordGoalShown', { range: goalText(a.wordGoal) })}</p>}
-      {isLecturer && (
+      {isLecturer && !course.archived && (
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className={ui.ghostBtn} disabled={busy} onClick={() => setEditing(true)}>{t('edit')}</button>
           {!started && (
@@ -177,12 +177,12 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
           <button type="button" className={ui.primaryBtn} onClick={() => onOpenWorkspace(mine.id)}>{t('openWorkspace')}</button>
         </div>
       )}
-      {!isLecturer && !mine && !closed && (
+      {!isLecturer && !mine && !closed && !course.archived && (
         <div className={`mt-3 pt-3 border-t ${ui.divider}`}>
           <GroupPicker assignment={a} groups={groups} t={t} ui={ui} onJoin={(groupId) => actions.join(a.id, groupId)} />
         </div>
       )}
-      {isLecturer && (
+      {isLecturer && !course.archived && (
         <AssignmentPlaces
           assignment={a}
           groups={groups}
@@ -194,7 +194,7 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
           pushToast={pushToast}
         />
       )}
-      {isLecturer && <AssignmentOverview assignment={a} t={t} ui={ui} actions={actions} />}
+      {isLecturer && !course.archived && <AssignmentOverview assignment={a} t={t} ui={ui} actions={actions} />}
     </li>
   );
 }
@@ -203,7 +203,7 @@ function Assignments({ course, t, ui, uid, isLecturer, onCreate, actions, onOpen
   const assignments = course.assignments || [];
   return (
     <div className="grid gap-5">
-      {isLecturer && <section className={ui.card}><AssignmentForm t={t} ui={ui} onSubmit={onCreate} /></section>}
+      {isLecturer && !course.archived && <section className={ui.card}><AssignmentForm t={t} ui={ui} onSubmit={onCreate} /></section>}
       {assignments.length === 0
         ? <section className={ui.card}><Empty ui={ui}>{t('noAssignments')}</Empty></section>
         : (
@@ -465,10 +465,15 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
     setCourse((c) => ({ ...c, ...next }));
     pushToast(t('changesSaved'));
   };
-  const deleteCourse = () => courseAction.run(async () => {
-    await api.deleteCourse(courseId);
-    pushToast(t('courseDeleted', { title: course.title }));
-    onBack();
+  const archiveCourse = () => courseAction.run(async () => {
+    await api.archiveCourse(courseId);
+    setCourse((current) => ({ ...current, archived: true, canArchive: false }));
+    pushToast(t('courseArchived', { title: course.title }));
+  });
+  const restoreCourse = () => courseAction.run(async () => {
+    await api.restoreCourse(courseId);
+    setCourse((current) => ({ ...current, archived: false, canArchive: true }));
+    pushToast(t('courseRestored', { title: course.title }));
   });
 
   const backButton = (
@@ -515,15 +520,17 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         <p className="m-0 mt-1 text-[13px]">
           {t('lecturer')}: {course.lecturerName || t('noLecturer')}
         </p>
-        {teaching && !editingCourse && (
+        {teaching && !editingCourse && !course.archived && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={onBanner.ghostBtn} disabled={courseAction.busy} onClick={() => setEditingCourse(true)}>{t('editCourse')}</button>
-            {/* Only a module without assignments can go (the server checks again). */}
-            {owns && (course.assignments || []).length === 0 && (
-              <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} onConfirm={deleteCourse} />
+            {owns && (
+              <ConfirmButton ui={onBanner} disabled={courseAction.busy || !course.canArchive} label={t('archiveCourse')} confirmLabel={t('archiveCourseConfirm')} onConfirm={archiveCourse} />
             )}
           </div>
         )}
+        {course.archived && owns && <button type="button" className={`${onBanner.ghostBtn} mt-3`} disabled={courseAction.busy} onClick={restoreCourse}>{t('restoreCourse')}</button>}
+        {course.archived && <p className="m-0 mt-3 text-xs text-white/85">{t('archived')} · {t('archiveRetained')}</p>}
+        {!course.archived && owns && !course.canArchive && <p className="m-0 mt-3 text-xs text-white/85">{t('archiveHelp')}</p>}
       </header>
       {courseAction.error && <p role="alert" className={`m-0 -mt-3 mb-4 text-sm font-medium ${ui.error}`}>{courseAction.error}</p>}
       {editingCourse && (

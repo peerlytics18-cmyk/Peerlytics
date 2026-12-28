@@ -92,6 +92,15 @@ export function createCourseRouter({ getClients = getAdmin, store, now = Date.no
     res.json({ ok: true });
   }));
 
+  router.post('/classes/:id/archive', lecturer, wrap(async (req, res) => {
+    await courses.archiveClass(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+  router.post('/classes/:id/restore', lecturer, wrap(async (req, res) => {
+    await courses.restoreClass(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+
   router.get('/classes/:id/members', lecturer, wrap(async (req, res) => {
     res.json({ members: await courses.listClassMembers(req.user.uid, idOf(req)) });
   }));
@@ -133,6 +142,15 @@ export function createCourseRouter({ getClients = getAdmin, store, now = Date.no
 
   router.delete('/courses/:id', lecturer, wrap(async (req, res) => {
     await courses.deleteCourse(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+
+  router.post('/courses/:id/archive', lecturer, wrap(async (req, res) => {
+    await courses.archiveCourse(await person(req), idOf(req));
+    res.json({ ok: true });
+  }));
+  router.post('/courses/:id/restore', lecturer, wrap(async (req, res) => {
+    await courses.restoreCourse(await person(req), idOf(req));
     res.json({ ok: true });
   }));
 

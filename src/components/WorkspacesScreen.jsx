@@ -53,7 +53,6 @@ export default function WorkspacesScreen({
   groups = [], activeWorkspaceId, onOpen, onContextMenu, onAskDelete,
   name, onName, deadline, onDeadline, creating = false, onCreate,
 }) {
-  const [hoveredWsId, setHoveredWsId] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -146,8 +145,6 @@ export default function WorkspacesScreen({
               <div key={ws.id}
                 onClick={() => openWorkspace(ws)}
                 onContextMenu={(e) => onContextMenu(e, ws)}
-                onMouseEnter={() => setHoveredWsId(ws.id)}
-                onMouseLeave={() => setHoveredWsId((id) => (id === ws.id ? null : id))}
                 style={{
                   position: 'relative',
                   background: darkMode ? 'rgba(28, 28, 28,0.7)' : '#fff',
@@ -156,11 +153,12 @@ export default function WorkspacesScreen({
                   transition: 'all 0.15s',
                   boxShadow: isActive ? '0 0 0 3px rgba(29,158,117,0.15)' : 'none',
                 }}>
-                {/* Hover trash — delete this workspace (with confirm) */}
-                {hoveredWsId === ws.id && canDeleteWorkspace(currentUser?.uid, ws) && (
+                {/* Keep deletion discoverable on touch screens as well as desktop. */}
+                {canDeleteWorkspace(currentUser?.uid, ws) && (
                   <button
                     type="button"
-                    title="Delete workspace"
+                    title={`Delete workspace “${ws.name}”`}
+                    aria-label={`Delete workspace “${ws.name}”`}
                     onClick={(e) => { e.stopPropagation(); onAskDelete(ws); }}
                     className="pl-fade-in"
                     style={{

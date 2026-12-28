@@ -317,6 +317,25 @@ export default function WorkspaceDrive({
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
                     }}
                   >
+                    {item.kind === 'file' && canChange(item) && (
+                      <button
+                        type="button"
+                        title={`Delete “${item.name}”`}
+                        aria-label={`Delete file “${item.name}”`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDelete({ type: 'file', id: item.id, name: item.name });
+                        }}
+                        style={{
+                          position: 'absolute', top: 7, right: 7, width: 30, height: 30,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          borderRadius: 7, border: `1px solid ${darkMode ? '#4b2d2d' : '#f1c7c5'}`,
+                          background: darkMode ? '#241616' : '#fff7f6', color: '#c5221f', cursor: 'pointer', fontSize: 15,
+                        }}
+                      >
+                        <span aria-hidden="true">🗑</span>
+                      </button>
+                    )}
                     <div style={{ position: 'relative' }}>
                       <FileTypeBadge type={item.kind === 'folder' ? 'folder' : item.type} size={40} />
                       {item.kind === 'folder' && (
