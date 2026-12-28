@@ -52,15 +52,10 @@ export default function ClassCard({ api, item, t, ui, uid, pushToast, onChange, 
     if (m.role === 'student') onChange({ ...item, studentCount: Math.max(0, item.studentCount - 1) });
     pushToast(t('removed', { name: m.name, className: item.name }));
   });
-  const archive = () => run(async () => {
-    await api.archiveClass(item.id);
-    onChange({ ...item, archived: true, canArchive: false });
-    pushToast(t('classArchived', { name: item.name }));
-  });
-  const restore = () => run(async () => {
-    await api.restoreClass(item.id);
-    onChange({ ...item, archived: false, canArchive: true });
-    pushToast(t('classRestored', { name: item.name }));
+  const remove = () => run(async () => {
+    await api.deleteClass(item.id);
+    pushToast(t('classDeleted', { name: item.name }));
+    onGone(item.id);
   });
 
   const listId = `class-members-${item.id}`;
@@ -70,16 +65,12 @@ export default function ClassCard({ api, item, t, ui, uid, pushToast, onChange, 
         <h3 className="m-0 text-lg font-bold">{item.name}</h3>
         <span className={`text-xs ${ui.sub}`}>
           {item.studentCount === 1 ? t('studentCountOne') : t('studentCount', { count: item.studentCount })}
-          {!item.archived && !item.joinEnabled && <> · <strong className={ui.error}>{t('joiningOff')}</strong></>}
+          {!item.joinEnabled && <> · <strong className={ui.error}>{t('joiningOff')}</strong></>}
         </span>
       </div>
       <p className={`m-0 mb-3 text-xs ${ui.sub}`}>{t('classLecturers', { names: item.lecturerNames.join(', ') })}</p>
 
-      {item.archived ? (
-        <div className={`mb-3 rounded-lg border px-3 py-2 text-sm ${ui.pill}`}>
-          <strong>{t('archived')}</strong> · {t('archiveRetained')}
-        </div>
-      ) : <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Code label={t('studentCode')} code={item.joinCode} ui={ui}>
           <button type="button" className={ui.ghostBtn} onClick={() => copy(item.joinCode)}>{t('copyCode')}</button>
           <button type="button" className={ui.ghostBtn} onClick={() => copy(joinLink(window.location.origin, import.meta.env.BASE_URL, item.joinCode))}>{t('copyLink')}</button>
@@ -87,9 +78,9 @@ export default function ClassCard({ api, item, t, ui, uid, pushToast, onChange, 
         <Code label={t('lecturerCode')} code={item.lecturerCode} hint={t('lecturerCodeHelp')} ui={ui}>
           <button type="button" className={ui.ghostBtn} onClick={() => copy(item.lecturerCode)}>{t('copyCode')}</button>
         </Code>
-      </div>}
+      </div>
 
-      {!item.archived && <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={ui.ghostBtn} disabled={busy} onClick={toggleMembers} aria-expanded={members !== null} aria-controls={listId}>
           {t(members ? 'hideMembers' : 'showMembers')}
         </button>
@@ -100,9 +91,7 @@ export default function ClassCard({ api, item, t, ui, uid, pushToast, onChange, 
         {item.isOwner
           ? <ConfirmButton ui={ui} disabled={busy} label={t('deleteClass')} confirmLabel={t('deleteConfirm')} description={t('deleteClassWarning')} cancelLabel={t('cancel')} onConfirm={remove} />
           : <ConfirmButton ui={ui} disabled={busy} label={t('leave')} confirmLabel={t('leaveConfirm')} onConfirm={() => removeMember({ uid })} />}
-      </div>}
-      {!item.archived && item.isOwner && !item.canArchive && <p className={`m-0 mt-2 text-xs ${ui.sub}`}>{t('archiveHelp')}</p>}
-      {item.archived && item.isOwner && <button type="button" className={`${ui.ghostBtn} mt-3`} disabled={busy} onClick={restore}>{t('restoreClass')}</button>}
+      </div>
       {error && <p role="alert" className={`m-0 mt-3 text-sm font-medium ${ui.error}`}>{error}</p>}
 
       {members && (
