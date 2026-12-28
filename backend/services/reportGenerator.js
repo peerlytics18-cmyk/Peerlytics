@@ -15,6 +15,7 @@ const NOT_CHECKED = {
   TOO_LONG: `The group's files together are longer than one hand-in may check, so this one was not checked. ${HANDED_IN}`,
   TOO_SHORT: `There was no text to check. ${HANDED_IN}`,
   SPEND_CAP: `AI check skipped: monthly spending limit reached. ${HANDED_IN}`,
+  DZONGKHA: `Dzongkha writing is supported. Automated language analysis is not available for Dzongkha, so the lecturer will review this work. Recorded paste events are still shown.`,
 };
 
 export function buildSubmissionReport({ text, ai, plagiarism, meta = {} }) {

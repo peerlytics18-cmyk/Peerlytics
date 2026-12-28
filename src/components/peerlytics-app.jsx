@@ -748,6 +748,7 @@ const PeerlyticsDashboard = () => {
       contribution: 'Contribution',
       aiReport: 'AI Report',
       progress: 'My progress',
+      classProgress: 'Class progress',
       grading: 'Grading',
       reports: 'Reports',
       offline: 'Offline Mode',
@@ -781,6 +782,7 @@ const PeerlyticsDashboard = () => {
       contribution: 'རྒྱབ་སྐུལ།',
       aiReport: 'AI སྙན་ཞུ།',
       progress: 'ངའི་ ཡར་འཕེལ།',
+      classProgress: 'སློབ་ཚན་གྱི་ ཡར་འཕེལ།',
       grading: 'སྐུགས་འགྲེལ།',
       reports: 'སྙན་ཞུ་ཚུ།',
       offline: 'འབྲེལ་མེད།',
@@ -1227,7 +1229,7 @@ const PeerlyticsDashboard = () => {
             // Students can view their own AI report; lecturers use the review screen instead.
             ...(isLecturer ? [] : [{ id: 'aiReport', label: t('aiReport'), icon: NavIconReport }]),
             // PEER-57: a student's own numbers across all their workspaces.
-            { id: 'progress', label: isLecturer ? 'Class progress' : t('progress'), icon: NavIconAnalytics },
+            { id: 'progress', label: isLecturer ? t('classProgress') : t('progress'), icon: NavIconAnalytics },
             { id: 'calendar', label: t('calendar'), icon: NavIconCalendar },
           ].map(item => {
             const unread = item.id === 'storage' ? submissions.filter(s => !s.reviewedAt).length : 0;

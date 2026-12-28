@@ -57,7 +57,7 @@ function useCount(subscribe, enabled) {
   return count;
 }
 
-export default function AdminShell({ role, user, darkMode, theme, onPreferences, onLogout }) {
+export default function AdminShell({ role, user, darkMode, theme, language = 'en', onPreferences, onLogout }) {
   const tour = useFirstTour(user, role); // PEER-57
   const [view, setView] = useState(() => {
     try {
@@ -111,7 +111,7 @@ export default function AdminShell({ role, user, darkMode, theme, onPreferences,
         </header>
         {settingsTab && (
           <Suspense fallback={null}>
-            <SettingsPanel user={user} initialTab={settingsTab} theme={theme} onPreferences={onPreferences} onShowTour={tour.enabled ? () => { setSettingsTab(null); tour.again(); } : null} darkMode={darkMode} onClose={() => setSettingsTab(null)} />
+            <SettingsPanel user={user} initialTab={settingsTab} theme={theme} language={language} onPreferences={onPreferences} onShowTour={tour.enabled ? () => { setSettingsTab(null); tour.again(); } : null} darkMode={darkMode} onClose={() => setSettingsTab(null)} />
           </Suspense>
         )}
         {tour.show && !settingsTab && (

@@ -542,12 +542,14 @@ export default function WorkspacePanel({
   useEffect(() => {
     if (!openFile?.id || readOnly) return undefined;
     activeMsRef.current = 0;
+    // A new file starts a new timing session; typing in the previously opened file must not
+    // make the first idle interval here look active.
+    lastTypedAtRef.current = 0;
     lastTickRef.current = Date.now();
     let flushedMin = 0;
 
     const TICK_MS = 10000;
-    const interval = setInterval(() => {
-      const now = Date.now();
+    const accrue = (now) => {
       const delta = now - lastTickRef.current;
       lastTickRef.current = now;
       // Only credit this interval if typing happened within the idle window.
@@ -561,10 +563,13 @@ export default function WorkspacePanel({
         tracking.track('metric', { groupId, timeSpent: wholeToFlush }).catch(() => {});
         bumpMemberActivity(groupId, currentUser.uid).catch(() => {});
       }
-    }, TICK_MS);
+    };
+    const interval = setInterval(() => accrue(Date.now()), TICK_MS);
 
     return () => {
       clearInterval(interval);
+      // Include the active tail since the last interval tick (often the final few seconds).
+      accrue(Date.now());
       if (groupId && currentUser?.uid) {
         // Flush the leftover active fraction below the last whole minute already written.
         const remainder = activeMsRef.current / 60000 - flushedMin;

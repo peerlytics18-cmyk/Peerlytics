@@ -12,6 +12,7 @@ import { detectContentDifficulty } from '../../../src/utils/difficultyDetection.
 import { reserveWords, settleWords, wordsSent } from '../billing/meter.js';
 import { liveSource } from '../collab/liveSource.js';
 import { analyzeSubmission, MIN_LENGTH } from './analyze.js';
+import { containsDzongkha } from './language.js';
 import { readLiveFile } from './liveContent.js';
 
 export const AUTO_SUBMITTER = { uid: 'deadline', name: 'Deadline auto-submit', auto: true };
@@ -96,6 +97,12 @@ export const aiUsed = (report) => Boolean(report?.aiDetectionAvailable || report
  * @returns {Promise<{ report: object, words: number, reason?: string }>}
  */
 export async function analyseCounted({ db, group, input, analyze, budget, nowMs, log }) {
+  // Dzongkha is supported for writing and paste tracking, but not for automated language
+  // analysis. Skip the reservation too, so this work never consumes the institution's pool.
+  if (containsDzongkha(input.text || stripHtml(input.html))) {
+    const { report } = await analyze(input, { useAi: false, reason: 'DZONGKHA' });
+    return { report, words: 0, reason: 'DZONGKHA' };
+  }
   const { words, reservation, reason, detection = true } = await reserveWords({ db, group, groupId: input.groupId, text: input.text, budget, now: nowMs });
   let report = null;
   let usage = {};
