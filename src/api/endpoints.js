@@ -101,8 +101,6 @@ export function createApi(client) {
 
     /** A workspace of your own. deadline is an ISO string or null. Free accounts have a limit. */
     createWorkspace: ({ name, deadline = null }) => client.request('/api/workspaces', { method: 'POST', body: { name, deadline } }),
-    /** Remove obsolete deadlines from a personal free workspace, restoring ordinary document editing. */
-    clearPersonalWorkspaceDeadline: (id) => client.request(`/api/workspaces/${seg(id)}/clear-personal-deadline`, { method: 'POST', body: {} }),
 
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),
@@ -127,8 +125,6 @@ export function createApi(client) {
     useCode: (code) => client.request('/api/join', { method: 'POST', body: { code } }),
     updateClass: (id, body) => client.request(`/api/classes/${seg(id)}`, { method: 'PATCH', body }),
     deleteClass: (id) => client.request(`/api/classes/${seg(id)}`, { method: 'DELETE' }),
-    archiveClass: (id) => client.request(`/api/classes/${seg(id)}/archive`, { method: 'POST', body: {} }),
-    restoreClass: (id) => client.request(`/api/classes/${seg(id)}/restore`, { method: 'POST', body: {} }),
     listClassMembers: async (id) => (await client.request(`/api/classes/${seg(id)}/members`)).members,
     removeClassMember: (id, uid) => client.request(`/api/classes/${seg(id)}/members/${seg(uid)}`, { method: 'DELETE' }),
     leaveClass: (id) => client.request(`/api/classes/${seg(id)}/leave`, { method: 'POST', body: {} }),
@@ -141,8 +137,6 @@ export function createApi(client) {
     // PEER-37: edit and delete.
     updateCourse: (id, body) => client.request(`/api/courses/${seg(id)}`, { method: 'PATCH', body }),
     deleteCourse: (id) => client.request(`/api/courses/${seg(id)}`, { method: 'DELETE' }),
-    archiveCourse: (id) => client.request(`/api/courses/${seg(id)}/archive`, { method: 'POST', body: {} }),
-    restoreCourse: (id) => client.request(`/api/courses/${seg(id)}/restore`, { method: 'POST', body: {} }),
     editAnnouncement: (courseId, id, body) => client.request(`/api/courses/${seg(courseId)}/announcements/${seg(id)}`, { method: 'PATCH', body }),
     deleteAnnouncement: (courseId, id) => client.request(`/api/courses/${seg(courseId)}/announcements/${seg(id)}`, { method: 'DELETE' }),
     deleteAssignment: (id) => client.request(`/api/assignments/${seg(id)}`, { method: 'DELETE' }),
