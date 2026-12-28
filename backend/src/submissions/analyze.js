@@ -4,6 +4,7 @@
 import { runAnalysis } from '../../services/analysisProviders.js';
 import { buildSubmissionReport } from '../../services/reportGenerator.js';
 import { reportTabs } from '../tabs/reportTabs.js';
+import { containsDzongkha } from './language.js';
 
 export const MIN_LENGTH = 10;
 
@@ -27,9 +28,10 @@ export async function analyzeSubmission(
   }
 
   // One service failing never blocks the submission.
-  const { usage = { pangramWords: 0, openaiInputTokens: 0, openaiOutputTokens: 0 }, ...ai } = useAi
+  const dzongkha = containsDzongkha(plainText);
+  const { usage = { pangramWords: 0, openaiInputTokens: 0, openaiOutputTokens: 0 }, ...ai } = useAi && !dzongkha
     ? await runAnalysis(plainText, { detection })
-    : { aiAvailable: false, reason };
+    : { aiAvailable: false, reason: dzongkha ? 'DZONGKHA' : reason };
 
   const pastedChars = pasteEvents.reduce((sum, p) => sum + String(p.contentSnippet || '').length, 0);
   const pastePct = Math.min(100, Math.round((pastedChars / plainText.length) * 100));

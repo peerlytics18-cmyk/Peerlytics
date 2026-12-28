@@ -1,6 +1,6 @@
 // The dashboard for college admins and super admins. It shares the dark mode setting with the
 // student and lecturer screens (localStorage 'peerlytics-theme').
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { logOut } from '../firebase/authService';
@@ -13,13 +13,18 @@ export default function AdminApp() {
   const navigate = useNavigate();
   const { user, isSuperAdmin } = useAuth();
   const { theme, setTheme, darkMode } = useThemePreference();
+  const [language, setLanguage] = useState(user?.language || 'en');
   // The theme saved in the profile follows the person to every device (settings/SettingsPanel.jsx).
   useEffect(() => {
     if (user?.theme) setTheme(user.theme);
   }, [user?.uid, user?.theme, setTheme]);
+  useEffect(() => {
+    setLanguage(user?.language || 'en');
+  }, [user?.uid, user?.language]);
 
   const onPreferences = (change) => {
     if (change.theme) setTheme(change.theme);
+    if (change.language) setLanguage(change.language);
     // Without a connection it still applies on this device.
     updateUserPreferences(user.uid, change).catch(() => {});
   };
@@ -41,6 +46,7 @@ export default function AdminApp() {
         user={user}
         darkMode={darkMode}
         theme={theme}
+        language={language}
         onPreferences={onPreferences}
         onLogout={onLogout}
       />

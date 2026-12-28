@@ -93,6 +93,7 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
   const tabs = settingsTabs(user.role);
   const [tab, setTab] = useState(initialTab);
   const [message, setMessage] = useState('');
+  const [languageDialogOpen, setLanguageDialogOpen] = useState(false);
   const refs = useRef({});
   const initials = getInitials(user.name);
   const open = (id) => {
@@ -181,10 +182,16 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
               </fieldset>
               {language && (
                 <section className="st-card">
-                  <h3><label htmlFor="settings-language">Language</label></h3>
-                  <select id="settings-language" className="st-in" value={language} onChange={(e) => onPreferences({ language: e.target.value })}>
-                    {Object.entries(LANGUAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  <h3>{language === 'dz' ? 'སྐད་ཡིག།' : 'App language'}</h3>
+                  <p className="st-hint">{language === 'dz'
+                    ? 'Peerlytics གི་མཐོང་སྣང་སྐད་ཡིག་སོར་བསྒྱུར་འབད།'
+                    : 'Choose the language used for Peerlytics menus and screens.'}</p>
+                  <p className="st-hint">{language === 'dz'
+                    ? 'རྫོང་ཁ་འབྲི་ནི་ལུ་རྫོང་ཁའི་ཀི་བོརཌ་སྤྱོད། འབྲི་བའི་དུས་ཡུན་དང་པར་སྐྲུན་གྱི་བྱ་བ་ཚུ་བཀོད་འདི་འོང་། རྫོང་ཁའི་ཚིག་ཡིག་ལུ་རང་འགུལ་དབྱེ་ཞིབ་མེད།'
+                    : 'You can write Dzongkha with a Dzongkha keyboard. Writing time and recorded paste events are tracked; automated language analysis is not available for Dzongkha.'}</p>
+                  <button type="button" className="pd-btn" onClick={() => setLanguageDialogOpen(true)}>
+                    {LANGUAGE_LABELS[language] || LANGUAGE_LABELS.en} · {language === 'dz' ? 'སོར་བསྒྱུར' : 'Change'}
+                  </button>
                 </section>
               )}
               <p className="st-hint">Saved to your account, so it follows you to other devices.</p>
@@ -206,6 +213,19 @@ export default function SettingsPanel({ user, darkMode, theme, language, initial
           )}
         </div>
       </div>
+      {languageDialogOpen && (
+        <Dialog title={language === 'dz' ? 'སྐད་ཡིག་གདམ་ཁ' : 'Choose app language'} size="small" darkMode={darkMode} onClose={() => setLanguageDialogOpen(false)}>
+          <p className="st-hint">{language === 'dz' ? 'མཐོང་སྣང་གི་སྐད་ཡིག་གདམ།' : 'The language preference is saved to your account.'}</p>
+          <div className="st-row" role="group" aria-label="App language">
+            {Object.entries(LANGUAGE_LABELS).map(([value, label]) => (
+              <button key={value} type="button" className={`pd-btn ${language === value ? 'is-main' : ''}`} aria-pressed={language === value}
+                onClick={() => { onPreferences({ language: value }); setLanguageDialogOpen(false); }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      )}
     </Dialog>
   );
 }
