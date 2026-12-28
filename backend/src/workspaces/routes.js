@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { sendError, zodDetails } from '../auth/errors.js';
 import { getAdmin } from '../auth/firebaseAdmin.js';
 import { createRequireAuth, requireRole } from '../auth/middleware.js';
-import { createWorkspace, WorkspaceError } from './store.js';
+import { clearPersonalWorkspaceDeadline, createWorkspace, WorkspaceError } from './store.js';
 
 export const workspaceBody = z
   .object({
@@ -22,6 +22,16 @@ export function createWorkspaceRouter({ getClients = getAdmin, create = createWo
     try {
       const { db } = getClients();
       return res.status(201).json(await create({ db, user: req.user, name: body.data.name, deadline: body.data.deadline ?? null }));
+    } catch (err) {
+      if (err instanceof WorkspaceError) return sendError(res, err.status, err.code);
+      return next(err);
+    }
+  });
+  router.post('/workspaces/:id/clear-personal-deadline', requireAuth, requireRole('student', 'lecturer'), async (req, res, next) => {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.params.id)) return sendError(res, 404, 'WORKSPACE_NOT_FOUND');
+    try {
+      const { db } = getClients();
+      return res.json(await clearPersonalWorkspaceDeadline({ db, user: req.user, workspaceId: req.params.id }));
     } catch (err) {
       if (err instanceof WorkspaceError) return sendError(res, err.status, err.code);
       return next(err);

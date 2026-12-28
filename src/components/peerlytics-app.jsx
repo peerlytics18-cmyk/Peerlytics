@@ -224,7 +224,6 @@ const PeerlyticsDashboard = () => {
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [availableGroups, setAvailableGroups] = useState([]);
   const [groupCreateName, setGroupCreateName] = useState('');
-  const [groupCreateDeadline, setGroupCreateDeadline] = useState('');
   const [groupCreateLoading, setGroupCreateLoading] = useState(false);
   const [offlineMode, setOfflineMode] = useState(false);
   // PEER-43: the sidebar on a phone, closed again whenever the screen changes.
@@ -538,19 +537,11 @@ const PeerlyticsDashboard = () => {
       pushToast('Workspace name is required');
       return;
     }
-    if (groupCreateDeadline === null) {
-      pushToast('Check the deadline: a date as dd/mm/yyyy and a time as hh:mm.');
-      return;
-    }
     setGroupCreateLoading(true);
     try {
-      const group = await createWorkspace({
-        name: groupCreateName.trim(),
-        deadline: groupCreateDeadline ? new Date(groupCreateDeadline).toISOString() : null,
-      });
+      const group = await createWorkspace({ name: groupCreateName.trim() });
       const workspace = { ...group, id: group.id };
       setGroupCreateName('');
-      setGroupCreateDeadline('');
       setAvailableGroups((prev) => {
         const map = new Map(prev.map((g) => [g.id, g]));
         map.set(workspace.id, workspace);
@@ -2260,6 +2251,7 @@ const PeerlyticsDashboard = () => {
                 pushActivity={pushActivity}
                 onOpenFile={(file) => { setOpenFile(file); setActiveTab('editor'); }}
                 onDelete={() => { setActiveWorkspaceId(null); setGroupMeta(null); setActiveTab('projects'); }}
+                onWorkspaceMetaChange={(changes) => setGroupMeta((current) => current?.id === activeWorkspaceId ? { ...current, ...changes } : current)}
                 backLabel={backTo}
                 onBack={() => navigate(-1)}
               />
@@ -2300,8 +2292,6 @@ const PeerlyticsDashboard = () => {
               onAskDelete={setConfirmDeleteWs}
               name={groupCreateName}
               onName={setGroupCreateName}
-              deadline={groupCreateDeadline}
-              onDeadline={setGroupCreateDeadline}
               creating={groupCreateLoading}
               onCreate={createGroup}
             />

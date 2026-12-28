@@ -101,6 +101,8 @@ export function createApi(client) {
 
     /** A workspace of your own. deadline is an ISO string or null. Free accounts have a limit. */
     createWorkspace: ({ name, deadline = null }) => client.request('/api/workspaces', { method: 'POST', body: { name, deadline } }),
+    /** Remove obsolete deadlines from a personal free workspace, restoring ordinary document editing. */
+    clearPersonalWorkspaceDeadline: (id) => client.request(`/api/workspaces/${seg(id)}/clear-personal-deadline`, { method: 'POST', body: {} }),
 
     /** A free account asks to register its institution (utils/registration.js). */
     requestCollege: (form) => client.request('/api/college-requests', { method: 'POST', body: form }),

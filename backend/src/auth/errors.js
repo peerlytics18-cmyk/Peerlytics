@@ -81,6 +81,8 @@ const MESSAGES = {
   ALREADY_IN_GROUP: 'You are already in a group for this assignment. Ask your lecturer to move you.',
   TOO_MANY_GROUPS: 'An assignment can have up to 60 groups.',
   FREE_WORKSPACE: 'Free workspaces cannot be submitted. Join your lecturer\'s assignment with its code. A paid AI check only checks a document; it does not submit it.',
+  NOT_PERSONAL_WORKSPACE: 'Only a personal free workspace can have its old deadline cleared.',
+  WORKSPACE_SUBMITTED: 'A submitted workspace deadline cannot be cleared.',
   AI_OFF: 'AI checking is not available right now.',
   NO_PLAN: 'This workspace has no plan, so the AI check is off.',
   NO_PAID_CHECK: 'This document has no paid AI check to use.',
