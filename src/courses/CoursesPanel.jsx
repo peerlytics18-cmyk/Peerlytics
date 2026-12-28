@@ -39,7 +39,10 @@ function ModuleCards({ courses, t, ui, onOpen }) {
           >
             <span className="flex items-end justify-between gap-2 h-20 px-4 py-3 text-white" style={bannerStyle(c.code)}>
               <span className="text-lg font-extrabold tracking-wide truncate">{c.code}</span>
-              <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-black/35">{c.className}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-black/35">{c.className}</span>
+                {c.archived && <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-white/20">{t('archived')}</span>}
+              </span>
             </span>
             <span className="block px-4 py-3">
               <span className={`block text-sm font-bold ${ui.txt}`}>{c.title}</span>

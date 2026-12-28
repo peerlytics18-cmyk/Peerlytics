@@ -2,7 +2,6 @@
 // your own workspaces first, then each assignment's groups (utils/workspaceSections.js), and makes
 // new ones through onCreate. A lecturer's teaching summary comes in as lecturerHome.
 import React, { useState } from 'react';
-import DeadlineInput from '../courses/DeadlineInput';
 import { effectiveDeadline, isExtended } from '../deadlines/effectiveDeadline';
 import { FREE_PEOPLE } from '../utils/billing';
 import { canDeleteWorkspace } from '../utils/ownership';
@@ -49,11 +48,10 @@ const WorkspaceIcon = ({ name, id, size = 44 }) => {
 };
 
 export default function WorkspacesScreen({
-  lecturerHome = null, isLecturer = false, darkMode = false, language = 'en', currentUser,
+  lecturerHome = null, isLecturer = false, darkMode = false, currentUser,
   groups = [], activeWorkspaceId, onOpen, onContextMenu, onAskDelete,
-  name, onName, deadline, onDeadline, creating = false, onCreate,
+  name, onName, creating = false, onCreate,
 }) {
-  const [hoveredWsId, setHoveredWsId] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -97,9 +95,6 @@ export default function WorkspacesScreen({
             onKeyDown={e => e.key === 'Enter' && onCreate()}
             placeholder="Workspace name"
             style={{ flex: 2, minWidth: 180, padding: '10px 12px', borderRadius: 8, border: `1px solid ${darkMode ? '#2e2e2e' : '#ddd'}`, background: darkMode ? '#121212' : '#fafafa', color: darkMode ? '#ededed' : '#111', fontSize: 13 }} />
-          <div style={{ flex: 1, minWidth: 240 }}>
-            <DeadlineInput id="new-workspace-deadline" value={deadline} onChange={onDeadline} darkMode={darkMode} language={language} />
-          </div>
           <button type="button" onClick={onCreate} disabled={creating}
             style={{ background: 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: creating ? 'not-allowed' : 'pointer' }}>
             Create
@@ -146,8 +141,6 @@ export default function WorkspacesScreen({
               <div key={ws.id}
                 onClick={() => openWorkspace(ws)}
                 onContextMenu={(e) => onContextMenu(e, ws)}
-                onMouseEnter={() => setHoveredWsId(ws.id)}
-                onMouseLeave={() => setHoveredWsId((id) => (id === ws.id ? null : id))}
                 style={{
                   position: 'relative',
                   background: darkMode ? 'rgba(28, 28, 28,0.7)' : '#fff',
@@ -156,11 +149,12 @@ export default function WorkspacesScreen({
                   transition: 'all 0.15s',
                   boxShadow: isActive ? '0 0 0 3px rgba(29,158,117,0.15)' : 'none',
                 }}>
-                {/* Hover trash — delete this workspace (with confirm) */}
-                {hoveredWsId === ws.id && canDeleteWorkspace(currentUser?.uid, ws) && (
+                {/* Keep deletion discoverable on touch screens as well as desktop. */}
+                {canDeleteWorkspace(currentUser?.uid, ws) && (
                   <button
                     type="button"
-                    title="Delete workspace"
+                    title={`Delete workspace “${ws.name}”`}
+                    aria-label={`Delete workspace “${ws.name}”`}
                     onClick={(e) => { e.stopPropagation(); onAskDelete(ws); }}
                     className="pl-fade-in"
                     style={{
@@ -179,7 +173,8 @@ export default function WorkspacesScreen({
                 </div>
                 <div style={{ fontSize: 15, fontWeight: 700, color: darkMode ? '#ededed' : '#1a1a1a', marginBottom: 4 }}>{ws.name}</div>
                 <div style={{ fontSize: 12, color: darkMode ? '#9a9a9a' : '#666', lineHeight: 1.5 }}>
-                  {ws.memberIds?.length || 0} members · {effectiveDeadline(ws) ? `Due ${formatDate(effectiveDeadline(ws))}${isExtended(ws) ? ' (extended)' : ''}` : 'No deadline'}
+                  {ws.memberIds?.length || 0} members
+                  {(ws.assignmentId || ws.collegeId) && effectiveDeadline(ws) && ` · Due ${formatDate(effectiveDeadline(ws))}${isExtended(ws) ? ' (extended)' : ''}`}
                 </div>
               </div>
             );

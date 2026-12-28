@@ -17,6 +17,7 @@ import FileTypeBadge from './FileTypeBadge';
 import DeadlineInput from '../courses/DeadlineInput';
 import TasksPanel from './TasksPanel';
 import { logger } from '../utils/logger';
+import { clearPersonalWorkspaceDeadline } from '../api';
 import { canChangeItem, canDeleteWorkspace, canRenameWorkspace, cleanName, MAX_NAME, workspaceClosed } from '../utils/ownership';
 import { workspaceTitle } from '../utils/workspaceTitle';
 import { MAX_TEXT_IMPORT_BYTES, textDocument } from '../utils/textImport';
@@ -40,6 +41,7 @@ export default function WorkspaceDrive({
   pushActivity,
   onOpenFile,
   onDelete,
+  onWorkspaceMetaChange,
   backLabel = null, // PEER-44: "Back to …" sits in this header, not on a strip above it
   onBack,
 }) {
@@ -63,6 +65,7 @@ export default function WorkspaceDrive({
   const [inviteRole, setInviteRole] = useState('member');
   const [deadlineInput, setDeadlineInput] = useState('');
   const [savingDeadline, setSavingDeadline] = useState(false);
+  const clearingDeadlineForRef = useRef(null);
 
   const ownWritingSpace = workspace?.ownerId === currentUser?.uid && !workspace?.assignmentId;
   const isReadOnly = currentUser?.role === 'lecturer' && !ownWritingSpace;
@@ -83,6 +86,20 @@ export default function WorkspaceDrive({
   }, [workspaceId]);
 
   useEffect(() => { setDeadlineInput(toLocalInput(workspace?.deadline)); }, [workspace?.deadline]);
+
+  // Personal free workspaces are ordinary documents, not submissions. Clean up dates saved by
+  // the previous UI as well, including groups the deadline job already locked.
+  useEffect(() => {
+    if (!workspace || workspace.assignmentId || workspace.collegeId || (!workspace.deadline && !workspace.deadlineAt && workspace.lockedBy !== 'deadline')) return;
+    if (clearingDeadlineForRef.current === workspaceId) return;
+    clearingDeadlineForRef.current = workspaceId;
+    clearPersonalWorkspaceDeadline(workspaceId).then(() => onWorkspaceMetaChange?.({
+      deadline: null, deadlineAt: null, locked: false, lockedAt: null, lockedBy: null, lockedDeadline: null,
+    })).catch((err) => {
+      clearingDeadlineForRef.current = null;
+      logger.warn('[WorkspaceDrive] clear free workspace deadline', err?.code || err?.message);
+    });
+  }, [workspaceId, workspace, onWorkspaceMetaChange]);
 
   // Close context menu on any outside click / scroll.
   useEffect(() => {
@@ -356,6 +373,25 @@ export default function WorkspaceDrive({
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
                     }}
                   >
+                    {item.kind === 'file' && canChange(item) && (
+                      <button
+                        type="button"
+                        title={`Delete “${item.name}”`}
+                        aria-label={`Delete file “${item.name}”`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDelete({ type: 'file', id: item.id, name: item.name });
+                        }}
+                        style={{
+                          position: 'absolute', top: 7, right: 7, width: 30, height: 30,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          borderRadius: 7, border: `1px solid ${darkMode ? '#4b2d2d' : '#f1c7c5'}`,
+                          background: darkMode ? '#241616' : '#fff7f6', color: '#c5221f', cursor: 'pointer', fontSize: 15,
+                        }}
+                      >
+                        <span aria-hidden="true">🗑</span>
+                      </button>
+                    )}
                     <div style={{ position: 'relative' }}>
                       <FileTypeBadge type={item.kind === 'folder' ? 'folder' : item.type} size={40} />
                       {item.kind === 'folder' && (
@@ -436,32 +472,32 @@ export default function WorkspaceDrive({
                 </button>
               )}
             </div>
-            <label style={{ display: 'block', fontSize: 12, color: sub, marginBottom: 6 }}>Submission deadline</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
-                <DeadlineInput id="workspace-deadline" value={deadlineInput} onChange={setDeadlineInput} darkMode={darkMode}
-                  disabled={isReadOnly || Boolean(workspace?.assignmentId)} />
-              </div>
-              {!isReadOnly && !workspace?.assignmentId && (
-                <>
-                  <button type="button" onClick={doSaveDeadline} disabled={savingDeadline}
-                    style={{ background: savingDeadline ? '#9aa0a6' : 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, padding: '8px 16px', cursor: savingDeadline ? 'not-allowed' : 'pointer' }}>
-                    {savingDeadline ? 'Saving…' : 'Save deadline'}
-                  </button>
-                  {deadlineInput && (
-                    <button type="button" onClick={() => { setDeadlineInput(''); }}
-                      style={{ background: 'transparent', color: sub, border: `1px solid ${border}`, borderRadius: 6, fontSize: 12, padding: '8px 12px', cursor: 'pointer' }}>
-                      Clear
+            {(workspace?.assignmentId || workspace?.collegeId) && <>
+              <label style={{ display: 'block', fontSize: 12, color: sub, marginBottom: 6 }}>Submission deadline</label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
+                  <DeadlineInput id="workspace-deadline" value={deadlineInput} onChange={setDeadlineInput} darkMode={darkMode}
+                    disabled={isReadOnly || Boolean(workspace?.assignmentId)} />
+                </div>
+                {!isReadOnly && !workspace?.assignmentId && (
+                  <>
+                    <button type="button" onClick={doSaveDeadline} disabled={savingDeadline}
+                      style={{ background: savingDeadline ? '#9aa0a6' : 'linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, padding: '8px 16px', cursor: savingDeadline ? 'not-allowed' : 'pointer' }}>
+                      {savingDeadline ? 'Saving…' : 'Save deadline'}
                     </button>
-                  )}
-                </>
-              )}
-            </div>
-            <div style={{ fontSize: 11, color: sub, marginTop: 8 }}>{workspace?.assignmentId
-              ? `This is the deadline of "${workspace.assignmentTitle}" (${workspace.courseCode}). Only your lecturer can change it.`
-              : workspace?.collegeId
-                ? 'Saved work is submitted automatically at this deadline. Leave it empty for no deadline.'
-                : 'After this deadline the workspace is read-only. Leave it empty for no deadline.'}</div>
+                    {deadlineInput && (
+                      <button type="button" onClick={() => { setDeadlineInput(''); }}
+                        style={{ background: 'transparent', color: sub, border: `1px solid ${border}`, borderRadius: 6, fontSize: 12, padding: '8px 12px', cursor: 'pointer' }}>
+                        Clear
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              <div style={{ fontSize: 11, color: sub, marginTop: 8 }}>{workspace?.assignmentId
+                ? `This is the deadline of "${workspace.assignmentTitle}" (${workspace.courseCode}). Only your lecturer can change it.`
+                : 'Saved work is submitted automatically at this deadline. Leave it empty for no deadline.'}</div>
+            </>}
           </div>
 
           {canDeleteWs && (

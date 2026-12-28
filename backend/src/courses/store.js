@@ -75,10 +75,11 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     name: c.name,
     lecturerNames: c.lecturers.map((l) => l.name),
     studentCount: c.studentCount,
+    archived: Boolean(c.archivedAt),
     // Only lecturers of the class get its codes.
-    ...(c.lecturerIds.includes(uid)
+    ...(c.lecturerIds.includes(uid) && !c.archivedAt
       ? { joinCode: c.joinCode, lecturerCode: c.lecturerCode, joinEnabled: c.joinEnabled, isOwner: c.ownerId === uid }
-      : {}),
+      : { isOwner: c.ownerId === uid }),
   });
 
   const memberDoc = (user, role) => ({ name: displayName(user), email: user.email ?? null, role, joinedAt: FieldValue.serverTimestamp() });
@@ -96,6 +97,34 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     return snap.data();
   }
 
+  /** A completed assignment has passed its deadline and every occupied group was handed in
+   * and had grades released. Empty groups do not hold the module open. */
+  async function courseComplete(reader, courseId) {
+    const [assignments, groups] = await Promise.all([
+      reader.get(col('assignments').where('courseId', '==', courseId)),
+      reader.get(col('groups').where('courseId', '==', courseId)),
+    ]);
+    const byAssignment = new Map();
+    for (const group of groups.docs) {
+      const key = group.get('assignmentId');
+      byAssignment.set(key, [...(byAssignment.get(key) || []), group.data()]);
+    }
+    return assignments.docs.every((assignment) => {
+      if (toMillis(assignment.get('deadline')) > now()) return false;
+      return (byAssignment.get(assignment.id) || []).every((group) => {
+        const hasMembers = (group.memberIds || []).length > 0;
+        const wasSubmitted = (group.submittedToLecturers || []).length > 0;
+        return (!hasMembers && !wasSubmitted) || (wasSubmitted && group.gradesReleased === true);
+      });
+    });
+  }
+
+  async function classComplete(reader, classId) {
+    const courses = await reader.get(col('courses').where('classId', '==', classId));
+    const checks = await Promise.all(courses.docs.map((course) => courseComplete(reader, course.id)));
+    return checks.every(Boolean);
+  }
+
   async function canSeeCourse(reader, course, uid) {
     if (course.lecturerIds.includes(uid)) return true;
     const mine = await reader.get(classOfStudent(uid));
@@ -107,6 +136,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     const snap = await reader.get(assignmentRef(assignmentId));
     const course = snap.exists ? await reader.get(courseRef(snap.get('courseId'))) : null;
     if (!course?.exists || !course.get('lecturerIds').includes(uid)) fail(404, 'ASSIGNMENT_NOT_FOUND');
+    if (course.get('archivedAt')) fail(409, 'COURSE_ARCHIVED');
     return { a: snap.data(), course: course.data() };
   }
 
@@ -146,6 +176,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     if (toMillis(a.deadline) <= now()) fail(409, 'DEADLINE_PASSED');
     const course = await tx.get(courseRef(a.courseId));
     if (!course.exists) fail(404, 'ASSIGNMENT_NOT_FOUND');
+    if (course.get('archivedAt')) fail(409, 'COURSE_ARCHIVED');
     const takePlace = a.collegeId ? await takeStudentSeats(tx, db, { collegeId: a.collegeId, uids: [user.uid], now: now() }) : () => {};
     if (!takePlace) fail(409, 'STUDENT_LIMIT');
     const student = { uid: user.uid, name: displayName(user) };
@@ -181,6 +212,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       className: c.className,
       lecturerName: c.lecturerName,
       nextAssignment: next.empty ? null : { title: next.docs[0].get('title'), deadline: iso(next.docs[0].get('deadline')) },
+      archived: Boolean(c.archivedAt),
     };
   }
 
@@ -192,7 +224,11 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       ]);
       const snaps = [...teaching.docs];
       if (mine.exists) snaps.push(await classRef(mine.get('classId')).get());
-      return snaps.filter((s) => s.exists).map((s) => classView(s.id, s.data(), uid)).sort(byName);
+      const views = await Promise.all(snaps.filter((s) => s.exists).map(async (s) => ({
+        ...classView(s.id, s.data(), uid),
+        ...(s.get('ownerId') === uid ? { canArchive: !s.get('archivedAt') && await classComplete(direct, s.id) } : {}),
+      })));
+      return views.sort(byName);
     },
 
     async createClass(user, { name, collegeRef }) {
@@ -218,7 +254,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         tx.create(classRef(id), { ...data, createdAt: FieldValue.serverTimestamp() });
         tx.set(classRef(id).collection('members').doc(user.uid), memberDoc(user, 'lecturer'));
       });
-      return classView(id, data, user.uid);
+      return { ...classView(id, data, user.uid), canArchive: true };
     },
 
     /** Students use the student code, lecturers the lecturer code. Joining twice is harmless. */
@@ -275,6 +311,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     async updateClass(uid, classId, { joinEnabled, newCodes }) {
       return db.runTransaction(async (tx) => {
         const c = await teachingClass(tx, classId, uid);
+        if (c.archivedAt) fail(409, 'CLASS_ARCHIVED');
         const change = {};
         if (joinEnabled !== undefined) change.joinEnabled = joinEnabled;
         if (newCodes) {
@@ -326,6 +363,49 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       });
       // Firestore does not delete subcollections with their parent documents.
       await Promise.all(coursesToClean.map((ref) => db.recursiveDelete(ref.collection('announcements'))));
+    },
+
+    /** Archive a completed class and its modules. Historical assignment data stays in Firestore. */
+    async archiveClass(user, classId) {
+      await db.runTransaction(async (tx) => {
+        const c = await teachingClass(tx, classId, user.uid);
+        if (c.ownerId !== user.uid) fail(403, 'FORBIDDEN');
+        if (c.archivedAt) fail(409, 'CLASS_ARCHIVED');
+        const courses = await tx.get(col('courses').where('classId', '==', classId));
+        if (courses.size > MAX_COPY_WRITES) fail(409, 'TOO_MANY_TO_UPDATE');
+        const ready = await Promise.all(courses.docs.map((course) => courseComplete(tx, course.id)));
+        if (!ready.every(Boolean)) fail(409, 'ASSIGNMENTS_NOT_COMPLETE');
+        const archivedAt = FieldValue.serverTimestamp();
+        courses.docs.filter((course) => !course.get('archivedAt')).forEach((course) => tx.update(course.ref, {
+          archivedAt, archivedBy: user.uid, archivedByClass: classId,
+        }));
+        tx.update(classRef(classId), {
+          archivedAt, archivedBy: user.uid, archiveJoinEnabled: c.joinEnabled, joinEnabled: false,
+        });
+        tx.delete(col('joinCodes').doc(c.joinCode));
+        tx.delete(col('joinCodes').doc(c.lecturerCode));
+        audit(tx, user, 'Class archived', { target: c.name, details: { classId, courses: courses.size, collegeId: c.collegeId ?? null } });
+      });
+    },
+
+    async restoreClass(user, classId) {
+      await db.runTransaction(async (tx) => {
+        const c = await teachingClass(tx, classId, user.uid);
+        if (c.ownerId !== user.uid) fail(403, 'FORBIDDEN');
+        if (!c.archivedAt) fail(409, 'CLASS_NOT_ARCHIVED');
+        const courses = await tx.get(col('courses').where('classId', '==', classId));
+        const codes = { joinCode: newCode(), lecturerCode: newCode() };
+        tx.update(classRef(classId), {
+          archivedAt: FieldValue.delete(), archivedBy: FieldValue.delete(), archiveJoinEnabled: FieldValue.delete(),
+          joinEnabled: c.archiveJoinEnabled === true, ...codes,
+        });
+        tx.create(col('joinCodes').doc(codes.joinCode), { classId, role: 'student' });
+        tx.create(col('joinCodes').doc(codes.lecturerCode), { classId, role: 'lecturer' });
+        courses.docs.filter((course) => course.get('archivedByClass') === classId).forEach((course) => tx.update(course.ref, {
+          archivedAt: FieldValue.delete(), archivedBy: FieldValue.delete(), archivedByClass: FieldValue.delete(),
+        }));
+        audit(tx, user, 'Class restored', { target: c.name, details: { classId, collegeId: c.collegeId ?? null } });
+      });
     },
 
     async listClassMembers(uid, classId) {
@@ -392,6 +472,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       const id = randomUUID();
       const data = await db.runTransaction(async (tx) => {
         const c = await teachingClass(tx, classId, user.uid);
+        if (c.archivedAt) fail(409, 'CLASS_ARCHIVED');
         const course = {
           classId,
           className: c.name,
@@ -433,6 +514,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
         // PEER-41: the page shows lecturer controls only to the module's own lecturers.
         teaches,
         isOwner: course.ownerId === uid,
+        canArchive: !course.archivedAt && await courseComplete(direct, courseId),
         announcements: announcements.docs.map((d) => ({
           id: d.id,
           body: d.get('body'),
@@ -452,7 +534,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     },
 
     async postAnnouncement(user, courseId, { body }) {
-      await teachingCourse(direct, courseId, user.uid);
+      if ((await teachingCourse(direct, courseId, user.uid)).archivedAt) fail(409, 'COURSE_ARCHIVED');
       const createdAt = Timestamp.fromMillis(now());
       const authorName = displayName(user);
       const ref = courseRef(courseId).collection('announcements').doc(randomUUID());
@@ -468,6 +550,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       const next = { ...change, ...(change.code !== undefined ? { code: change.code.toUpperCase() } : {}) };
       const course = await db.runTransaction(async (tx) => {
         const c = await teachingCourse(tx, courseId, user.uid);
+        if (c.archivedAt) fail(409, 'COURSE_ARCHIVED');
         if (next.code !== undefined && next.code !== c.code) {
           const [assignments, groups] = await Promise.all([
             tx.get(col('assignments').where('courseId', '==', courseId)),
@@ -496,8 +579,32 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       await db.recursiveDelete(courseRef(courseId).collection('announcements'));
     },
 
+    /** Archive a completed module without deleting its assignments, work, reports or grades. */
+    async archiveCourse(user, courseId) {
+      await db.runTransaction(async (tx) => {
+        const c = await teachingCourse(tx, courseId, user.uid);
+        if (c.ownerId !== user.uid) fail(403, 'FORBIDDEN');
+        if (c.archivedAt) fail(409, 'COURSE_ARCHIVED');
+        if (!(await courseComplete(tx, courseId))) fail(409, 'ASSIGNMENTS_NOT_COMPLETE');
+        tx.update(courseRef(courseId), { archivedAt: FieldValue.serverTimestamp(), archivedBy: user.uid });
+        audit(tx, user, 'Module archived', { target: `${c.className} · ${c.code} ${c.title}`, details: { courseId, classId: c.classId } });
+      });
+    },
+
+    async restoreCourse(user, courseId) {
+      await db.runTransaction(async (tx) => {
+        const c = await teachingCourse(tx, courseId, user.uid);
+        if (c.ownerId !== user.uid) fail(403, 'FORBIDDEN');
+        if (!c.archivedAt) fail(409, 'COURSE_NOT_ARCHIVED');
+        const klass = await tx.get(classRef(c.classId));
+        if (klass.get('archivedAt')) fail(409, 'CLASS_ARCHIVED');
+        tx.update(courseRef(courseId), { archivedAt: FieldValue.delete(), archivedBy: FieldValue.delete() });
+        audit(tx, user, 'Module restored', { target: `${c.className} · ${c.code} ${c.title}`, details: { courseId, classId: c.classId } });
+      });
+    },
+
     async editAnnouncement(user, courseId, announcementId, { body }) {
-      await teachingCourse(direct, courseId, user.uid);
+      if ((await teachingCourse(direct, courseId, user.uid)).archivedAt) fail(409, 'COURSE_ARCHIVED');
       const ref = courseRef(courseId).collection('announcements').doc(announcementId);
       const snap = await ref.get();
       if (!snap.exists) fail(404, 'ANNOUNCEMENT_NOT_FOUND');
@@ -507,7 +614,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
     },
 
     async deleteAnnouncement(user, courseId, announcementId) {
-      await teachingCourse(direct, courseId, user.uid);
+      if ((await teachingCourse(direct, courseId, user.uid)).archivedAt) fail(409, 'COURSE_ARCHIVED');
       const ref = courseRef(courseId).collection('announcements').doc(announcementId);
       if (!(await ref.get()).exists) fail(404, 'ANNOUNCEMENT_NOT_FOUND');
       await ref.delete();
@@ -538,6 +645,7 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       };
       await db.runTransaction(async (tx) => {
         const course = await teachingCourse(tx, courseId, user.uid);
+        if (course.archivedAt) fail(409, 'COURSE_ARCHIVED');
         tx.create(assignmentRef(id), {
           ...a,
           deadline: Timestamp.fromDate(new Date(deadline)),
@@ -695,6 +803,9 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
           if (place.get('groupId') !== groupId) fail(409, 'ALREADY_IN_GROUP');
           return groupView(groupId, to.data); // joining twice is harmless
         }
+        const course = await tx.get(courseRef(a.courseId));
+        const klass = await tx.get(classRef(a.classId));
+        if (!course.exists || course.get('archivedAt') || klass.get('archivedAt')) fail(409, 'COURSE_ARCHIVED');
         if (!a.joinOpen) fail(409, 'GROUPS_CLOSED');
         if (isLocked(to.data)) fail(409, 'DEADLINE_PASSED');
         if (to.data.memberIds.length >= a.groupSize) fail(409, 'GROUP_FULL');
