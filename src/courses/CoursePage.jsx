@@ -162,8 +162,15 @@ function AssignmentCard({ a, course, t, ui, uid, isLecturer, actions, onOpenWork
               disabled={busy}
               label={t('deleteAssignment')}
               confirmLabel={t('deleteAssignmentConfirm')}
+              description={t('deleteAssignmentWarning')}
+              cancelLabel={t('cancel')}
               onConfirm={() => run(() => actions.deleteAssignment(a))}
             />
+          )}
+          {!closed && !a.terminated && (
+            <ConfirmButton ui={ui} disabled={busy} label={t('endAssignment')} confirmLabel={t('endAssignmentConfirm')}
+              description={t('endAssignmentWarning')} cancelLabel={t('cancel')}
+              onConfirm={() => run(() => actions.endAssignment(a))} />
           )}
         </div>
       )}
@@ -410,6 +417,10 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
       if (['title', 'brief', 'wordGoal', 'anonymousMarking'].some((k) => body[k] !== undefined)) pushToast(t('changesSaved'));
       if (body.anonymousMarking !== undefined) await load(); // PEER-65: the Grades tab shows names or labels
     },
+    endAssignment: async (a) => {
+      await actions.update(a.id, { terminate: true });
+      pushToast(t('assignmentEnded', { title: a.title }));
+    },
     deleteAssignment: async (a) => {
       await api.deleteAssignment(a.id);
       setCourse((c) => ({ ...c, assignments: c.assignments.filter((x) => x.id !== a.id), groups: c.groups.filter((g) => g.assignmentId !== a.id) }));
@@ -523,8 +534,9 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
         {teaching && !editingCourse && !course.archived && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={onBanner.ghostBtn} disabled={courseAction.busy} onClick={() => setEditingCourse(true)}>{t('editCourse')}</button>
-            {owns && (
-              <ConfirmButton ui={onBanner} disabled={courseAction.busy || !course.canArchive} label={t('archiveCourse')} confirmLabel={t('archiveCourseConfirm')} onConfirm={archiveCourse} />
+            {/* Only a module without assignments can go (the server checks again). */}
+            {owns && (course.assignments || []).length === 0 && (
+              <ConfirmButton ui={onBanner} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} description={t('deleteModuleWarning')} cancelLabel={t('cancel')} onConfirm={deleteCourse} />
             )}
           </div>
         )}
@@ -548,6 +560,16 @@ export default function CoursePage({ api, courseId, t, ui, uid, isLecturer, onBa
             onSubmit={saveCourse}
             onCancel={() => setEditingCourse(false)}
           />
+          {owns && (
+            <div className={`mt-5 border-t pt-4 ${ui.divider}`}>
+              <h2 className="m-0 mb-2 text-sm font-bold">{t('deleteCourse')}</h2>
+              {(course.assignments || []).length === 0 ? (
+                <ConfirmButton ui={ui} disabled={courseAction.busy} label={t('deleteCourse')} confirmLabel={t('deleteConfirm')} description={t('deleteModuleWarning')} cancelLabel={t('cancel')} onConfirm={deleteCourse} />
+              ) : (
+                <p className={`m-0 text-sm ${ui.sub}`}>{t('moduleDeleteBlocked')}</p>
+              )}
+            </div>
+          )}
         </section>
       )}
 

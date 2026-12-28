@@ -43,18 +43,17 @@ const send = async (method, path, token, body) => {
 };
 const feedback = () => [...fs.store.entries()].filter(([k]) => k.startsWith('feedback/'));
 
-test('every role sends feedback, saved with who, where and which pilot', async () => {
+test('every role can send anonymous feedback', async () => {
   const res = await send('POST', '/feedback', 'lec', { kind: 'problem', message: 'The grading page is slow.', page: '/dashboard' });
   assert.equal(res.status, 201);
   const [[path, doc]] = feedback();
   assert.equal(path, `feedback/${res.body.id}`);
   assert.deepEqual(
-    [doc.kind, doc.message, doc.page, doc.uid, doc.name, doc.email, doc.role, doc.collegeId, doc.collegeName, doc.pilot, doc.status],
-    ['problem', 'The grading page is slow.', '/dashboard', 'lec', 'Dr Dorji', 'lec@x.bt', 'lecturer', 'pil', 'Pilot School', true, 'new']
+    [doc.kind, doc.message, doc.anonymous, doc.status],
+    ['problem', 'The grading page is slow.', true, 'new']
   );
   for (const token of ['stu', 'ca', 'boss']) assert.equal((await send('POST', '/feedback', token, { kind: 'idea', message: 'Add dark mode.' })).status, 201, token);
-  const stu = feedback().map(([, d]) => d).find((d) => d.uid === 'stu');
-  assert.deepEqual([stu.collegeId, stu.pilot, stu.page], [null, false, null]);
+  assert.equal(feedback().length, 4);
 });
 
 test('feedback is checked: signed in with a role, a known kind, 5 to 2000 characters, a plain path', async () => {

@@ -44,6 +44,7 @@ const assignmentView = (id, a, teaches) => ({
   groupCount: a.groupCount,
   groupSize: a.groupSize,
   joinOpen: a.joinOpen,
+  ...(a.terminatedAt ? { terminated: true } : {}),
   ...(teaches ? { joinCode: a.joinCode } : {}), // only its lecturers get the code
 });
 
@@ -325,19 +326,43 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
       });
     },
 
-    /** Only the lecturer who made it, and only while it is empty (for a mistyped name). */
+    /** Delete a class and its modules when none of them contains assignments. */
     async deleteClass(uid, classId) {
-      await db.runTransaction(async (tx) => {
+      const coursesToClean = await db.runTransaction(async (tx) => {
         const c = await teachingClass(tx, classId, uid);
         if (c.ownerId !== uid) fail(403, 'FORBIDDEN');
-        const modules = await tx.get(col('courses').where('classId', '==', classId).limit(1));
-        if (!modules.empty || c.studentCount > 0 || c.lecturerIds.length > 1) fail(409, 'CLASS_NOT_EMPTY');
-        tx.delete(classRef(classId).collection('members').doc(uid));
+        const [modules, members] = await Promise.all([
+          tx.get(col('courses').where('classId', '==', classId)),
+          tx.get(classRef(classId).collection('members')),
+        ]);
+        const assignments = await tx.get(col('assignments').where('classId', '==', classId).limit(1));
+        if (!assignments.empty) fail(409, 'CLASS_NOT_EMPTY');
+        // Older assignments may only have a courseId. Check each module as well.
+        for (const m of modules.docs) {
+          const found = await tx.get(col('assignments').where('courseId', '==', m.id).limit(1));
+          if (!found.empty) fail(409, 'CLASS_NOT_EMPTY');
+        }
+        tooMany(modules.size + members.size * 3);
+        const places = await Promise.all(members.docs.filter((m) => m.get('role') === 'student').map((m) => tx.get(classOfStudent(m.id))));
+        for (const place of places) {
+          if (place.exists && place.get('classId') === classId) {
+            tx.delete(place.ref);
+            tx.set(col('users').doc(place.id), { classSection: '' }, { merge: true });
+          }
+        }
+        for (const m of members.docs) tx.delete(m.ref);
+        for (const m of modules.docs) tx.delete(m.ref);
         tx.delete(col('classNames').doc(classNameKey(c.collegeId, c.ownerId, c.name)));
         tx.delete(col('joinCodes').doc(c.joinCode));
         tx.delete(col('joinCodes').doc(c.lecturerCode));
         tx.delete(classRef(classId));
+        audit(tx, { uid, name: c.lecturers.find((l) => l.uid === uid)?.name, collegeId: c.collegeId }, 'Class deleted', {
+          target: c.name, details: { classId, collegeId: c.collegeId ?? null, modules: modules.size, members: members.size },
+        });
+        return modules.docs.map((m) => m.ref);
       });
+      // Firestore does not delete subcollections with their parent documents.
+      await Promise.all(coursesToClean.map((ref) => db.recursiveDelete(ref.collection('announcements'))));
     },
 
     /** Archive a completed class and its modules. Historical assignment data stays in Firestore. */
@@ -642,9 +667,26 @@ export function createCourseStore(db, { now = Date.now, covered = (user) => lect
      * The title, word goal and anonymous marking (PEER-65) are also kept on every workspace of the assignment. Deadlines change through
      * extensions (jobs/deadlines/extensions.js), one group at a time.
      */
-    async updateAssignment(uid, assignmentId, { joinOpen, newCode: replace, title, brief, wordGoal, anonymousMarking }) {
+    async updateAssignment(uid, assignmentId, { joinOpen, terminate, newCode: replace, title, brief, wordGoal, anonymousMarking }) {
       return db.runTransaction(async (tx) => {
         const { a } = await teachingAssignment(tx, assignmentId, uid);
+        if (terminate) {
+          if (a.terminatedAt) return assignmentView(assignmentId, a, true);
+          const groups = await tx.get(col('groups').where('assignmentId', '==', assignmentId));
+          tooMany(groups.size);
+          const endedAt = Timestamp.fromMillis(now());
+          const deadline = iso(endedAt);
+          groups.docs.filter((g) => g.get('locked') !== true).forEach((g) => {
+            tx.update(g.ref, { deadline, deadlineAt: endedAt });
+          });
+          const change = { terminatedAt: endedAt, deadline: endedAt, joinOpen: false };
+          tx.update(assignmentRef(assignmentId), change);
+          audit(tx, { uid, collegeId: a.collegeId }, 'Assignment ended', {
+            target: a.title, details: { assignmentId, courseId: a.courseId, collegeId: a.collegeId ?? null },
+          });
+          return assignmentView(assignmentId, { ...a, ...change }, true);
+        }
+        if (a.terminatedAt && joinOpen === true) fail(409, 'DEADLINE_PASSED');
         const change = {};
         if (title !== undefined && title !== a.title) change.title = title;
         if (wordGoal !== undefined) change.wordGoal = wordGoal;

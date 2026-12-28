@@ -161,6 +161,7 @@ test('a pending code waits in storage; blocked storage is harmless', () => {
 
 test('class errors show the server message; others use our own text', () => {
   const t = courseText('en');
+  assert.equal(errorText(t, { status: 409, code: 'CLASS_NOT_EMPTY' }), t('classDeleteBlocked'));
   assert.equal(errorText(t, { status: 409, code: 'ALREADY_IN_CLASS', message: 'One class only.' }), 'One class only.');
   assert.equal(errorText(t, { status: 500, message: 'stack trace' }), COURSE_STRINGS.en.errorGeneric);
 });

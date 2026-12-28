@@ -98,7 +98,7 @@ export default function ClassCard({ api, item, t, ui, uid, pushToast, onChange, 
         </button>
         <ConfirmButton ui={ui} disabled={busy} label={t('newCodes')} confirmLabel={t('newCodesConfirm')} onConfirm={() => update({ newCodes: true })} />
         {item.isOwner
-          ? <ConfirmButton ui={ui} disabled={busy || !item.canArchive} label={t('archiveClass')} confirmLabel={t('archiveClassConfirm')} onConfirm={archive} />
+          ? <ConfirmButton ui={ui} disabled={busy} label={t('deleteClass')} confirmLabel={t('deleteConfirm')} description={t('deleteClassWarning')} cancelLabel={t('cancel')} onConfirm={remove} />
           : <ConfirmButton ui={ui} disabled={busy} label={t('leave')} confirmLabel={t('leaveConfirm')} onConfirm={() => removeMember({ uid })} />}
       </div>}
       {!item.archived && item.isOwner && !item.canArchive && <p className={`m-0 mt-2 text-xs ${ui.sub}`}>{t('archiveHelp')}</p>}
